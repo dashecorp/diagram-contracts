@@ -12,6 +12,9 @@ PROJECT = "apps/dotnet/src/Library.Commons/Library.Commons.csproj"
 REPOSITORY = "https://github.com/dashecorp/shared-engineering-brain"
 
 
+PROJECT_SNAPSHOT = "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/"
+
+
 def git_file(mirror, revision, path):
     return subprocess.check_output(
         ["git", "--no-replace-objects", "-C", str(mirror), "show", f"{revision}:{path}"],
@@ -57,12 +60,16 @@ def check(root, mirror):
             ET.parse(root / PROJECT).iter("PackageReference")}
     if pins.get(package) != version or pins.get("SQLitePCLRaw.bundle_e_sqlite3") != "2.1.14":
         raise ValueError("project package pins differ from the documented decision")
-    if f"> {field(remote, 'summary')}" not in record.splitlines() or field(remote, "observed_on") not in record:
+    citation = f"The shared review recorded this on {field(remote, 'observed_on')}:\n\n> {field(remote, 'summary')}"
+    if citation not in record:
         raise ValueError("project citation differs from pinned review")
     map_line = f"- [{field(record, 'title')}](records/sqlite-pins.md) — {field(record, 'status')}"
     if map_line not in (brain / "MAP.md").read_text(encoding="utf-8").splitlines():
         raise ValueError("project map does not link the current record")
     source = brain / "sources/library-commons.md"
+    sources = json.loads(field(record, "sources"))
+    if [source["path"] for source in sources] != ["../sources/library-commons.md"]:
+        raise ValueError("project record declares an unexpected local source")
     if "[project declaration](../sources/library-commons.md)" not in record or f"](../../{PROJECT})" not in source.read_text(encoding="utf-8"):
         raise ValueError("project source link is broken")
 
@@ -82,7 +89,14 @@ def check(root, mirror):
         "    decision -->|cites dated evidence from| review",
     ]
     for node, url in destinations.items():
-        expected.append(f'    click {node} href "{url}"')
+        # GitHub renders Mermaid in an iframe. Its base URL cannot resolve repository paths.
+        if node == "decision":
+            graph_url = PROJECT_SNAPSHOT + "brain/" + url
+        elif node == "declaration":
+            graph_url = PROJECT_SNAPSHOT + PROJECT
+        else:
+            graph_url = url
+        expected.append(f'    click {node} href "{graph_url}" _blank')
         if f"]({url})" not in diagram:
             raise ValueError("evidence diagram is missing a reader link")
     blocks = re.findall(r"^`{3}mermaid\n(.*?)\n`{3}$", diagram, re.MULTILINE | re.DOTALL)

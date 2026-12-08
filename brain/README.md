@@ -9,9 +9,9 @@ flowchart TD
     review["Shared review: Microsoft.Data.Sqlite 10.0.15"]
     decision -->|declares versions in| declaration
     decision -->|cites dated evidence from| review
-    click decision href "records/sqlite-pins.md"
-    click declaration href "../apps/dotnet/src/Library.Commons/Library.Commons.csproj"
-    click review href "https://github.com/dashecorp/shared-engineering-brain/blob/dd3ffb7c9346c43ece3c110eefe840e18645a871/records/tool/nuget/microsoft.data.sqlite/10.0.15.md"
+    click decision href "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/brain/records/sqlite-pins.md" _blank
+    click declaration href "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/apps/dotnet/src/Library.Commons/Library.Commons.csproj" _blank
+    click review href "https://github.com/dashecorp/shared-engineering-brain/blob/dd3ffb7c9346c43ece3c110eefe840e18645a871/records/tool/nuget/microsoft.data.sqlite/10.0.15.md" _blank
 ```
 
 [Read the project decision](records/sqlite-pins.md) · [See the package pins](../apps/dotnet/src/Library.Commons/Library.Commons.csproj) · [Open the shared review](https://github.com/dashecorp/shared-engineering-brain/blob/dd3ffb7c9346c43ece3c110eefe840e18645a871/records/tool/nuget/microsoft.data.sqlite/10.0.15.md)
