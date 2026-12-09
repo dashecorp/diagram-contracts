@@ -1,4 +1,4 @@
 {
   "id": "diagram-contracts",
-  "types": ["project-decision"]
+  "types": ["project-decision", "project-finding"]
 }

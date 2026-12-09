@@ -1,0 +1,3 @@
+# J07 first-pass review results
+
+The [phase summary](../../docs/experiments/worker-records.md#summary-per-phase), updated on 2026-11-30, reports two build jobs, zero rework jobs, 72 worker requests at $1.18, 552 first-pass lines, and zero findings above P3 on the worker patches. The [first-pass quality table](../../docs/experiments/worker-records.md#first-pass-quality) attributes the P2 finding in the J07-3 review to a preexisting defect. The [job ledger](../../docs/experiments/worker-records.md#job-ledger) says the lead fixed it in both ports. The phase summary's baseline paragraph says J07-4 ported a reviewed design and that there was no like-for-like baseline. The [project experiment summary](../../README.md#evidence-so-far) names DeepSeek.
