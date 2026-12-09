@@ -44,6 +44,22 @@ class ProjectBrainTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pinned map"):
             check(self.root, mirror)
 
+    def test_missing_shared_record_in_j07_finding(self):
+        record = self.root / "brain/records/j07-worker-results.md"
+        original = record.read_text(encoding="utf-8")
+        record.write_text(original.replace("provider/deepseek", "provider/missing"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"j07-worker-results\.md: .*pinned map"):
+            check(self.root, mirror)
+
+    def test_duplicate_shared_reference_in_j07_finding(self):
+        record = self.root / "brain/records/j07-worker-results.md"
+        original = record.read_text(encoding="utf-8")
+        reference = 'shared_reference: "shared-engineering-brain:provider/deepseek"'
+        duplicate = reference.replace(": ", ":", 1)
+        record.write_text(original.replace(reference, f"{reference}\n{duplicate}"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"j07-worker-results\.md: expected exactly one shared_reference"):
+            check(self.root, mirror)
+
     def test_broken_local_source(self):
         p = self.root / "brain/sources/library-commons.md"
         p.write_text(p.read_text(encoding="utf-8").replace("Library.Commons.csproj)", "missing.csproj)"), encoding="utf-8")

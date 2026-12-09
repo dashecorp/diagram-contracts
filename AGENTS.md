@@ -13,6 +13,8 @@ Node/TypeScript and C#/.NET 10, held to **one set of diagrams** by gates that fa
 code drifts from them. If you review or change the code, read this page first. Every link here works
 from a raw GitHub URL, so you need no clone, terminal or API to follow it.
 
+Use the [project brain map](brain/MAP.md) to find dated project decisions and findings with their supporting sources.
+
 ## Where the work stands
 
 The review dates in this page's front matter cover this section.

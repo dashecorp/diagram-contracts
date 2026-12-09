@@ -1,4 +1,4 @@
-"""Check the two evidence links in the SQLite project decision."""
+"""Check project records' pinned shared references and the SQLite evidence diagram."""
 import argparse
 import json
 from pathlib import Path
@@ -22,22 +22,22 @@ def git_file(mirror, revision, path):
     )
 
 
-def field(record, key):
+def field(record, key, *, required=True):
     lines = record.splitlines()
     if not lines or lines[0] != "---":
         raise ValueError("missing frontmatter")
-    prefix = key + ": "
-    values = [line[len(prefix):] for line in lines[1:lines.index("---", 1)] if line.startswith(prefix)]
+    prefix = key + ":"
+    values = [line[len(prefix):].strip() for line in lines[1:lines.index("---", 1)] if line.startswith(prefix)]
+    if not values and not required:
+        return None
     if len(values) != 1:
         raise ValueError(f"expected exactly one {key} field")
     return json.loads(values[0]) if values[0].startswith('"') else values[0]
 
 
-def check(root, mirror):
-    brain = root / "brain"
-    record = (brain / "records/sqlite-pins.md").read_text(encoding="utf-8")
-    alias, record_id = field(record, "shared_reference").split(":", 1)
-    target = json.loads((brain / "references.json").read_text(encoding="utf-8"))[alias]
+def shared_record(mirror, references, reference):
+    alias, record_id = reference.split(":", 1)
+    target = references[alias]
     revision = target["revision"]
     if target["repository"] != REPOSITORY or not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("expected the public engineering mirror at a full commit ID")
@@ -53,6 +53,25 @@ def check(root, mirror):
     remote = git_file(mirror, revision, path)
     if field(remote, "id") != record_id:
         raise ValueError("shared record frontmatter ID differs from reference")
+    return remote, revision, path
+
+
+def check(root, mirror):
+    brain = root / "brain"
+    records = brain / "records"
+    sqlite_record = records / "sqlite-pins.md"
+    record = sqlite_record.read_text(encoding="utf-8")
+    references = json.loads((brain / "references.json").read_text(encoding="utf-8"))
+    remote, revision, path = shared_record(mirror, references, field(record, "shared_reference"))
+    for candidate in sorted(records.rglob("*")):
+        if candidate == sqlite_record or candidate.suffix.lower() != ".md" or not candidate.is_file():
+            continue
+        try:
+            reference = field(candidate.read_text(encoding="utf-8"), "shared_reference", required=False)
+            if reference is not None:
+                shared_record(mirror, references, reference)
+        except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+            raise ValueError(f"{candidate.relative_to(brain)}: {error}") from error
 
     title = field(remote, "title")
     package, version = title.split()

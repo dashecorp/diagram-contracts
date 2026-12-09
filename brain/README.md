@@ -1,4 +1,8 @@
-# Follow the SQLite decision
+# Diagram Contracts project brain
+
+The [project map](MAP.md) lists nine project decisions and two project findings. It covers the shared Mermaid contracts, recorded flow comparisons, SQLite database ownership and package pins, the C# project layout, the Node runtime dependency policy, the superseded Java port plan and its successor, the original Java duplicate-hold finding, and the J07 worker results.
+
+## Follow the SQLite decision
 
 Why pin two SQLite packages? Start at the project record and follow either arrow.
 
@@ -16,7 +20,7 @@ flowchart TD
 
 [Read the project decision](records/sqlite-pins.md) · [See the package pins](../apps/dotnet/src/Library.Commons/Library.Commons.csproj) · [Open the shared review](https://github.com/dashecorp/shared-engineering-brain/blob/dd3ffb7c9346c43ece3c110eefe840e18645a871/records/tool/nuget/microsoft.data.sqlite/10.0.15.md)
 
-The [project map](MAP.md) leads to the local decision. Its `shared_reference` names a public brain and record ID. [references.json](references.json) pins that brain to a release. The checker reads the target map at that revision, opens the mapped record and compares its own ID. This example uses a separate field for external references because the v0.1 starter checks local IDs in `links`.
+The SQLite and J07 records use `shared_reference` to name a public brain and record ID. [references.json](references.json) pins that brain to a commit. The checker reads the target map at that revision, opens each mapped record, and compares its own ID. The v0.1 starter checks local IDs in `links`.
 
 From the repository root, clone the public evidence once and run the check with Python 3 and Git. The check reads pinned Git objects and works offline after cloning.
 
