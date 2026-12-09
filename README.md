@@ -8,6 +8,8 @@ What happens when two patrons try to hold the same book? This project implements
 
 Both apps port the MIT-licensed Java library example by Jakub Pilimon and Bartłomiej Słota. The pilot also covers adding a copy and placing a hold. [Original Java project](https://github.com/ddd-by-examples/library)
 
+**Why does the C# library pin two SQLite packages?** Follow the [project brain’s evidence diagram](brain/README.md) from the dependency declaration to the dated shared review.
+
 **A ten-minute tour**
 
 1. See how the catalogue and lending modules fit together in the [architecture overview](docs/architecture/README.md).

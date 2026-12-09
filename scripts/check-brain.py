@@ -1,0 +1,114 @@
+"""Check the two evidence links in the SQLite project decision."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = "apps/dotnet/src/Library.Commons/Library.Commons.csproj"
+REPOSITORY = "https://github.com/dashecorp/shared-engineering-brain"
+
+
+PROJECT_SNAPSHOT = "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/"
+
+
+def git_file(mirror, revision, path):
+    return subprocess.check_output(
+        ["git", "--no-replace-objects", "-C", str(mirror), "show", f"{revision}:{path}"],
+        encoding="utf-8",
+    )
+
+
+def field(record, key):
+    lines = record.splitlines()
+    if not lines or lines[0] != "---":
+        raise ValueError("missing frontmatter")
+    prefix = key + ": "
+    values = [line[len(prefix):] for line in lines[1:lines.index("---", 1)] if line.startswith(prefix)]
+    if len(values) != 1:
+        raise ValueError(f"expected exactly one {key} field")
+    return json.loads(values[0]) if values[0].startswith('"') else values[0]
+
+
+def check(root, mirror):
+    brain = root / "brain"
+    record = (brain / "records/sqlite-pins.md").read_text(encoding="utf-8")
+    alias, record_id = field(record, "shared_reference").split(":", 1)
+    target = json.loads((brain / "references.json").read_text(encoding="utf-8"))[alias]
+    revision = target["revision"]
+    if target["repository"] != REPOSITORY or not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise ValueError("expected the public engineering mirror at a full commit ID")
+    if json.loads(git_file(mirror, revision, "brain.json"))["id"] != alias:
+        raise ValueError("target brain ID differs from declaration")
+    if not re.fullmatch(r"[a-z0-9_-]+(?:/[a-z0-9_.-]+)+", record_id) or ".." in record_id:
+        raise ValueError("invalid shared record ID")
+    path = f"records/{record_id}.md"
+    entries = git_file(mirror, revision, "MAP.md").splitlines()
+    mapped = [line for line in entries if line.startswith(f"- {path} · ")]
+    if len(mapped) != 1:
+        raise ValueError("shared record missing or ambiguous in pinned map")
+    remote = git_file(mirror, revision, path)
+    if field(remote, "id") != record_id:
+        raise ValueError("shared record frontmatter ID differs from reference")
+
+    title = field(remote, "title")
+    package, version = title.split()
+    pins = {item.get("Include"): item.get("Version") for item in
+            ET.parse(root / PROJECT).iter("PackageReference")}
+    if pins.get(package) != version or pins.get("SQLitePCLRaw.bundle_e_sqlite3") != "2.1.14":
+        raise ValueError("project package pins differ from the documented decision")
+    citation = f"The shared review recorded this on {field(remote, 'observed_on')}:\n\n> {field(remote, 'summary')}"
+    if citation not in record:
+        raise ValueError("project citation differs from pinned review")
+    map_line = f"- [{field(record, 'title')}](records/sqlite-pins.md) — {field(record, 'status')}"
+    if map_line not in (brain / "MAP.md").read_text(encoding="utf-8").splitlines():
+        raise ValueError("project map does not link the current record")
+    source = brain / "sources/library-commons.md"
+    sources = json.loads(field(record, "sources"))
+    if [source["path"] for source in sources] != ["../sources/library-commons.md"]:
+        raise ValueError("project record declares an unexpected local source")
+    if "[project declaration](../sources/library-commons.md)" not in record or f"](../../{PROJECT})" not in source.read_text(encoding="utf-8"):
+        raise ValueError("project source link is broken")
+
+    diagram = (brain / "README.md").read_text(encoding="utf-8")
+    review_url = f"{REPOSITORY}/blob/{revision}/{path}"
+    destinations = {
+        "decision": "records/sqlite-pins.md",
+        "declaration": f"../{PROJECT}",
+        "review": review_url,
+    }
+    expected = [
+        "flowchart TD",
+        '    decision["Project decision: SQLite pins"]',
+        '    declaration["Library.Commons.csproj"]',
+        f'    review["Shared review: {title}"]',
+        "    decision -->|declares versions in| declaration",
+        "    decision -->|cites dated evidence from| review",
+    ]
+    for node, url in destinations.items():
+        # GitHub renders Mermaid in an iframe. Its base URL cannot resolve repository paths.
+        if node == "decision":
+            graph_url = PROJECT_SNAPSHOT + "brain/" + url
+        elif node == "declaration":
+            graph_url = PROJECT_SNAPSHOT + PROJECT
+        else:
+            graph_url = url
+        expected.append(f'    click {node} href "{graph_url}" _blank')
+        if f"]({url})" not in diagram:
+            raise ValueError("evidence diagram is missing a reader link")
+    blocks = re.findall(r"^`{3}mermaid\n(.*?)\n`{3}$", diagram, re.MULTILINE | re.DOTALL)
+    if blocks != ["\n".join(expected)]:
+        raise ValueError("evidence diagram differs from declared references")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mirror", type=Path)
+    args = parser.parse_args()
+    try:
+        check(ROOT, args.mirror)
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Project brain check failed: {error}\n")
