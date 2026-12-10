@@ -17,10 +17,10 @@ flowchart TD
     decision -->|cites dated evidence from| review
     click decision href "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/brain/records/sqlite-pins.md" _blank
     click declaration href "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/apps/dotnet/src/Library.Commons/Library.Commons.csproj" _blank
-    click review href "https://github.com/dashecorp/shared-engineering-brain/blob/92aac6892d14c371945c6c98117499cefb1986bf/records/tool/nuget/microsoft.data.sqlite/10.0.15.md" _blank
+    click review href "https://github.com/dashecorp/shared-engineering-brain/blob/9530c22d00d221385a880ef64d70fc0b65f5d4fd/records/tool/nuget/microsoft.data.sqlite/10.0.15.md" _blank
 ```
 
-[Read the project decision](records/sqlite-pins.md) · [See the package pins](../apps/dotnet/src/Library.Commons/Library.Commons.csproj) · [Open the shared review](https://github.com/dashecorp/shared-engineering-brain/blob/92aac6892d14c371945c6c98117499cefb1986bf/records/tool/nuget/microsoft.data.sqlite/10.0.15.md)
+[Read the project decision](records/sqlite-pins.md) · [See the package pins](../apps/dotnet/src/Library.Commons/Library.Commons.csproj) · [Open the shared review](https://github.com/dashecorp/shared-engineering-brain/blob/9530c22d00d221385a880ef64d70fc0b65f5d4fd/records/tool/nuget/microsoft.data.sqlite/10.0.15.md)
 
 The SQLite and J07 records use `shared_reference` to name a public brain and record ID. A reference of the form `<alias>:<id>` resolves to `records/<id>.md` in the repository and revision that [references.json](references.json) names for the alias. The checker reads the target map at that revision, opens each mapped record, and compares its own ID. The v0.1 starter checks local IDs in `links`.
 
