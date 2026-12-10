@@ -120,3 +120,11 @@ test('switching a backend clears old evidence and preserves mismatches and hosti
   assert.match(el('sheet-state').textContent, /Sheet offline/)
   assert.equal(pending.length, 0)
 })
+
+test('the demo pages link to this repository, not the one it moved from', () => {
+  for (const name of ['live-hold.html', 'duplicate-hold.html']) {
+    const page = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')
+    const repositories = new Set([...page.matchAll(/https:\/\/github\.com\/([^/"]+\/[^/"#?]+)/g)].map(([, repo]) => repo))
+    assert.deepEqual([...repositories], ['dashecorp/diagram-contracts'], name)
+  }
+})

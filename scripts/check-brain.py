@@ -16,17 +16,34 @@ NATIVE_BUNDLE = ("SQLitePCLRaw.bundle_e_sqlite3", "2.1.14")
 PROJECT_SNAPSHOT = "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/"
 
 
-def git_file(mirror, revision, path):
+def git(mirror, *args):
+    """Run git in the mirror clone; git's own error output is never shown, the caller names the failure."""
     return subprocess.check_output(
-        ["git", "--no-replace-objects", "-C", str(mirror), "show", f"{revision}:{path}"],
+        ["git", "--no-replace-objects", "-C", str(mirror), *args],
         encoding="utf-8",
+        stderr=subprocess.DEVNULL,
     )
+
+
+def git_file(mirror, revision, path):
+    try:
+        return git(mirror, "show", f"{revision}:{path}")
+    except subprocess.CalledProcessError:
+        pass
+    try:
+        git(mirror, "cat-file", "-e", f"{revision}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise ValueError(
+            f"the pinned commit {revision} is not in the engineering mirror clone. Clone the mirror again "
+            "(the commit may be newer than the clone), or fix the revision in brain/references.json"
+        ) from None
+    raise ValueError(f"the engineering mirror has no {path} at pinned revision {revision}") from None
 
 
 def check_current_release(root, mirror):
     """Compare the declared revision to the latest release on the public mirror."""
     references = json.loads((root / "brain/references.json").read_text(encoding="utf-8"))
-    revision = references["shared-engineering-brain"]["revision"]
+    revision = declared(references, "shared-engineering-brain")["revision"]
     # The published mirror's changelog names the release at HEAD. Use the tag rather
     # than sorting tags by date, since more than one release can share a date.
     changelog = git_file(mirror, "HEAD", "CHANGELOG.md")
@@ -36,10 +53,12 @@ def check_current_release(root, mirror):
     tag = re.search(r"^- Tag: (release-\d{8}-[a-f0-9]{12})$", release[1], re.MULTILINE)
     if not tag:
         raise ValueError("the engineering mirror changelog does not name a release tag")
-    latest = subprocess.check_output(
-        ["git", "--no-replace-objects", "-C", str(mirror), "rev-parse", "--verify", f"refs/tags/{tag[1]}^{{commit}}"],
-        encoding="utf-8",
-    ).strip()
+    try:
+        latest = git(mirror, "rev-parse", "--verify", f"refs/tags/{tag[1]}^{{commit}}").strip()
+    except subprocess.CalledProcessError:
+        raise ValueError(
+            f"the engineering mirror changelog names the release tag {tag[1]}, but the clone has no such tag"
+        ) from None
     if revision != latest:
         raise ValueError(
             f"brain/references.json: the engineering reference pins {revision}, but the latest release "
@@ -61,13 +80,30 @@ def field(record, key, *, required=True):
     return json.loads(values[0]) if values[0].startswith('"') else values[0]
 
 
+def declared(references, alias):
+    """The alias's declaration in brain/references.json, or a named error."""
+    target = references.get(alias) if isinstance(references, dict) else None
+    if not isinstance(target, dict):
+        raise ValueError(
+            f"brain/references.json declares no alias {alias!r}; declare it with its repository and revision, "
+            "or fix the alias in the reference"
+        )
+    missing = [key for key in ("repository", "revision") if not isinstance(target.get(key), str)]
+    if missing:
+        raise ValueError(f"brain/references.json: the alias {alias!r} declares no {' or '.join(missing)}")
+    return target
+
+
 def shared_record(mirror, references, reference):
+    if ":" not in reference:
+        raise ValueError("a shared reference has the form <alias>:<record id>")
     alias, record_id = reference.split(":", 1)
-    target = references[alias]
+    target = declared(references, alias)
     revision = target["revision"]
     if target["repository"] != REPOSITORY or not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("expected the public engineering mirror at a full commit ID")
-    if json.loads(git_file(mirror, revision, "brain.json"))["id"] != alias:
+    target_brain = json.loads(git_file(mirror, revision, "brain.json"))
+    if not isinstance(target_brain, dict) or target_brain.get("id") != alias:
         raise ValueError("target brain ID differs from declaration")
     if not re.fullmatch(r"[a-z0-9_-]+(?:/[a-z0-9_.-]+)+", record_id) or ".." in record_id:
         raise ValueError("invalid shared record ID")
@@ -89,10 +125,11 @@ def resolve(mirror, references, record_name, reference):
     """Resolve one shared reference; an error names the record file, the reference and the pinned revision."""
     try:
         return shared_record(mirror, references, reference)
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
-        alias = reference.split(":", 1)[0]
-        pinned = references.get(alias, {}).get("revision", "no revision") if isinstance(references, dict) else "no revision"
-        raise ValueError(f"{record_name}: {reference} at pinned revision {pinned}: {error}") from error
+    except (ValueError, OSError) as error:
+        target = references.get(reference.split(":", 1)[0]) if isinstance(references, dict) else None
+        pinned = target.get("revision") if isinstance(target, dict) else None
+        where = f"at pinned revision {pinned}" if isinstance(pinned, str) else "with no pinned revision"
+        raise ValueError(f"{record_name}: {reference} {where}: {error}") from error
 
 
 def check_citation(record_name, record, reference, remote, revision):
