@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "apps/dotnet/src/Library.Commons/Library.Commons.csproj"
 REPOSITORY = "https://github.com/dashecorp/shared-engineering-brain"
+NATIVE_BUNDLE = ("SQLitePCLRaw.bundle_e_sqlite3", "2.1.14")
 
 
 PROJECT_SNAPSHOT = "https://github.com/dashecorp/diagram-contracts/blob/22c4ba0ae4223a025043d222eadb281c64775545/"
@@ -40,7 +41,11 @@ def check_current_release(root, mirror):
         encoding="utf-8",
     ).strip()
     if revision != latest:
-        raise ValueError(f"engineering reference pins {revision}, but {tag[1]} points to {latest}")
+        raise ValueError(
+            f"brain/references.json: the engineering reference pins {revision}, but the latest release "
+            f"{tag[1]} points to {latest}. The pin is behind the release, not broken: move the revision in "
+            "brain/references.json and the shared review links in brain/README.md to the release commit"
+        )
 
 
 def field(record, key, *, required=True):
@@ -80,41 +85,83 @@ def shared_record(mirror, references, reference):
     return remote, revision, path
 
 
+def resolve(mirror, references, record_name, reference):
+    """Resolve one shared reference; an error names the record file, the reference and the pinned revision."""
+    try:
+        return shared_record(mirror, references, reference)
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        alias = reference.split(":", 1)[0]
+        pinned = references.get(alias, {}).get("revision", "no revision") if isinstance(references, dict) else "no revision"
+        raise ValueError(f"{record_name}: {reference} at pinned revision {pinned}: {error}") from error
+
+
+def check_citation(record_name, record, reference, remote, revision):
+    """The record quotes the pinned review's date and summary; say which half differs and why."""
+    observed, summary = field(remote, "observed_on"), field(remote, "summary")
+    citation = f"The shared review recorded this on {observed}:\n\n> {summary}"
+    if citation in record:
+        return
+    cited = re.search(r"The shared review recorded this on (\d{4}-\d{2}-\d{2}):", record)
+    where = f"{record_name}: {reference} at pinned revision {revision}"
+    if cited and cited[1] > observed:
+        raise ValueError(
+            f"{where}: the record cites the review as of {cited[1]}, but the pinned revision has it as of "
+            f"{observed}. The pinned revision is older than the record's citation: move the pin in "
+            "brain/references.json forward, or cite the pinned review"
+        )
+    if cited and cited[1] < observed:
+        raise ValueError(
+            f"{where}: the record cites the review as of {cited[1]}, but the pinned revision has it as of "
+            f"{observed}. The record's citation is older than the pin: update the citation to the pinned review"
+        )
+    raise ValueError(f"{where}: project citation differs from pinned review; quote its summary exactly: {summary}")
+
+
 def check(root, mirror):
     brain = root / "brain"
     records = brain / "records"
     sqlite_record = records / "sqlite-pins.md"
+    sqlite_name = "brain/records/sqlite-pins.md"
     record = sqlite_record.read_text(encoding="utf-8")
     references = json.loads((brain / "references.json").read_text(encoding="utf-8"))
-    remote, revision, path = shared_record(mirror, references, field(record, "shared_reference"))
+    try:
+        sqlite_reference = field(record, "shared_reference")
+    except ValueError as error:
+        raise ValueError(f"{sqlite_name}: {error}") from error
+    remote, revision, path = resolve(mirror, references, sqlite_name, sqlite_reference)
     for candidate in sorted(records.rglob("*")):
         if candidate == sqlite_record or candidate.suffix.lower() != ".md" or not candidate.is_file():
             continue
+        name = candidate.relative_to(root).as_posix()
         try:
             reference = field(candidate.read_text(encoding="utf-8"), "shared_reference", required=False)
-            if reference is not None:
-                shared_record(mirror, references, reference)
-        except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
-            raise ValueError(f"{candidate.relative_to(brain)}: {error}") from error
+        except (ValueError, OSError) as error:
+            raise ValueError(f"{name}: {error}") from error
+        if reference is not None:
+            resolve(mirror, references, name, reference)
 
     title = field(remote, "title")
     package, version = title.split()
     pins = {item.get("Include"): item.get("Version") for item in
             ET.parse(root / PROJECT).iter("PackageReference")}
-    if pins.get(package) != version or pins.get("SQLitePCLRaw.bundle_e_sqlite3") != "2.1.14":
-        raise ValueError("project package pins differ from the documented decision")
-    citation = f"The shared review recorded this on {field(remote, 'observed_on')}:\n\n> {field(remote, 'summary')}"
-    if citation not in record:
-        raise ValueError("project citation differs from pinned review")
+    if pins.get(package) != version or pins.get(NATIVE_BUNDLE[0]) != NATIVE_BUNDLE[1]:
+        raise ValueError(
+            f"{PROJECT}: project package pins differ from the documented decision in {sqlite_name} "
+            f"({sqlite_reference}): expected {package} {version} and {' '.join(NATIVE_BUNDLE)}, found "
+            f"{package} {pins.get(package)} and {NATIVE_BUNDLE[0]} {pins.get(NATIVE_BUNDLE[0])}"
+        )
+    check_citation(sqlite_name, record, sqlite_reference, remote, revision)
     map_line = f"- [{field(record, 'title')}](records/sqlite-pins.md) — {field(record, 'status')}"
     if map_line not in (brain / "MAP.md").read_text(encoding="utf-8").splitlines():
-        raise ValueError("project map does not link the current record")
+        raise ValueError(f"brain/MAP.md: project map does not link the current record {sqlite_name}; expected the line: {map_line}")
     source = brain / "sources/library-commons.md"
     sources = json.loads(field(record, "sources"))
     if [source["path"] for source in sources] != ["../sources/library-commons.md"]:
-        raise ValueError("project record declares an unexpected local source")
-    if "[project declaration](../sources/library-commons.md)" not in record or f"](../../{PROJECT})" not in source.read_text(encoding="utf-8"):
-        raise ValueError("project source link is broken")
+        raise ValueError(f"{sqlite_name}: project record declares an unexpected local source; expected only ../sources/library-commons.md")
+    if "[project declaration](../sources/library-commons.md)" not in record:
+        raise ValueError(f"{sqlite_name}: project source link is broken; expected a link to ../sources/library-commons.md")
+    if f"](../../{PROJECT})" not in source.read_text(encoding="utf-8"):
+        raise ValueError(f"brain/sources/library-commons.md: project source link is broken; expected a link to ../../{PROJECT}")
 
     diagram = (brain / "README.md").read_text(encoding="utf-8")
     review_url = f"{REPOSITORY}/blob/{revision}/{path}"
@@ -140,11 +187,29 @@ def check(root, mirror):
         else:
             graph_url = url
         expected.append(f'    click {node} href "{graph_url}" _blank')
-        if f"]({url})" not in diagram:
-            raise ValueError("evidence diagram is missing a reader link")
+        if f"]({url})" in diagram:
+            continue
+        if node == "review":
+            linked = sorted(set(re.findall(re.escape(f"{REPOSITORY}/blob/") + r"([a-f0-9]{40})/" + re.escape(path), diagram)))
+            if linked:
+                raise ValueError(
+                    f"brain/README.md: the shared review link for {sqlite_reference} points to revision "
+                    f"{', '.join(linked)}, but brain/references.json pins {revision}. Move both review links "
+                    f"(the diagram's click target and the reader link) to {review_url}"
+                )
+        raise ValueError(f"brain/README.md: evidence diagram is missing the reader link to the {node} ({url})")
     blocks = re.findall(r"^`{3}mermaid\n(.*?)\n`{3}$", diagram, re.MULTILINE | re.DOTALL)
     if blocks != ["\n".join(expected)]:
-        raise ValueError("evidence diagram differs from declared references")
+        if len(blocks) != 1:
+            raise ValueError(f"brain/README.md: expected one evidence diagram, found {len(blocks)} Mermaid blocks")
+        actual = blocks[0].split("\n")
+        line = next((i for i, (a, b) in enumerate(zip(actual, expected)) if a != b), min(len(actual), len(expected)))
+        found = actual[line] if line < len(actual) else "(end of diagram)"
+        wanted = expected[line] if line < len(expected) else "(end of diagram)"
+        raise ValueError(
+            f"brain/README.md: evidence diagram differs from declared references at diagram line {line + 1}: "
+            f"found {found.strip()!r}, expected {wanted.strip()!r}"
+        )
 
 
 if __name__ == "__main__":
