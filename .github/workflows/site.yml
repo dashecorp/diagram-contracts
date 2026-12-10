@@ -42,6 +42,23 @@ jobs:
       - name: Check the project brain against pinned public evidence
         run: git clone --quiet --bare https://github.com/dashecorp/shared-engineering-brain.git "$RUNNER_TEMP/engineering-evidence.git" && python3 -I scripts/test-project-brain.py "$RUNNER_TEMP/engineering-evidence.git" && python3 -I scripts/check-brain.py "$RUNNER_TEMP/engineering-evidence.git"
 
+      # Before any page is written: the Brain Standard kit's check (content check, map, links) on the brain this
+      # site publishes. First-party kit, fetched with no credentials at its release tag, run only if the tag is the
+      # pinned commit. ci.yml's project-brain job runs the same check.
+      - name: Brain Standard kit 0.1.2 content check (pinned by commit)
+        env:
+          KIT_TAG: v0.1.2
+          KIT_COMMIT: 006d30d48430c893d2e245c7f6168764ebc7de3d
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          kit="$RUNNER_TEMP/brain-standard"
+          git init -q "$kit"
+          git -C "$kit" fetch -q --depth 1 --no-tags https://github.com/dashecorp/brain-standard.git "refs/tags/$KIT_TAG"
+          test "$(git -C "$kit" rev-parse 'FETCH_HEAD^{commit}')" = "$KIT_COMMIT"
+          git -C "$kit" checkout -q --detach "$KIT_COMMIT"
+          python3 -I "$kit/kit/brain.py" --version | grep -Fx 'brain.py 0.1.2'
+          python3 -I "$kit/kit/brain.py" check brain
+
       - name: Write the pages from the checked-out project brain
         env:
           SITE_COMMIT: ${{ github.sha }}
