@@ -32,7 +32,8 @@ class ProjectBrainTest(unittest.TestCase):
         release_tag = "release-20261209-0123456789ab"
         revision = "a" * 40
         references = self.root / "brain/references.json"
-        references.write_text(json.dumps({"shared-engineering-brain": {"revision": revision}}), encoding="utf-8")
+        declaration = {"repository": checker["REPOSITORY"], "revision": revision}
+        references.write_text(json.dumps({"shared-engineering-brain": declaration}), encoding="utf-8")
         changelog = f"# History\n\n## Release\n\n- Tag: {release_tag}\n"
         with patch.dict(check_current_release.__globals__, git_file=lambda *_: changelog):
             with patch.object(checker["subprocess"], "check_output", return_value=revision + "\n") as resolve_tag:
@@ -62,6 +63,40 @@ class ProjectBrainTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"^brain/records/sqlite-pins\.md: shared-engineering-brain:tool/nuget/missing/"
                                     r"\S+ at pinned revision [a-f0-9]{40}: .*pinned map"):
             check(self.root, mirror)
+
+    def test_undeclared_alias(self):
+        p = self.root / "brain/records/sqlite-pins.md"
+        text = p.read_text(encoding="utf-8")
+        changed = text.replace('shared_reference: "shared-engineering-brain:', 'shared_reference: "other-brain:', 1)
+        self.assertNotEqual(changed, text)
+        p.write_text(changed, encoding="utf-8")
+        # A named message, not a KeyError's repr ("no revision: 'other-brain'").
+        with self.assertRaisesRegex(ValueError, r"^brain/records/sqlite-pins\.md: other-brain:\S+ with no pinned revision: "
+                                    r"brain/references\.json declares no alias 'other-brain'; declare it") as raised:
+            check(self.root, mirror)
+        self.assertNotRegex(str(raised.exception), r"revision: 'other-brain'$")
+
+    def test_missing_pin_commit(self):
+        references = self.root / "brain/references.json"
+        declared = json.loads(references.read_text(encoding="utf-8"))
+        missing = "f" * 40
+        declared["shared-engineering-brain"]["revision"] = missing
+        references.write_text(json.dumps(declared), encoding="utf-8")
+        run = checker["subprocess"].check_output
+        with patch.object(checker["subprocess"], "check_output", wraps=run) as calls:
+            with self.assertRaisesRegex(ValueError, rf"^brain/records/sqlite-pins\.md: \S+ at pinned revision {missing}: "
+                                        rf"the pinned commit {missing} is not in the engineering mirror clone") as raised:
+                check(self.root, mirror)
+        # Neither git's own "fatal:" line nor a CalledProcessError reaches the reader.
+        self.assertNotRegex(str(raised.exception), r"fatal:|returned non-zero|Command \[")
+        self.assertTrue(calls.call_args_list)
+        for call in calls.call_args_list:
+            self.assertIs(call.kwargs.get("stderr"), checker["subprocess"].DEVNULL, call.args)
+
+    def test_missing_file_at_pinned_commit(self):
+        revision = json.loads((self.root / "brain/references.json").read_text(encoding="utf-8"))["shared-engineering-brain"]["revision"]
+        with self.assertRaisesRegex(ValueError, rf"^the engineering mirror has no records/missing\.md at pinned revision {revision}$"):
+            checker["git_file"](mirror, revision, "records/missing.md")
 
     def cite(self, date):
         p = self.root / "brain/records/sqlite-pins.md"

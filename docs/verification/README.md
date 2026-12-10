@@ -153,7 +153,7 @@ To bump the pin, in one pull request:
 1. Clone the mirror (`git clone --bare https://github.com/dashecorp/shared-engineering-brain.git ../engineering-evidence.git`) and read the release tag from the failed run, or from the `## Release` section of the mirror's `CHANGELOG.md`.
 2. Set `revision` in `brain/references.json` to the commit that tag points to (`git -C ../engineering-evidence.git rev-parse <tag>^{commit}`).
 3. Move both shared review links in [brain/README.md](../../brain/README.md), the diagram's `click review` target and the reader link, to the same commit.
-4. Run `python3 scripts/check-brain.py --require-current-release ../engineering-evidence.git`. If a record's citation no longer matches the pinned review, the error names the record and the reference; update the citation from the pinned record.
+4. Run `python3 scripts/check-brain.py --require-current-release ../engineering-evidence.git`. If a record's citation no longer matches the pinned review, the error names the record and the reference; update the citation from the pinned record. If it says the pinned commit is not in the mirror clone, clone the mirror again; if it says `brain/references.json` declares no alias, declare it or fix the reference. The checker never prints git's own error output.
 
 ## Who may change a contract
 
