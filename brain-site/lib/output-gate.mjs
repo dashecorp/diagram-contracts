@@ -83,15 +83,15 @@ export function checkHtml(html, host, diagrams = {}) {
       for (const url of urls) {
         if (tag === 'img' && scheme(url) === 'data') continue;
         const at = decode(url).indexOf(`${DIAGRAM_DIR}/`);
-        if (at !== -1 && !(tag === 'img' && a === 'src' && Object.hasOwn(diagrams, decode(url).slice(at).split(/[?#]/)[0]))) problems.push(`<${tag} ${a}="${url.slice(0, 120)}"> is not a diagram of the manifest`);
-        if (external(url, host)) problems.push(`<${tag} ${a}="${url.slice(0, 120)}"> loads from outside the site`);
+        if (at !== -1 && !(tag === 'img' && a === 'src' && Object.hasOwn(diagrams, decode(url).slice(at).split(/[?#]/)[0]))) problems.push(`<${tag} ${a}=${JSON.stringify(url.slice(0, 120))}> is not a diagram of the manifest`);
+        if (external(url, host)) problems.push(`<${tag} ${a}=${JSON.stringify(url.slice(0, 120))}> loads from outside the site`);
       }
     }
     if (tag === 'meta' && /refresh/i.test(attrs['http-equiv'] ?? '')) {
       const url = /url\s*=\s*(.+)$/i.exec(attrs.content ?? '')?.[1] ?? '';
       if (external(url, host)) problems.push(`meta refresh to ${url.slice(0, 120)}`);
     }
-    if ((tag === 'a' || tag === 'area') && attrs.href !== undefined && ['javascript', 'vbscript', 'data'].includes(scheme(attrs.href))) problems.push(`<${tag} href="${attrs.href.slice(0, 60)}">`);
+    if ((tag === 'a' || tag === 'area') && attrs.href !== undefined && ['javascript', 'vbscript', 'data'].includes(scheme(attrs.href))) problems.push(`<${tag} href=${JSON.stringify(attrs.href.slice(0, 60))}>`);
     for (const [name, value] of Object.entries(attrs)) {
       if (name === 'style') problems.push(...checkCss(decode(value), host).map((p) => `style attribute: ${p}`));
       const b = name !== 'href' || tag !== 'a' ? banned(value) : null;

@@ -12,6 +12,8 @@ Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph
 
 1.4.1: a diagram fits its card, scaled down to no less than 60 percent of its drawn size (the build adds the drawn width to each picture link as `#w<width>`); a wider one keeps that size and its card scrolls sideways, with an edge shade on the side that has more to see (background gradients only, none on a card that fits). Flowchart labels wrap only past 480 px, so dotted names such as `Microsoft.Data.Sqlite` stay whole. A page generated from another file can name a diagram's real source with a `<!-- diagram-source: <path>[#L<line>] -->` line right before the fence (see "Diagrams").
 
+1.4.2: gate messages quote an attribute value with `JSON.stringify` instead of putting it between plain quotes (CodeQL `js/incomplete-html-attribute-sanitization`, raised on a wall's copy). Only the message text changes; what the gates accept and refuse is the same.
+
 ## What is in it
 
 | Part | What it does |

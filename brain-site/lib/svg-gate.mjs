@@ -71,7 +71,7 @@ export function checkSvg(text) {
       const attr = a[1].toLowerCase(), value = decodeXml(a[2] ?? a[3] ?? '');
       if (/^on/.test(attr)) problems.push(`<${m[2]} ${a[1]}> (an event attribute)`);
       if (attr === 'href' || attr.endsWith(':href') || attr === 'src') {
-        if (!/^#[A-Za-z0-9_-]+$/.test(value.trim())) problems.push(`<${m[2]} ${a[1]}="${value.slice(0, 80)}"> is not a #fragment`);
+        if (!/^#[A-Za-z0-9_-]+$/.test(value.trim())) problems.push(`<${m[2]} ${a[1]}=${JSON.stringify(value.slice(0, 80))}> is not a #fragment`);
       }
       if (attr === 'style') problems.push(...cssProblems(value).map((p) => `<${m[2]} style>: ${p}`));
       else if (/url\s*\(/i.test(value) && cssProblems(value).length) problems.push(`<${m[2]} ${a[1]}>: ${cssProblems(value).join(', ')}`);
