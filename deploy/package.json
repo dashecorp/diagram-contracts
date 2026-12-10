@@ -1,0 +1,8 @@
+{
+  "name": "brain-site-deploy",
+  "private": true,
+  "description": "Wrangler, pinned with a full lockfile, for the site workflow's deploy job only: installed with npm ci --ignore-scripts in a step with no secret (B14, #137).",
+  "dependencies": {
+    "wrangler": "4.166.0"
+  }
+}

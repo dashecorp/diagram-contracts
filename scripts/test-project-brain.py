@@ -1,4 +1,5 @@
 """Regression controls against a local copy of the real project and pinned evidence."""
+import json
 import runpy
 import shutil
 import sys
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 checker = runpy.run_path(str(Path(__file__).with_name("check-brain.py")))
 check = checker["check"]
+check_current_release = checker["check_current_release"]
 mirror = Path(sys.argv.pop(1)).resolve()
 
 
@@ -24,6 +26,20 @@ class ProjectBrainTest(unittest.TestCase):
 
     def test_pinned_release(self):
         check(self.root, mirror)
+
+    def test_release_drift(self):
+        release_tag = "release-20261209-0123456789ab"
+        revision = "a" * 40
+        references = self.root / "brain/references.json"
+        references.write_text(json.dumps({"shared-engineering-brain": {"revision": revision}}), encoding="utf-8")
+        changelog = f"# History\n\n## Release\n\n- Tag: {release_tag}\n"
+        with patch.dict(check_current_release.__globals__, git_file=lambda *_: changelog):
+            with patch.object(checker["subprocess"], "check_output", return_value=revision + "\n") as resolve_tag:
+                check_current_release(self.root, mirror)
+                self.assertEqual(resolve_tag.call_args.args[0][-1], f"refs/tags/{release_tag}^{{commit}}")
+            with patch.object(checker["subprocess"], "check_output", return_value="b" * 40 + "\n"):
+                with self.assertRaisesRegex(ValueError, "engineering reference pins"):
+                    check_current_release(self.root, mirror)
 
     def test_map_entry_with_wrong_record_id(self):
         read = checker["git_file"]

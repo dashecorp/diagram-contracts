@@ -4,7 +4,10 @@
 
 - [Repository map](docs/repo-map.md): modules, symbols, scenarios and test files.
 - [Project brain](brain/MAP.md): dated project decisions, findings, and their supporting sources.
+- [Diagram Contracts Brain site](https://brains.dashecorp.com/diagram-contracts/): a browsable view of those records.
 - [Architecture](docs/architecture/README.md): shared contracts and flow diagrams.
 - [Agent instructions](AGENTS.md): how to make and review a change here.
 - [Principles](PRINCIPLES.md): the minimum bar to take to another project.
 - [Starter kit](starter/README.md): copyable project and review files.
+
+A `shared_reference` of the form `<alias>:<id>` resolves to `records/<id>.md` in the repository and revision that [brain/references.json](brain/references.json) names for the alias.

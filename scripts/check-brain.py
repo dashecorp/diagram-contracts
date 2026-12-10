@@ -22,6 +22,27 @@ def git_file(mirror, revision, path):
     )
 
 
+def check_current_release(root, mirror):
+    """Compare the declared revision to the latest release on the public mirror."""
+    references = json.loads((root / "brain/references.json").read_text(encoding="utf-8"))
+    revision = references["shared-engineering-brain"]["revision"]
+    # The published mirror's changelog names the release at HEAD. Use the tag rather
+    # than sorting tags by date, since more than one release can share a date.
+    changelog = git_file(mirror, "HEAD", "CHANGELOG.md")
+    release = changelog.split("\n## Release\n", 1)
+    if len(release) != 2:
+        raise ValueError("the engineering mirror changelog has no release section")
+    tag = re.search(r"^- Tag: (release-\d{8}-[a-f0-9]{12})$", release[1], re.MULTILINE)
+    if not tag:
+        raise ValueError("the engineering mirror changelog does not name a release tag")
+    latest = subprocess.check_output(
+        ["git", "--no-replace-objects", "-C", str(mirror), "rev-parse", "--verify", f"refs/tags/{tag[1]}^{{commit}}"],
+        encoding="utf-8",
+    ).strip()
+    if revision != latest:
+        raise ValueError(f"engineering reference pins {revision}, but {tag[1]} points to {latest}")
+
+
 def field(record, key, *, required=True):
     lines = record.splitlines()
     if not lines or lines[0] != "---":
@@ -126,8 +147,11 @@ def check(root, mirror):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mirror", type=Path)
+    parser.add_argument("--require-current-release", action="store_true")
     args = parser.parse_args()
     try:
         check(ROOT, args.mirror)
+        if args.require_current_release:
+            check_current_release(ROOT, args.mirror)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Project brain check failed: {error}\n")

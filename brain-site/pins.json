@@ -1,0 +1,62 @@
+{
+  "_note": "Pins for the brain site kit. They come from the Quartz 5.1.0 security review, whose conditions this README lists. Any change to a pin is a new review of the diff, never a hash update to make a build pass. The Quartz tree hash and the graph dist hash were recorded by the kit's first CI build, under the review's second use (2026-11-19); the d3 and pixi.js file sizes and hashes, which the review took from jsDelivr, matched the npm tarballs in that run.",
+  "quartz": {
+    "repo": "https://github.com/jackyzha0/quartz.git",
+    "commit": "2ec28ddd04984d4827b5e1718a9d85f20eced38a",
+    "tree": "9353a5329a7f8a989e8441366d25b4aa44da993e",
+    "sha256": {
+      "quartz.ts": "affd090040d855f1e757c67d33022b4305ed4e30a310e2bcb7d3f3401a1871d1",
+      "quartz/components/Head.tsx": "aee9eac30bcb690765e9333e451928a05a3c3b22c7b62cee961f3d64959f4e36"
+    },
+    "removeLine": {
+      "file": "quartz/components/Head.tsx",
+      "line": 60,
+      "text": "<link rel=\"preconnect\" href=\"https://cdnjs.cloudflare.com\" crossOrigin=\"anonymous\" />"
+    },
+    "removeDir": "quartz/static/giscus",
+    "customStyle": {
+      "sha256Before": "431cea96eef4d7b9191f1246506e117bc37248d28e10ff3fa0e678ba80f2b5ef",
+      "sha256After": "48a27cdbcc4b374696975cf749bf0776071d3a2a8a994567b1749712eec30748"
+    }
+  },
+  "graph": {
+    "files": [
+      "node_modules/@quartz-community/graph/dist/index.js",
+      "node_modules/@quartz-community/graph/dist/components/index.js"
+    ],
+    "sha256Before": "2c04f01856e0dcc9b1bbcb4bd4eef11a290750ba8d903ab49adfbd09a4d078eb",
+    "urls": {
+      "https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js": "d3-7.9.0.min.js",
+      "https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.js": "pixi-8.22.0-csp.min.js"
+    }
+  },
+  "vendor": [
+    {
+      "package": "d3",
+      "version": "7.9.0",
+      "tarball": "https://registry.npmjs.org/d3/-/d3-7.9.0.tgz",
+      "integrity": "sha512-e1U46jVP+w7Iut8Jt8ri1YsPOvFpg46k+K8TpCb0P+zjCkjkPnV7WzfDJzMHy1LnA+wj5pLT1wjO901gLXeEhA==",
+      "files": {
+        "package/dist/d3.min.js": { "bytes": 279706, "sha256": "f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539" },
+        "package/LICENSE": { "bytes": 731 }
+      }
+    },
+    {
+      "package": "pixi.js",
+      "version": "8.22.0",
+      "tarball": "https://registry.npmjs.org/pixi.js/-/pixi.js-8.22.0.tgz",
+      "integrity": "sha512-QbTANHMZ751MIjLiLSUSM8a7LNMWwMIf0KbRCqlW+SPS9hNLfSVS+cl1O2SEp9g1K/wyLzj/OJHv+1TUfiPr/w==",
+      "files": {
+        "package/dist/pixi.min.js": { "bytes": 840663, "sha256": "06d9ef9823e743518793083c296d801e752db128cb1f519fbabe37e1259567ea" },
+        "package/dist/packages/unsafe-eval.min.js": { "bytes": 15751, "sha256": "80d5eabed0e1286e2f646b272687170d9211ecd1c901b3382c2d5274ba2c42a9" },
+        "package/LICENSE": { "bytes": 1092 }
+      }
+    }
+  ],
+  "served": {
+    "d3-7.9.0.min.js": ["package/dist/d3.min.js"],
+    "pixi-8.22.0-csp.min.js": ["package/dist/pixi.min.js", "package/dist/packages/unsafe-eval.min.js"],
+    "d3-7.9.0.LICENSE.txt": ["package/LICENSE@d3"],
+    "pixi-8.22.0.LICENSE.txt": ["package/LICENSE@pixi.js"]
+  }
+}

@@ -1,0 +1,264 @@
+/* The core stylesheet is emitted at the site root, including under a base path. */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("static/fonts/inter-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("static/fonts/jetbrains-mono-latin.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light;
+  --site-focus: #1d1d1f;
+  --site-panel: #ffffff;
+  --site-rule: #e5e5ea;
+  --site-chrome: #121c20;
+  --site-peach: #ffc092;
+}
+
+:root[saved-theme="dark"] {
+  color-scheme: dark;
+  --site-focus: var(--site-peach);
+  --site-panel: #151121;
+  --site-rule: #392e4c;
+}
+
+/* The kit has no theme switcher. Follow the OS when Quartz has no saved mode. */
+@media (prefers-color-scheme: dark) {
+  :root:not([saved-theme]) {
+    color-scheme: dark;
+    --light: #0c0a12;
+    --lightgray: #736a85;
+    --gray: #beb4d0;
+    --darkgray: #f5f0ff;
+    --dark: #f5f0ff;
+    --secondary: #c4a4ff;
+    --tertiary: #ffc092;
+    --highlight: #1d1730;
+    --textHighlight: #392e4c;
+    --accent-h: 261;
+    --accent-s: 100%;
+    --accent-l: 82%;
+    --site-focus: var(--site-peach);
+    --site-panel: #151121;
+    --site-rule: #392e4c;
+  }
+}
+
+body {
+  // The graph samples the root token. Keep the panel tone for page elements
+  // and for Quartz aliases that resolve against the root token.
+  --lightgray: var(--site-panel);
+  --background-secondary: var(--site-panel);
+  --background-secondary-alt: var(--site-panel);
+  --background-modifier-border: var(--site-panel);
+  --interactive-hover: var(--site-panel);
+  --color-base-20: var(--site-panel);
+  --color-base-25: var(--site-panel);
+  --color-base-30: var(--site-panel);
+  --color-base-35: var(--site-panel);
+  --nav-item-background-hover: var(--site-panel);
+  --tag-background-hover: var(--site-panel);
+  --divider-color: var(--site-panel);
+
+  border-top: 4px solid var(--site-chrome);
+}
+
+.page {
+  max-width: 76rem;
+}
+
+.page > #quartz-body {
+  column-gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+@media (min-width: 1200px) {
+  .page > #quartz-body {
+    grid-template-columns: 14rem minmax(0, 1fr) 16rem;
+    padding-inline: 1.5rem;
+  }
+}
+
+#quartz-body .sidebar {
+  padding: 2rem 1rem 1rem;
+}
+
+#quartz-body .graph-container {
+  background-color: var(--site-panel);
+}
+
+#quartz-body .global-graph-container {
+  background-color: var(--light);
+}
+
+#quartz-body .sidebar.left :is(.search-button, #search-icon) {
+  min-height: 44px;
+  border: 1px solid var(--gray);
+  border-radius: 0.5rem;
+  background-color: var(--lightgray);
+  color: var(--darkgray);
+}
+
+#quartz-body .page-header {
+  margin-top: 2rem;
+}
+
+#quartz-body .page-header:empty {
+  display: none;
+}
+
+#quartz-body .page-header .tags {
+  margin: 0;
+}
+
+#quartz-body .page-header a.tag-link {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background-color: var(--highlight);
+  color: var(--secondary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+#quartz-body .page-header a.tag-link:hover {
+  color: var(--tertiary);
+}
+
+#quartz-body .center {
+  min-width: 0;
+}
+
+.page article {
+  max-width: 70ch;
+  padding-bottom: 1rem;
+}
+
+.page article > h1 {
+  font-size: clamp(1.65rem, 3vw, 2.45rem);
+  font-weight: 750;
+  line-height: 1.12;
+  margin-block: 1.25rem 1rem;
+}
+
+article h2 {
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  line-height: 1.2;
+  margin-top: 2rem;
+}
+
+article :is(p, li) {
+  line-height: 1.65;
+}
+
+::selection {
+  background-color: var(--textHighlight);
+  color: var(--darkgray);
+}
+
+a {
+  text-underline-offset: 0.22em;
+}
+
+:is(article, .backlinks, footer) a:not([role="anchor"]) {
+  text-decoration: underline;
+}
+
+article a.internal:not(.tag-link) {
+  background: none;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--site-focus);
+  outline-offset: 3px;
+}
+
+article :is(h1, h2, h3, h4, h5, h6) > a:focus-visible {
+  opacity: 1;
+}
+
+article .table-container {
+  margin: 1rem 0 1.5rem;
+  border: 1px solid var(--site-rule);
+  border-radius: 0.75rem;
+  background: var(--lightgray);
+}
+
+article .table-container > table {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: 0.9375rem;
+}
+
+article .table-container :is(th, td) {
+  min-width: 0;
+  padding: 0.65rem clamp(0.65rem, 2vw, 1.15rem);
+  border-bottom: 1px solid var(--site-rule);
+  line-height: 1.45;
+  text-align: left;
+  vertical-align: top;
+}
+
+article .table-container :is(th, td):first-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
+article .table-container :is(th, td):not(:first-child) {
+  overflow-wrap: anywhere;
+}
+
+article .table-container thead {
+  background: var(--highlight);
+}
+
+article .table-container tr {
+  border: 0;
+}
+
+article .table-container tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+article .table-container a:focus-visible {
+  outline-offset: 1px;
+}
+
+article pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border-color: var(--site-rule);
+  border-radius: 0.75rem;
+  background: var(--lightgray);
+}
+
+article pre > code:not(.mermaid) {
+  overflow: visible;
+}
+
+#quartz-body footer {
+  min-width: 0;
+  margin: 1rem 0 0;
+  padding: 1rem 0;
+  border-top: 1px solid var(--site-rule);
+}
+
+@media (max-width: 800px) {
+  #quartz-body .sidebar {
+    padding: 1rem 0 0;
+  }
+
+  #quartz-body .page-header {
+    margin-top: 0.5rem;
+  }
+}

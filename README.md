@@ -10,6 +10,8 @@ Both apps port the MIT-licensed Java library example by Jakub Pilimon and Bartł
 
 **Why does the C# library pin two SQLite packages?** Follow the [project brain’s evidence diagram](brain/README.md) from the dependency declaration to the dated shared review.
 
+Browse project decisions, findings, and their shared evidence on the [Diagram Contracts Brain site](https://brains.dashecorp.com/diagram-contracts/). See how it is built in [Brain site](docs/brain-site.md).
+
 **A ten-minute tour**
 
 1. See how the catalogue and lending modules fit together in the [architecture overview](docs/architecture/README.md).

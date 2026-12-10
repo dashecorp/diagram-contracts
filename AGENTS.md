@@ -14,6 +14,7 @@ code drifts from them. If you review or change the code, read this page first. E
 from a raw GitHub URL, so you need no clone, terminal or API to follow it.
 
 Use the [project brain map](brain/MAP.md) to find dated project decisions and findings with their supporting sources.
+Readers can browse these records on the [Diagram Contracts Brain site](https://brains.dashecorp.com/diagram-contracts/).
 
 ## Where the work stands
 
@@ -101,6 +102,7 @@ an edge that is designed but not built yet is counted, not failed.
 
 ## How a change lands
 
+- A pull request touching `brain-site/`, `deploy/`, or `.github/workflows/` stays a draft until the owner says yes in chat.
 - One issue, one branch (`feature/`, `fix/`, `docs/`, ...), one pull request with `Closes #N` and a
   `## Work record` section: who wrote it, which models (with ids), which reviews and their verdicts,
   what ran. Never push to `main`; never force-push (merge `main` in instead).
