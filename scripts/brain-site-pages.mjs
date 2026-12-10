@@ -80,7 +80,10 @@ const autolink = /<(?<auto>[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]+)>/.source;
 const plainHttp = /(?<![\w./])(?<http>http:\/\/[^\s<>]+|www\.[a-zA-Z0-9][^\s<>]*)/.source;
 const linkOrCode = new RegExp([codeSpan, definition, inlineLink, autolink, plainHttp].join('|'), 'gim');
 
-function linkTarget(written, file, siteFiles, commit) {
+// A relative link in a repository file, written from page `pageFile`: to a file that has a site page
+// (`pageOf(path, target)`), a relative link to that page; to any other file, the file at the build commit. Only HTTPS
+// and relative links inside the repository are allowed.
+function repositoryTarget(written, fromFile, pageFile, pageOf, commit) {
   const target = written.replace(/^<(.*)>$/, '$1');
   if (/^https:\/\/[^/\s\\][^\s\\]*$/i.test(target) && URL.canParse(target)) {
     return target.replace(/\(/g, '%28').replace(/\)/g, '%29');
@@ -92,15 +95,23 @@ function linkTarget(written, file, siteFiles, commit) {
     throw new Error(`expected an HTTPS or relative link: ${target}`);
   }
   if (!decoded) return written;
-  const to = posix.normalize(posix.join('brain', posix.dirname(file), decoded));
+  const to = posix.normalize(posix.join(posix.dirname(fromFile), decoded));
   if (to.startsWith('../') || to === '..') throw new Error(`link leaves the repository: ${target}`);
-  if (to === 'brain' || to === 'brain/') return `${relativeLink(file, 'index.md')}${suffix}`;
-  if (to.startsWith('brain/')) {
-    const page = siteFiles.get(to.slice('brain/'.length));
-    if (page) return `${relativeLink(file, page)}${suffix}`;
-    if (to.endsWith('.md')) throw new Error(`link has no site page: ${target}`);
-  }
+  const page = pageOf(to, target);
+  if (page) return `${relativeLink(pageFile, page)}${suffix}`;
   return `${REPO}/blob/${commit}/${encodePath(to)}${suffix}`;
+}
+
+// A brain page's link: to another site page stays relative; to a file elsewhere in the repository, the file at the
+// build commit. A Markdown file under brain/ with no site page fails.
+function linkTarget(written, file, siteFiles, commit) {
+  return repositoryTarget(written, posix.join('brain', file), file, (to, target) => {
+    if (to === 'brain' || to === 'brain/') return 'index.md';
+    if (!to.startsWith('brain/')) return undefined;
+    const page = siteFiles.get(to.slice('brain/'.length));
+    if (!page && to.endsWith('.md')) throw new Error(`link has no site page: ${target}`);
+    return page;
+  }, commit);
 }
 
 function rewriteLinks(text, rewrite) {
@@ -310,26 +321,6 @@ function edgeLine(verify, name) {
   return `${name}: ${parts.join(', ')}`;
 }
 
-// A link to a file elsewhere in the repository becomes a link to it at the build commit; a link to another contract
-// becomes a link to its page here. Like linkTarget, only HTTPS and relative links are allowed.
-function repositoryTarget(written, fromFile, pageFile, pageOf, commit) {
-  const target = written.replace(/^<(.*)>$/, '$1');
-  if (/^https:\/\/[^/\s\\][^\s\\]*$/i.test(target) && URL.canParse(target)) {
-    return target.replace(/\(/g, '%28').replace(/\)/g, '%29');
-  }
-  if (target.startsWith('#') || !target) return target;
-  const [, path, suffix] = /^([^?#]*)(.*)$/.exec(target);
-  const decoded = decodeURIComponent(path);
-  if (/^(?:\s*[a-z][a-z0-9+.-]*:|\s*\/)/i.test(decoded) || /[\\\u0000-\u001f]/.test(decoded)) {
-    throw new Error(`expected an HTTPS or relative link: ${target}`);
-  }
-  if (!decoded) return written;
-  const to = posix.normalize(posix.join(posix.dirname(fromFile), decoded)).replace(/\/$/, '');
-  if (to.startsWith('../') || to === '..') throw new Error(`link leaves the repository: ${target}`);
-  const page = pageOf(to);
-  if (page) return `${relativeLink(pageFile, page)}${suffix}`;
-  return `${REPO}/blob/${commit}/${encodePath(to)}${suffix}`;
-}
 
 // The repository paths a Markdown text links to (relative links only), for backlinks.
 function linkedPaths(text, fromFile) {
@@ -425,7 +416,7 @@ export function contractPages(root, commit, { verify, runUrl }, records) {
   });
   const pages = new Map([[ARCHITECTURE, CONTRACTS_INDEX], [FLOWS, CONTRACTS_INDEX],
     ...FLOWCHARTS.map(({ file, page }) => [file, page]), ...flows.map(({ file, page }) => [file, page])]);
-  const pageOf = (path) => pages.get(path);
+  const pageOf = (path) => pages.get(path.replace(/\/$/, ''));
 
   // Backlinks: a record cites a contract when its body, or a source file it lists, links to the contract's file.
   const citations = new Map();
