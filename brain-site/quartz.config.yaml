@@ -1,0 +1,54 @@
+{
+  "configuration": {
+    "pageTitle": "Brain",
+    "pageTitleSuffix": "",
+    "enableSPA": true,
+    "enablePopovers": true,
+    "prefetch": "hover",
+    "analytics": null,
+    "locale": "en-US",
+    "baseUrl": "example.pages.dev",
+    "ignorePatterns": ["private", "templates", ".obsidian"],
+    "theme": {
+      "fontOrigin": "local",
+      "cdnCaching": false,
+      "typography": { "header": "Inter", "body": "Inter", "code": "JetBrains Mono" },
+      "colors": {
+        "lightMode": {
+          "light": "#f5f5f7",
+          "lightgray": "#8b8397",
+          "gray": "#595959",
+          "darkgray": "#1d1d1f",
+          "dark": "#1d1d1f",
+          "secondary": "#4338ca",
+          "tertiary": "#1d1d1f",
+          "highlight": "#dbd4ec",
+          "textHighlight": "#ffc092"
+        },
+        "darkMode": {
+          "light": "#0c0a12",
+          "lightgray": "#736a85",
+          "gray": "#beb4d0",
+          "darkgray": "#f5f0ff",
+          "dark": "#f5f0ff",
+          "secondary": "#c4a4ff",
+          "tertiary": "#ffc092",
+          "highlight": "#1d1730",
+          "textHighlight": "#392e4c"
+        }
+      }
+    },
+    "links": { "markdownLinkResolution": "relative", "externalLinkIcon": false },
+    "contentIndex": { "enableSiteMap": false, "enableRSS": false }
+  },
+  "plugins": [
+    { "source": "@quartz-community/github-flavored-markdown", "enabled": true, "order": 30 },
+    { "source": "@quartz-community/description", "enabled": true, "order": 70 },
+    { "source": "@quartz-community/content-page", "enabled": true },
+    { "source": "@quartz-community/tag-page", "enabled": true },
+    { "source": "@quartz-community/tag-list", "enabled": true, "layout": { "position": "beforeBody", "priority": 30 } },
+    { "source": "@quartz-community/backlinks", "enabled": true, "layout": { "position": "right", "priority": 50 } },
+    { "source": "@quartz-community/search", "enabled": true, "layout": { "position": "left", "priority": 20 } },
+    { "source": "@quartz-community/graph", "enabled": true, "layout": { "position": "right", "priority": 10 } }
+  ]
+}

@@ -60,6 +60,7 @@ jobs:
         run: |
           git clone --quiet --bare https://github.com/dashecorp/shared-engineering-brain.git "$RUNNER_TEMP/engineering-evidence.git"
           python3 -I scripts/test-project-brain.py "$RUNNER_TEMP/engineering-evidence.git"
+          python3 -I scripts/check-brain.py --require-current-release "$RUNNER_TEMP/engineering-evidence.git"
 
   check:
     runs-on: ubuntu-24.04
@@ -195,11 +196,13 @@ jobs:
         env:
           # J07-5: the flow tests' logs land in <TMPDIR>/library-flow-logs for the next step.
           TMPDIR: ${{ runner.temp }}
+        # Use Node's default test patterns outside brain-site/. The site workflow tests a staged kit.
         run: |
           node --disallow-code-generation-from-strings --test --experimental-test-coverage \
             --test-coverage-include='apps/node/src/**/domain/**/*.ts' \
             --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=./scripts/ci/domain-coverage.mjs --test-reporter-destination=stderr
+            --test-reporter=./scripts/ci/domain-coverage.mjs --test-reporter-destination=stderr \
+            '{!(brain-site)/**/,}{test,test/**/*,test-*,*[._-]test}.{js,mjs,cjs,ts,mts,cts}'
 
       # J07-5 (D45, G5): after all tests, every Node flow log against its diagram. The tests ran
       # repository code, so first prove they changed nothing in the checkout the comparer runs from:
