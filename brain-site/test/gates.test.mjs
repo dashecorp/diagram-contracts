@@ -292,8 +292,9 @@ test('output gate: outside loads, banned hosts, handlers and missing policy are 
 });
 
 test('headers: every path gets no referrer, no indexing, no framing and nosniff; the page policy stays in each page', () => {
-  assert.equal(HEADERS, "/*\n  Referrer-Policy: no-referrer\n  X-Robots-Tag: noindex, nofollow\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n");
-  assert.doesNotMatch(HEADERS, /script-src|default-src/, 'the header policy adds frame-ancestors only');
+  const all = HEADERS.split('\n\n')[0];
+  assert.equal(all, "/*\n  Referrer-Policy: no-referrer\n  X-Robots-Tag: noindex, nofollow\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff");
+  assert.doesNotMatch(all, /script-src|default-src/, 'the header policy for every path adds frame-ancestors only');
 });
 
 test('output gate: built CSS accepts the local fonts and refuses remote imports and URLs', () => {

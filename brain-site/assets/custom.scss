@@ -246,6 +246,66 @@ article pre > code:not(.mermaid) {
   overflow: visible;
 }
 
+// Build-time diagram panels and their source.
+article p:has(> img[src*="static/diagrams/"]) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  container: diagram / inline-size;
+  margin-bottom: 0.375rem;
+  padding: 0.75rem;
+  border: 1px solid var(--site-rule);
+  border-radius: 0.75rem;
+  background-color: var(--site-panel);
+}
+
+article p > img[src*="static/diagrams/"] {
+  display: block;
+  max-width: none;
+  width: auto;
+  height: auto;
+  margin: 0 auto;
+}
+
+@container diagram (min-width: 767px) {
+  article p > img[src*="static/diagrams/"] {
+    max-width: 100%;
+  }
+}
+
+// Default to light. A saved theme takes precedence over the OS preference.
+article p > img[src*="static/diagrams/"][src$="-dark.svg"],
+:root[saved-theme="dark"] article p > img[src*="static/diagrams/"][src$="-light.svg"] {
+  display: none;
+}
+
+:root[saved-theme="dark"] article p > img[src*="static/diagrams/"][src$="-dark.svg"] {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([saved-theme]) article p > img[src*="static/diagrams/"][src$="-light.svg"] {
+    display: none;
+  }
+
+  :root:not([saved-theme]) article p > img[src*="static/diagrams/"][src$="-dark.svg"] {
+    display: block;
+  }
+}
+
+article p:has(> img[src*="static/diagrams/"]) + p {
+  margin: 0 0 0.375rem;
+  color: var(--gray);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+article p:has(> img[src*="static/diagrams/"]) + p + pre:has(> code.language-mermaid) {
+  margin-top: 0;
+}
+
 #quartz-body footer {
   min-width: 0;
   margin: 1rem 0 0;

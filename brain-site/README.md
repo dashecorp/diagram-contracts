@@ -8,6 +8,8 @@ Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph
 
 1.3.2: documentation made public-safe. Two gate fixes found by CodeQL: the output gate now decodes decimal, hex and named character references once, as a browser does, so an entity-encoded cross-origin URL such as `&#x2F;&#x2F;host` is refused; and the CSP step hashes inline scripts whose end tag carries whitespace or other text.
 
+1.4.0: Mermaid diagrams, drawn as SVG at build time under the Mermaid security review (option B). The Mermaid code in the brain's Markdown stays the only source. A page shows each diagram as a light and a dark picture, the one for the reader's colour scheme, with a "Diagram source" block holding the exact code, its file and its revision. No Mermaid code runs in a reader's browser, and the page policy is unchanged. See "Diagrams" below.
+
 ## What is in it
 
 | Part | What it does |
@@ -27,8 +29,12 @@ Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph
 | `lib/headers.mjs` | Writes `_headers`, the response headers Cloudflare Pages sends for every path |
 | `lib/output-gate.mjs` | Refuses a site that loads anything from outside its own origin, or whose `_headers` is not the kit's, or that holds another file Pages reads as configuration or code |
 | `lib/kit-lock.mjs` | Prints the kit's lock (version and the SHA-256 of its tree) and checks a copy against it |
+| `lib/diagrams.mjs` | Diagrams: the extraction and checks the content gate uses, and the page markup |
+| `lib/svg-gate.mjs` | The SVG gate, the install step that stamps each SVG and copies it to `quartz/static/diagrams/`, and the check of the render lockfile against `pins.json` |
+| `render/` | The render kit: `package.json` and `package-lock.json` (the three reviewed pins), `render.mjs` (draws each `.mmd`, light and dark, with the kit's fixed Mermaid configuration) and `contain.sh` (runs it as `nobody`, with no-new-privs and no network) |
 | `audit/audit-npm-tree.py` | The static audit of Quartz's lockfile (condition 1) |
-| `test/gates.test.mjs` | The gates' tests: `node --test "kit/site/test/*.test.mjs"`. No Quartz, no install, no network |
+| `test/gates.test.mjs`, `test/diagrams.test.mjs` | The gates' tests: `node --test "kit/site/test/*.test.mjs"`. No Quartz, no install, no network |
+| `test/fixtures/` | `diagrams-preview.md`, a page with a flowchart and a sequence diagram that a preview build adds, and `broken.mmd`, the render job's negative control |
 
 ## What a wall keeps next to its copy
 
@@ -37,7 +43,7 @@ A wall copies this folder to `brain-site/` and adds files of its own, which are 
 | File | Holds |
 |---|---|
 | `folders.json` | The folder allowlist: `{ "files": [...], "folders": [...] }`, paths relative to the folder the gate reads. Nothing else goes in |
-| `site.json` | `{ "title", "baseUrl", "home" }` supplies the site title, its host with an optional path, and the allowlisted file to use as the home page. Omit `home` to generate a list of all pages. Public shared brains are served at `brains.dashecorp.com/<brain>`. Company brains use the same path structure on a separate host behind access control. The router fetches the Cloudflare Pages project as its origin. Links use the router URL. Use that URL's host and path as `baseUrl`. The build sets `BASE_PATH` from the path and patches the graph to load its dependencies from `<base path>/static/vendor/` |
+| `site.json` | `{ "title", "baseUrl", "home", "sourceUrl" }` supplies the site title, its host with an optional path, and the allowlisted file to use as the home page. Omit `home` to generate a list of all pages. `sourceUrl` (optional, `https://github.com/<owner>/<repo>/blob`) is where a release build links each diagram's file at its revision; leave it out for a repository that readers cannot open. Public shared brains are served at `brains.dashecorp.com/<brain>`. Company brains use the same path structure on a separate host behind access control. The router fetches the Cloudflare Pages project as its origin. Links use the router URL. Use that URL's host and path as `baseUrl`. The build sets `BASE_PATH` from the path and patches the graph to load its dependencies from `<base path>/static/vendor/` |
 | `kit.lock` | The kit's name, version and tree hash, as `node kit/site/lib/kit-lock.mjs print kit/site` prints them in the kit's own repository |
 | `kit.sha256`, kept outside `brain-site/` (for example `.github/brain-site.sha256`) | The kit's files and their SHA-256, as `node kit/site/lib/kit-lock.mjs manifest kit/site` prints them: one `<SHA-256>  <path>` line per file |
 
@@ -59,21 +65,31 @@ Run gather and build in separate CI jobs. See the site workflow at `.github/work
 1. **gather** can read the repository (`contents: read`).
    - It runs the site repository's layout check to refuse symbolic links and special files.
    - It runs the kit's tests and checks the copy against its lock and manifest, with code outside the copy.
-   - It runs `lib/content-gate.mjs`. Only allowlisted Markdown, rewritten, leaves this job, with the kit and the wall's three files.
-2. **build** has `permissions: {}`, no secrets and no environment.
+   - It runs `lib/content-gate.mjs` with `--diagrams` and `--revision` (and `--link` for a release). Only allowlisted Markdown, rewritten, leaves this job, with the kit, the wall's three files and the diagrams' `.mmd` files and list.
+   - It uploads a second artifact for the render job: only the kit, its manifest and the `.mmd` files.
+2. **render** has `permissions: {}`, no checkout, no secrets and no environment (the Mermaid review's conditions).
+   - It checks the kit copy against the manifest with `sha256sum`, and the render lockfile against `pins.json` (`svg-gate.mjs check-lock`).
+   - It prints the version of the runner image's Chrome, and fails if there is none. Chrome is never downloaded.
+   - It runs `npm ci --ignore-scripts --no-audit --no-fund` from `render/package-lock.json`, so npm checks every tarball against its sha512 integrity and puppeteer's install script never runs. Then `npm audit signatures`, and `npm audit --audit-level=high`: any high or critical advisory fails the job.
+   - It renders through `render/contain.sh`: as `nobody`, with no-new-privs, in a network namespace with no network, from a folder it cannot write. The script proves each of these first. Each diagram has a 30-second limit and the job a 10-minute one.
+   - A negative control: `test/fixtures/broken.mmd` must fail the render.
+   - Only regular `.svg` files and a count leave it, as an artifact.
+3. **build** has `permissions: {}`, no secrets and no environment.
    - It checks the copy against the manifest again, with `sha256sum`, before any of the copy's code runs.
    - It writes the site's base URL to the job's environment only after it matches the kit's pattern (no newline, no `=`).
    - It fetches Quartz at the pinned commit, checks the commit, tree hash and pinned files, then makes the three core edits, stages the fonts and writes the config (`prepare-quartz.mjs`). The root stylesheet resolves its font paths under the site's base path. Quartz copies the fonts and license texts into the published static assets.
    - The config gate runs (`config-gate.mjs`).
    - It runs `npm ci --ignore-scripts --no-audit --no-fund`.
    - It vendors d3 and pixi.js (`vendor.mjs`) and patches the graph (`patch-graph.mjs`).
+   - It runs the SVG gate on the render job's files and installs them (`svg-gate.mjs install`): exactly the diagrams the content gate listed, light and dark, each stamped with a comment naming its source file, line and revision, into `quartz/static/diagrams/`, with a manifest of their SHA-256.
    - The config gate runs again.
    - It builds with no network (`offline.sh`) and checks that nothing else in the Quartz tree changed.
-   - It adds the page policy (`csp.mjs`) and `_headers` (`headers.mjs`), and runs the output gate (`output-gate.mjs`).
-3. **deploy** runs in a separate job after the Pages origin is behind Cloudflare Access and its route is configured on the appropriate brains host. Use the site repository's deployment rule and run it only after the output gate passes. A site that publishes releases only must also have a successful publish run on the main branch and a built site that passes its leak gate. The deploy job alone receives the site's Cloudflare token, in an environment restricted to the main branch. Install the pinned Wrangler CLI from a full lockfile with `npm ci --ignore-scripts` in a step without the token. Check the downloaded site against the digest from the build job, then run `wrangler pages deploy` from a fresh empty folder with the token scoped to that step. Keep the CLI pin under `deploy/` and the job in `.github/workflows/site.yml`. The site carries its own `_headers` for every path.
+   - It adds the page policy (`csp.mjs`) and `_headers` (`headers.mjs`), and runs the output gate (`output-gate.mjs`) with the vendor and diagram manifests.
+4. **deploy** runs in a separate job after the Pages origin is behind Cloudflare Access and its route is configured on the appropriate brains host. Use the site repository's deployment rule and run it only after the output gate passes. A site that publishes releases only must also have a successful publish run on the main branch and a built site that passes its leak gate. The deploy job alone receives the site's Cloudflare token, in an environment restricted to the main branch. Install the pinned Wrangler CLI from a full lockfile with `npm ci --ignore-scripts` in a step without the token. Check the downloaded site against the digest from the build job, then run `wrangler pages deploy` from a fresh empty folder with the token scoped to that step. Keep the CLI pin under `deploy/` and the job in `.github/workflows/site.yml`. The site carries its own `_headers` for every path.
    - `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow`, as the second use requires;
    - `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`: a page's `<meta>` policy cannot forbid framing, so this second policy adds that one directive, and every other directive stays in the page's own policy with its hashes;
-   - `X-Content-Type-Options: nosniff`.
+   - `X-Content-Type-Options: nosniff`;
+   - for `/static/diagrams/*` only, a second policy: `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:`, so an SVG opened on its own is inert. Pages combines it with the policy for every path, and a browser enforces both.
 
    The output gate checks that `_headers` is exactly the kit's, and that the site holds no `_redirects`, `_routes.json`, `_worker.js` or `functions/`, which Pages would read as configuration or run as code.
 
@@ -92,7 +108,7 @@ The kit follows the Quartz 5.1.0 security review, whose conditions this README l
 | 7 | No permissions, no secrets, no environment, no network during the build; it sees only allowlisted content and the kit | The build job; `offline.sh` (a DNS lookup must fail first); the gather job hands over only the gate's output, the kit and the wall's three files |
 | 8 | Content gate: frontmatter key allowlist, no `permalink` or aliases, tag pattern, no `..` and no leading `/`, raw HTML escaped, remote images dropped | `content-gate.mjs`. It regenerates every frontmatter, so only `title` and `tags` exist, then checks its own output. It also refuses an allowlist entry that is absolute or climbs, and a symbolic link, and turns links and reference definitions to `javascript:`, `vbscript:` and `data:` into plain text |
 | 9 | Output gate, and the page policy first in `<head>` with each page's script hashes | `csp.mjs`, `output-gate.mjs` |
-| 10 | No Mermaid: obsidian-flavored-markdown stays off | `config-gate.mjs` (not one of the allowed plugins) |
+| 10 | No Mermaid in the page; diagrams only as build-time SVG under the Mermaid review (below). obsidian-flavored-markdown stays off | `config-gate.mjs` (not one of the allowed plugins); `content-gate.mjs` and `diagrams.mjs`; the render job; `svg-gate.mjs`; `output-gate.mjs`; `headers.mjs` |
 | 11 | Patch both graph dist files, and check both hashes | `patch-graph.mjs`. The files must be identical and match `pins.json` |
 | 12 | pixi.js transcoder URLs: exempt only inside the vendored file identified by its hash; `worker-src 'none'` | `output-gate.mjs` (the exemption is keyed on the hash the vendor step recorded); `csp.mjs` |
 | 13 | Frontmatter opening line exactly `---`; tags in `tag` and `tags`; a non-string source is refused | `content-gate.mjs` (every frontmatter kind is replaced); `config-gate.mjs` |
@@ -110,6 +126,39 @@ The second use, a private site, added three conditions, which the kit applies to
 
 Search and the graph put the full text of every page into `static/contentIndex.json`. A private site serves it behind the same Access policy as the pages.
 
+## Diagrams
+
+The Mermaid security review chose option B: Mermaid runs only in CI, in a contained job, and readers get static SVG files in `<img>` elements. Its ten conditions, and where each is enforced:
+
+| # | Condition | Where |
+|---|---|---|
+| 1 | Pins: `mermaid` 12.3.0 (also an override), `@mermaid-js/mermaid-cli` 12.2.0, `puppeteer` 25.19.0, in a committed lockfile resolved with `--before` at least 14 days back; install only with `npm ci --ignore-scripts` | `render/package.json`, `render/package-lock.json`, `pins.json` `render`, `svg-gate.mjs check-lock`, the render job |
+| 2 | `npm audit signatures` passes; any critical advisory, and any high one, fails the run | The render job |
+| 3 | No browser download: the runner image's Chrome, its version printed, the job failing without it | The render job (`PUPPETEER_EXECUTABLE_PATH`); `--ignore-scripts` |
+| 4 | Containment: `permissions: {}`, no checkout, secrets or environment; only the `.mmd` files and the render kit in, only SVG out; `nobody`, no-new-privs, no network, read-only files, proven first; `--no-sandbox` only inside that | The render job; `render/contain.sh` |
+| 5 | Fixed configuration: `securityLevel: "strict"`, `htmlLabels: false`, `deterministicIds: true`, the default `maxTextSize` and `maxEdges`, no icon packs. The content gate refuses `%%{` directives, front matter, image shapes and types off the allowlist | `render/render.mjs`; `diagrams.mjs` (`diagramProblems`) |
+| 6 | A per-diagram (30 seconds) and a per-job (10 minutes) timeout | `render/render.mjs`; the render step's `timeout 600` and the job's `timeout-minutes` |
+| 7 | The SVG gate and the output gate; SVG only through `<img>`, never inlined | `svg-gate.mjs` (`checkSvg`, `installDiagrams`); `output-gate.mjs` |
+| 8 | `_headers` for `/static/diagrams/*` | `headers.mjs`, checked exactly by `output-gate.mjs` |
+| 9 | Fixtures that must fail: a broken diagram, and hostile ones refused or clean | `test/diagrams.test.mjs`; the render job's negative control |
+| 10 | The page policy does not change | `csp.mjs`; a test that it is byte-identical to kit 1.3.2's |
+
+**What the content gate refuses in a diagram.** A type other than `flowchart`, `graph` or `sequenceDiagram` (a new type is a new decision); any `%%{` (init and config directives); front matter; a `click`, `link`, `links`, `properties` or `details` line; `href`; a `call` callback; shape data `@{ … }` (image and icon shapes); `url(`; `javascript:`; an HTML tag other than `<br>`; a source over 50,000 characters; an unclosed fence. A refused diagram fails the build with its file and line. Only a fence whose info string is exactly `mermaid`, at most three spaces in and outside another fence, is a diagram; one inside another code block stays code.
+
+**What a page shows.** In place of the fence: the light and the dark picture (`static/diagrams/<SHA-256 of the source>-light.svg` and `-dark.svg`, alt text from the diagram's `accTitle` or its type), then "Diagram source:" with the file, the line and the revision (a link to the file at that revision when `sourceUrl` is set and the build is a release), then the exact code as a `mermaid` code block. `assets/custom.scss` shows the picture for the reader's colour scheme.
+
+**What the SVG gate refuses.** Any element off its allowlist (the shapes, text, markers, gradients, filters and styles Mermaid draws), so `<script>`, `<foreignObject>`, `<image>`, `<a>`, `<iframe>` and animation elements among them; an `on…` attribute; an `href`, `xlink:href` or `src` that is not a `#fragment` (after decoding character references); `@import`, a `url()` other than `url(#id)`, and CSS that runs code, in a `<style>` element or a style attribute; a `javascript:` or `data:` URL in an attribute; a DOCTYPE, entity, CDATA section or processing instruction; malformed or unbalanced markup; more than one root; a file over 1,000,000 bytes. The install step also refuses a missing or extra file. The output gate runs the SVG gate on every `.svg` in the site, refuses a file in `static/diagrams/` that is not in the install manifest with its SHA-256, and an `<img>` that points into `static/diagrams/` at any other file.
+
+**The third-party pins** (from the Mermaid security review; a change to any of them is a new review):
+
+| Package | Version | npm integrity |
+|---|---|---|
+| `mermaid` | 12.3.0 | `sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==` |
+| `@mermaid-js/mermaid-cli` | 12.2.0 | `sha512-oPfUxf4ly4MEf2wIgJh7DvtCz5mQFn9KFqCOZv5k2Vo7AtCAXO3NULy3W3UpNHDrP05Lbld7Gn6XeUgUWVpA2g==` |
+| `puppeteer` | 25.19.0 | `sha512-38yJg6bAi6TOfQr/UTKllIVfm5zMWxBzURETCF3mzSylKQr9yUMyLz7YMl2yJCgfkJfhRl+j0qeKtm++X4J68w==` |
+
+`render/package-lock.json` (SHA-256 `c87bc8eae4f03d2163242327e07bb6d5149ceb2ecef6bced84741945a53f7322`, pinned in `pins.json`) was resolved from registry metadata with `npm install --package-lock-only --ignore-scripts --before=2026-11-26T00:00:00Z`, which installs nothing. It holds 202 packages, each from `registry.npmjs.org` with a sha512 integrity that `npm ci` checks against every tarball it installs. Only `puppeteer` has an install script (it downloads a browser), and `--ignore-scripts` keeps it from running. The packages run only in the render job, never in a reader's browser, and no Mermaid code is published.
+
 ## What the content gate adds
 
 - **A link home and a date.** Every page but the home page starts with "← Brain home" and, when the gate knows it, the date of its file's last commit (from `git log` in the gather job).
@@ -118,6 +167,6 @@ Search and the graph put the full text of every page into `static/contentIndex.j
 
 ## Changing the kit
 
-- **A pin, the lockfile, a plugin, Mermaid, or a new source in the page policy:** a new review first (the review's "Re-review if" list). Never update a hash to make a build pass. A version change in this one kit is a new review for every site at once.
+- **A pin, the lockfile, a plugin, the render pins or lockfile, a diagram type, the Mermaid configuration, the render job's containment, or a new source in the page policy or `_headers`:** a new review first (the reviews' "Re-review if" lists). Never update a hash to make a build pass. A version change in this one kit is a new review for every site at once.
 - **Any other change.** Raise the version in `kit.json` in the kit source and update the source repository's `site/kit.lock` if it builds a site of its own. Then update the copy, the lock, and the manifest together in each site repository.
 - **Re-pins:** wait 14 days after a release unless it fixes an advisory. Diff the lockfile, query OSV, and re-review the packages that changed and load at build time.

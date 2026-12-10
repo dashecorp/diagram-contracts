@@ -6,7 +6,10 @@
 //   - Content-Security-Policy: frame-ancestors 'none', which a <meta> policy cannot set (browsers ignore
 //     frame-ancestors there), and X-Frame-Options: DENY for browsers that predate it. Sent as a second policy, it
 //     only adds this one directive: every other directive stays in each page's own <meta> policy, with its hashes;
-//   - X-Content-Type-Options: nosniff.
+//   - X-Content-Type-Options: nosniff;
+//   - for the build-time diagrams in /static/diagrams/* (kit 1.4.0), a second policy that makes an SVG opened on its
+//     own inert: no script, nothing loaded but data: images and fonts, inline styles only. Pages combines it with the
+//     /* rule's, and a browser enforces both. In an <img> an SVG runs no script anyway.
 // The output gate checks that _headers is exactly this text.
 // Run: node kit/site/lib/headers.mjs <built site folder>
 import { existsSync, writeFileSync } from 'node:fs';
@@ -20,6 +23,9 @@ export const HEADERS = [
   "  Content-Security-Policy: frame-ancestors 'none'",
   '  X-Frame-Options: DENY',
   '  X-Content-Type-Options: nosniff',
+  '',
+  '/static/diagrams/*',
+  "  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:",
   '',
 ].join('\n');
 

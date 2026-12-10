@@ -12,13 +12,18 @@
 //     the home page and licence URLs in each library's banner comment.
 //   - Everywhere in HTML attributes, CSS and JavaScript: none of the hosts the review names (jsDelivr, cdnjs, Google
 //     Fonts, Plausible, unpkg, giscus), outside that one exemption.
+//   - SVG (kit 1.4.0): every .svg passes the SVG gate (lib/svg-gate.mjs). Every file in static/diagrams/ is in the
+//     diagram manifest that the install step wrote, with its SHA-256, and an <img> that points into static/diagrams/
+//     names one of them.
 // Prose is not checked: a page may mention a host in its text.
-// Run: node kit/site/lib/output-gate.mjs <built site folder> <site host> <vendor manifest>
+// Run: node kit/site/lib/output-gate.mjs <built site folder> <site host> <vendor manifest> [<diagram manifest>]
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEADERS } from './headers.mjs';
+import { DIAGRAM_DIR } from './diagrams.mjs';
+import { checkSvg } from './svg-gate.mjs';
 
 export const BANNED = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'googleapis.com', 'gstatic.com', 'plausible.io', 'unpkg.com', 'giscus'];
 export const JS_HOSTS_OK = ['www.w3.org'];
@@ -63,7 +68,7 @@ export function external(url, host) {
 const scheme = (url) => /^\s*([a-z][a-z0-9+.-]*):/i.exec(decode(url))?.[1]?.toLowerCase() ?? null;
 const banned = (s) => BANNED.find((b) => s.toLowerCase().includes(b)) ?? null;
 
-export function checkHtml(html, host) {
+export function checkHtml(html, host, diagrams = {}) {
   const problems = [];
   const head = /<head(\s[^>]*)?>\s*<meta http-equiv="Content-Security-Policy"[^>]*data-persist="true"><meta name="referrer" content="no-referrer"[^>]*><meta name="robots" content="noindex, nofollow"[^>]*>/i;
   if (!head.test(html)) problems.push('the <head> does not start with the policy, referrer and robots metas');
@@ -77,6 +82,8 @@ export function checkHtml(html, host) {
       const urls = a === 'srcset' ? attrs[a].split(',').map((x) => x.trim().split(/\s+/)[0]) : [attrs[a]];
       for (const url of urls) {
         if (tag === 'img' && scheme(url) === 'data') continue;
+        const at = decode(url).indexOf(`${DIAGRAM_DIR}/`);
+        if (at !== -1 && !(tag === 'img' && a === 'src' && Object.hasOwn(diagrams, decode(url).slice(at).split(/[?#]/)[0]))) problems.push(`<${tag} ${a}="${url.slice(0, 120)}"> is not a diagram of the manifest`);
         if (external(url, host)) problems.push(`<${tag} ${a}="${url.slice(0, 120)}"> loads from outside the site`);
       }
     }
@@ -123,7 +130,7 @@ export function checkJs(js, host, exempt = []) {
 // _headers, which must be exactly the kit's (headers.mjs).
 export const PAGES_SPECIAL = ['_redirects', '_routes.json', '_worker.js', 'functions'];
 
-export function gate(dir, host, manifest) {
+export function gate(dir, host, manifest, diagrams = {}) {
   const problems = [];
   for (const name of PAGES_SPECIAL) if (readdirSync(dir).includes(name)) problems.push(`${name}: Cloudflare Pages reads it as configuration or code; the site holds none`);
   if (!readdirSync(dir).includes('_headers')) problems.push('_headers is missing: node kit/site/lib/headers.mjs writes it');
@@ -136,7 +143,9 @@ export function gate(dir, host, manifest) {
       const buf = readFileSync(p);
       const text = buf.toString('utf8');
       let found = [];
-      if (name.endsWith('.html')) found = checkHtml(text, host);
+      if (rel.startsWith(`${DIAGRAM_DIR}/`) && diagrams[rel] !== createHash('sha256').update(buf).digest('hex')) found.push('not in the diagram manifest with this SHA-256');
+      if (name.endsWith('.html')) found = [...found, ...checkHtml(text, host, diagrams)];
+      else if (name.toLowerCase().endsWith('.svg')) found.push(...checkSvg(text));
       else if (name.endsWith('.css')) found = checkCss(text, host);
       else if (/\.(m?js)$/.test(name)) {
         const isVendor = manifest[rel] && createHash('sha256').update(buf).digest('hex') === manifest[rel];
@@ -147,13 +156,16 @@ export function gate(dir, host, manifest) {
     }
   };
   walk(dir);
+  for (const rel of Object.keys(diagrams)) {
+    try { statSync(join(dir, ...rel.split('/'))); } catch { problems.push(`${rel}: in the diagram manifest but not in the site`); }
+  }
   return problems;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [dir, host, manifestPath] = process.argv.slice(2);
-  if (!dir || !host || !manifestPath) { console.error('Usage: node kit/site/lib/output-gate.mjs <built site folder> <site host> <vendor manifest>'); process.exit(2); }
-  const problems = gate(resolve(dir), host, JSON.parse(readFileSync(manifestPath, 'utf8')));
+  const [dir, host, manifestPath, diagramPath] = process.argv.slice(2);
+  if (!dir || !host || !manifestPath) { console.error('Usage: node kit/site/lib/output-gate.mjs <built site folder> <site host> <vendor manifest> [<diagram manifest>]'); process.exit(2); }
+  const problems = gate(resolve(dir), host, JSON.parse(readFileSync(manifestPath, 'utf8')), diagramPath ? JSON.parse(readFileSync(diagramPath, 'utf8')) : {});
   if (problems.length) {
     console.error(`output gate refused the site (${problems.length} finding(s)):\n${problems.slice(0, 200).map((p) => `- ${p}`).join('\n')}`);
     process.exit(1);
