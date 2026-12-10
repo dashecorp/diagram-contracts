@@ -473,7 +473,7 @@ export function contractPages(root, commit, { verify, runUrl }, records) {
       return e ? `${e.built}/${e.designed}` : '—';
     };
     const edges = contract.names.map((n) => `${n} ${short(n, 'Node')} · ${short(n, 'C#')}`).join('; ');
-    rows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, contract.page)}) | ${gates.join(', ')} | ${failing.length ? 'Enforced, failing' : 'Enforced'} | ${cell(edges)}${skipped.length ? ` (lines ${skipped.join(', ')} not drawn)` : ''} |`);
+    rows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, contract.page)})${failing.length ? " (failing)" : ""} | ${gates.join(', ')} | ${cell(edges)}${skipped.length ? ` (lines ${skipped.join(', ')} not drawn)` : ''} |`);
     portsChecked.add(ports);
   }
 
@@ -505,21 +505,21 @@ export function contractPages(root, commit, { verify, runUrl }, records) {
     flowRows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, flow.page)}) | ${flow.pilot ? 'Enforced' : 'Not yet recorded'} | ${tests.map(([port]) => port).join(', ') || '—'} |`);
   }
 
-  const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${port} | ${result.violations.has(gate) ? plural(result.violations.get(gate), 'violation') : (gate === 'G5' ? 'runs in the `ci` workflow after the app tests' : 'not in this run')} |`);
+  const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${result.violations.has(gate) ? plural(result.violations.get(gate), 'violation') : (gate === 'G5' ? 'runs in the `ci` workflow after the app tests' : 'not in this run')} |`);
   out.set(CONTRACTS_INDEX, [
     '# Contracts', '',
     `The architecture contracts of Diagram Contracts are Mermaid diagrams in [\`${ARCHITECTURE}/\`](${REPO}/blob/${commit}/${ARCHITECTURE}/README.md). CI gates hold the Node and C# apps to them. They are repository files, not brain records: this section is generated from them at commit \`${commit}\`, and the brain map does not list it.`, '',
     `Every fact below is generated. The gates link to their checker at this commit; the edge counts come from \`npm run verify\` in CI run ${run}.`, '',
     '## Flowchart contracts', '',
-    `Ports checked: ${[...portsChecked].join('; ')}. Edges built of those designed, Node · C#, from the verify report (— where it gives no count).`, '',
-    '| Contract | Gates | Status | Edges built |', '|---|---|---|---|',
+    `Status: ${rows.some((r) => r.includes('(failing)')) ? 'enforced; a contract marked failing has violations in this run' : 'all four enforced, with no violations in this run'}. Ports checked: ${[...portsChecked].join('; ')}. Edges built of those designed, Node · C#, from the verify report (— where it gives no count).`, '',
+    '| Contract | Gates | Edges built |', '|---|---|---|',
     ...rows, '',
     '## Flows', '',
     `G5 records ${recorded} of ${flows.length} flows. A pilot flow is enforced in both apps; the others are drawn and counted, not yet recorded.`, '',
     '| Flow | Status | Flow tests |', '|---|---|---|',
     ...flowRows, '',
     '## Gates', '',
-    '| Gate | Checker | Port | This run |', '|---|---|---|---|',
+    '| Gate | Checker | This run |', '|---|---|---|',
     ...gateRows, '',
     `## Cited by`, '',
     citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX) === 'No brain record links to this contract yet'

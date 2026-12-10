@@ -291,9 +291,9 @@ test('the Contracts section has an index, four flowchart contracts and one page 
   const index = f.page('contracts/index.md');
   assert.match(index, /^# Contracts$/m);
   for (const name of CONTRACT_FILES) assert.ok(index.includes(`](${name}.md) |`), name);
-  assert.ok(index.includes('| [Modules and components](modules.md) | G1, DOTNET | Enforced | modules 6/6 · 6/6; lending-components 15/16 · 15/16 |'));
-  assert.ok(index.includes('| [Data ownership](data.md) | G4, DOTNET | Enforced | data — · 12/12 |'));
-  assert.match(index, /^Ports checked: Node and C#\. /m);
+  assert.ok(index.includes('| [Modules and components](modules.md) | G1, DOTNET | modules 6/6 · 6/6; lending-components 15/16 · 15/16 |'));
+  assert.ok(index.includes('| [Data ownership](data.md) | G4, DOTNET | data — · 12/12 |'));
+  assert.match(index, /^Status: all four enforced, with no violations in this run\. Ports checked: Node and C#\. /m);
   assert.match(index, /G5 records 3 of 7 flows\./);
   for (const name of FLOW_NAMES) {
     const status = PILOTS.includes(name) ? 'Enforced \\| Node, C#' : 'Not yet recorded \\| —';
@@ -354,6 +354,9 @@ test('a failing gate and a missing C# result show in the trust facts', (t) => {
   f.generate();
   const modules = f.page('contracts/modules.md');
   assert.ok(modules.includes('| Status | Enforced, failing in this run: G1 2 violations |'));
+  const index = f.page('contracts/index.md');
+  assert.ok(index.includes('| [Modules and components](modules.md) (failing) | G1, DOTNET |'));
+  assert.match(index, /^Status: enforced; a contract marked failing has violations in this run\./m);
   assert.ok(modules.includes('| Ports checked | Node only (no C# result in this run) |'));
   assert.ok(modules.includes('modules: Node 6 of 6 edges built, C# not reported'));
   assert.ok(f.page('contracts/layers.md').includes('| Status | Enforced: G2 0 violations in this run; no C# result in this run |'));
