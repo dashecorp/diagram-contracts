@@ -40,7 +40,7 @@ jobs:
         run: node --test "$RUNNER_TEMP/handoff/kit/test/*.test.mjs" scripts/brain-site-pages.test.mjs
 
       - name: Check the project brain against pinned public evidence
-        run: git clone --quiet --bare https://github.com/dashecorp/shared-engineering-brain.git "$RUNNER_TEMP/engineering-evidence.git" && python3 -I scripts/test-project-brain.py "$RUNNER_TEMP/engineering-evidence.git" && python3 -I scripts/check-brain.py --require-current-release "$RUNNER_TEMP/engineering-evidence.git"
+        run: git clone --quiet --bare https://github.com/dashecorp/shared-engineering-brain.git "$RUNNER_TEMP/engineering-evidence.git" && python3 -I scripts/test-project-brain.py "$RUNNER_TEMP/engineering-evidence.git" && python3 -I scripts/check-brain.py "$RUNNER_TEMP/engineering-evidence.git"
 
       - name: Write the pages from the checked-out project brain
         env:

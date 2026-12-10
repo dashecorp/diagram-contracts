@@ -30,3 +30,5 @@ From the repository root, clone the public evidence once and run the check with 
 git clone --bare https://github.com/dashecorp/shared-engineering-brain.git ../engineering-evidence.git
 python3 scripts/check-brain.py ../engineering-evidence.git
 ```
+
+Add `--require-current-release` to also compare the pin with the latest release. Pull requests check the pinned revision only; a weekly workflow checks for a newer release. [How the pin is bumped](../docs/verification/README.md#the-shared-brain-pin)

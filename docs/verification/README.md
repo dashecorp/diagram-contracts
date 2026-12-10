@@ -142,6 +142,17 @@ The `Java extractor toolchain` job checks the reviewed Temurin archive, compiler
 
 Open the failed job’s log. In `check`, look for the secret scan, architecture gates, strict types, Node tests or flow comparison. In `dotnet`, the build-file gate verifies the protected inputs before the SDK builds the test project. The job then checks the exact test count and compares the C# recordings. Both jobs must pass on the reviewed commit before merge. The worker VM runs the full suite with `repo-tool check all`. [CI workflow](../../.github/workflows/ci.yml) · [Reviewed build policy](../../tools/verify/config/dotnet-build.json)
 
+## The shared brain pin
+
+[brain/references.json](../../brain/references.json) pins the shared engineering brain to one commit. On every pull request, the `project-brain` job checks the project records against that pinned commit only, so a new upstream release does not fail unrelated pull requests. On Mondays at 06:00 UTC, and on demand from the Actions tab, the [brain release workflow](../../.github/workflows/brain-release.yml) runs `scripts/check-brain.py --require-current-release`. It fails, and says so in its run summary, when a newer release exists. It opens no pull request, because it has no write token.
+
+To bump the pin, in one pull request:
+
+1. Clone the mirror (`git clone --bare https://github.com/dashecorp/shared-engineering-brain.git ../engineering-evidence.git`) and read the release tag from the failed run, or from the `## Release` section of the mirror's `CHANGELOG.md`.
+2. Set `revision` in `brain/references.json` to the commit that tag points to (`git -C ../engineering-evidence.git rev-parse <tag>^{commit}`).
+3. Move both shared review links in [brain/README.md](../../brain/README.md), the diagram's `click review` target and the reader link, to the same commit.
+4. Run `python3 scripts/check-brain.py --require-current-release ../engineering-evidence.git`. If a record's citation no longer matches the pinned review, the error names the record and the reference; update the citation from the pinned record.
+
 ## Who may change a contract
 
 If a feature intentionally changes a dependency, event, table owner or flow, change the diagram in the same PR as the code. A contract change needs the owner’s agreement and an independent AI review. [Architecture decisions](../adr/0004-diagrams-are-the-contract.md)
