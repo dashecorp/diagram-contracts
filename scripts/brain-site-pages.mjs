@@ -440,6 +440,7 @@ export function contractPages(root, commit, { verify, runUrl }, records) {
   const sourceRow = (file) => `| Source | [\`${file}\`](${REPO}/blob/${commit}/${encodePath(file)}) at \`${commit}\` |`;
   const out = new Map();
   const rows = [];
+  const portsChecked = new Set();
 
   for (const contract of FLOWCHARTS) {
     const gates = [contract.gate, 'DOTNET'];
@@ -467,7 +468,13 @@ export function contractPages(root, commit, { verify, runUrl }, records) {
     }
     out.set(contract.page, body);
     const title = /^# (.+)$/m.exec(body)[1];
-    rows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, contract.page)}) | ${gates.join(', ')} | ${ports} | ${failing.length ? 'Enforced, failing' : 'Enforced'} | ${cell(contract.names.map((n) => edgeLine(result, n)).join(' · '))}${skipped.length ? ` (lines ${skipped.join(', ')} not drawn)` : ''} |`);
+    const short = (name, port) => {
+      const e = result.edges.get(`${port}:${name}`);
+      return e ? `${e.built}/${e.designed}` : '—';
+    };
+    const edges = contract.names.map((n) => `${n} ${short(n, 'Node')} · ${short(n, 'C#')}`).join('; ');
+    rows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, contract.page)}) | ${gates.join(', ')} | ${failing.length ? 'Enforced, failing' : 'Enforced'} | ${cell(edges)}${skipped.length ? ` (lines ${skipped.join(', ')} not drawn)` : ''} |`);
+    portsChecked.add(ports);
   }
 
   const recorded = flows.filter(({ pilot }) => pilot).length;
@@ -504,7 +511,8 @@ export function contractPages(root, commit, { verify, runUrl }, records) {
     `The architecture contracts of Diagram Contracts are Mermaid diagrams in [\`${ARCHITECTURE}/\`](${REPO}/blob/${commit}/${ARCHITECTURE}/README.md). CI gates hold the Node and C# apps to them. They are repository files, not brain records: this section is generated from them at commit \`${commit}\`, and the brain map does not list it.`, '',
     `Every fact below is generated. The gates link to their checker at this commit; the edge counts come from \`npm run verify\` in CI run ${run}.`, '',
     '## Flowchart contracts', '',
-    '| Contract | Gates | Ports checked | Status | Design vs code |', '|---|---|---|---|---|',
+    `Ports checked: ${[...portsChecked].join('; ')}. Edges built of those designed, Node · C#, from the verify report (— where it gives no count).`, '',
+    '| Contract | Gates | Status | Edges built |', '|---|---|---|---|',
     ...rows, '',
     '## Flows', '',
     `G5 records ${recorded} of ${flows.length} flows. A pilot flow is enforced in both apps; the others are drawn and counted, not yet recorded.`, '',

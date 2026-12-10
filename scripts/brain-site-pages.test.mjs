@@ -291,6 +291,9 @@ test('the Contracts section has an index, four flowchart contracts and one page 
   const index = f.page('contracts/index.md');
   assert.match(index, /^# Contracts$/m);
   for (const name of CONTRACT_FILES) assert.ok(index.includes(`](${name}.md) |`), name);
+  assert.ok(index.includes('| [Modules and components](modules.md) | G1, DOTNET | Enforced | modules 6/6 · 6/6; lending-components 15/16 · 15/16 |'));
+  assert.ok(index.includes('| [Data ownership](data.md) | G4, DOTNET | Enforced | data — · 12/12 |'));
+  assert.match(index, /^Ports checked: Node and C#\. /m);
   assert.match(index, /G5 records 3 of 7 flows\./);
   for (const name of FLOW_NAMES) {
     const status = PILOTS.includes(name) ? 'Enforced \\| Node, C#' : 'Not yet recorded \\| —';
