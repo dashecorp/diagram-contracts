@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The site's _headers file (kit/site, B14): the response headers Cloudflare Pages sends for every path. The second
+// The site's _headers file: the response headers Cloudflare Pages sends for every path. The second
 // use's two headers, and what the page policy cannot carry in its <meta>:
 //   - Referrer-Policy: no-referrer and X-Robots-Tag: noindex, nofollow (the review's second use; the <meta> tags that
 //     csp.mjs adds say the same in each page);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Content gate for the brain site (kit/site, B14, #84). Conditions 8 and 13 of the Quartz 5.1.0 security review, and
+// Content gate for the brain site. Conditions 8 and 13 of the Quartz 5.1.0 security review, and
 // the folder allowlist of its second use (a private site). It copies only the Markdown files that the site's
 // folders.json allows into a fresh folder, and rewrites each one so Quartz sees nothing it could misuse:
 //   - frontmatter is always regenerated: the opening line is exactly `---`, and the only keys are title and tags.

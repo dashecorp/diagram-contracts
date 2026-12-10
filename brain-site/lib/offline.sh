@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a command with no network, as the calling user (kit/site, B14, #84; condition 7 of the Quartz 5.1.0 security review: the build
+# Runs a command with no network, as the calling user (condition 7 of the Quartz 5.1.0 security review: the build
 # step runs with no network). GitHub's Ubuntu runners give sudo without a password. `unshare --net` starts the command
 # in a new network namespace that has only a loopback that is down. A DNS lookup is tried first and must fail.
 # Run: kit/site/lib/offline.sh <command> [args...]

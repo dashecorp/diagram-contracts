@@ -1,5 +1,5 @@
 // Run: node --test "kit/site/test/*.test.mjs"
-// The site kit's gates (kit/site, B14, #84) are pure functions over text; these tests need no Quartz, no install and
+// The site kit's gates are pure functions over text; these tests need no Quartz, no install and
 // no network. Every page and site here is made up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
