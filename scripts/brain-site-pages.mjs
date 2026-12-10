@@ -13,7 +13,7 @@ const NAV = [
 ].join(' · ');
 const COMMIT = /^[a-f0-9]{40}$/;
 const PATH_ID = /^[a-z0-9_-]+(?:\/[a-z0-9_.-]+)*$/;
-const cell = (value) => value.replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim();
+export const cell = (value) => value.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&').trim();
 const label = (value) => value.replace(/[\\[\]`*_~]/g, '\\$&');
 const encodePath = (path) => path.split('/').map((part) =>
   encodeURIComponent(part).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');

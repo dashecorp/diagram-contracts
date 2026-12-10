@@ -13,7 +13,7 @@ import { checkConfig, checkTree } from '../lib/config-gate.mjs';
 import { removeLine, siteConfig, basePathOf, siteEnv, pinProblems, installTheme } from '../lib/prepare-quartz.mjs';
 import { patchText } from '../lib/patch-graph.mjs';
 import { addPolicy, policyFor, inlineScripts } from '../lib/csp.mjs';
-import { checkHtml, checkCss, checkJs, external, VENDOR_EXEMPT, gate, PAGES_SPECIAL } from '../lib/output-gate.mjs';
+import { checkHtml, checkCss, checkJs, external, VENDOR_EXEMPT, gate, PAGES_SPECIAL, decode } from '../lib/output-gate.mjs';
 import { HEADERS } from '../lib/headers.mjs';
 import { stripSourceMap } from '../lib/vendor.mjs';
 import { checkLock, kitFiles, lockOf, treeHash, WALL_FILES, assertKitSource, manifestOf } from '../lib/kit-lock.mjs';
@@ -375,4 +375,21 @@ test('kit lock: the kit itself holds no wall file; its manifest is what sha256su
     assert.equal(line[64] + line[65], '  ');
     assert.equal(hash, createHash('sha256').update(readFileSync(join(KIT_DIR, ...path.split('/')))).digest('hex'), path);
   }
+});
+
+test('output gate decodes character references once, as a browser does (kit 1.3.2)', () => {
+  assert.equal(decode('&amp;lt;'), '&lt;');
+  assert.equal(decode('&#x2F;&#47;&sol;'), '///');
+  assert.equal(decode('&unknown;'), '&unknown;');
+  const host = 'brains.dashecorp.com';
+  assert.equal(external('&#x2F;&#x2F;evil.example/x.js', host), true);
+  assert.equal(external('https&colon;//evil.example/x.js', host), true);
+  assert.equal(external('&#47;engineering/static/x.js', host), false);
+  assert.ok(checkHtml('<html><head></head><body><script src="&#x2F;&#x2F;evil.example/x.js"></script></body></html>', host).length > 0);
+});
+
+test('CSP hashes inline scripts whose end tag carries whitespace or junk (kit 1.3.2)', () => {
+  assert.deepEqual(inlineScripts('<script>a()</script >'), ['a()']);
+  assert.deepEqual(inlineScripts('<script>b()</script\t\n bar>'), ['b()']);
+  assert.deepEqual(inlineScripts('<script src="/x.js"></script>'), []);
 });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { writePages } from './brain-site-pages.mjs';
+import { cell, writePages } from './brain-site-pages.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
@@ -154,4 +154,12 @@ test('bare HTTP links that Quartz would autolink are rejected', (t) => {
   const f = fixture(t);
   writeFileSync(join(f.root, 'brain/sources/library-commons.md'), '# Source\n\nSee http://example.com.\n');
   assert.throws(f.generate, /expected an absolute HTTPS link/);
+});
+
+test('table cells escape backslashes and pipes, so a value cannot break its row', () => {
+  const bs = String.fromCharCode(92);
+  assert.equal(cell('a|b'), `a${bs}|b`);
+  assert.equal(cell(`ends with ${bs}`), `ends with ${bs}${bs}`);
+  assert.equal(cell(`x${bs}|y`), `x${bs}${bs}${bs}|y`);
+  assert.equal(cell('  two\n lines  '), 'two lines');
 });

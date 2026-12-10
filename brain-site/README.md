@@ -6,7 +6,7 @@ The site is a read-only view generated from the brain's files. The brain's files
 
 Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph uses the panel color and the expanded graph uses the page color. Both get higher-contrast links from the root theme, while page components keep their quieter panel fills and borders. Labels appear on hover or fade in with zoom, and unrelated links dim during hover.
 
-1.3.2: documentation made public-safe; no behavior change
+1.3.2: documentation made public-safe. Two gate fixes found by CodeQL: the output gate now decodes decimal, hex and named character references once, as a browser does, so an entity-encoded cross-origin URL such as `&#x2F;&#x2F;host` is refused; and the CSP step hashes inline scripts whose end tag carries whitespace or other text.
 
 ## What is in it
 

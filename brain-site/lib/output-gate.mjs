@@ -38,7 +38,17 @@ const LOADERS = {
 };
 const attrsOf = (s) => Object.fromEntries([...s.matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g)]
   .map((m) => [m[1].toLowerCase(), m[3] ?? m[4] ?? m[5] ?? '']));
-const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+// One pass, as a browser decodes an attribute value: named, decimal and hex character references, each decoded once.
+// A two-step replace would decode `&amp;lt;` twice, and decoding only named references would let `&#x2F;&#x2F;host`
+// look relative here while the browser loads it from another origin.
+const NAMED = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', colon: ':', sol: '/', bsol: '\\', tab: '\t', newline: '\n' };
+export const decode = (s) => s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([a-zA-Z]+));?/g, (m, hex, dec, name) => {
+  if (hex || dec) {
+    const n = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd';
+  }
+  return NAMED[name.toLowerCase()] ?? m;
+});
 
 // Is this URL outside the site? Relative, fragment and site-host URLs are inside.
 export function external(url, host) {

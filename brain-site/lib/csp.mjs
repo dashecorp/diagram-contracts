@@ -25,7 +25,7 @@ export const POLICY = [
   "worker-src 'none'",
 ];
 
-export const inlineScripts = (html) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+export const inlineScripts = (html) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)]
   .filter((m) => !/\bsrc\s*=/i.test(m[1])).map((m) => m[2]);
 
 export function policyFor(html) {
