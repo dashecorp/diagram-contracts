@@ -146,6 +146,8 @@ Open the failed job’s log. In `check`, look for the secret scan, architecture 
 
 [brain/references.json](../../brain/references.json) pins the shared engineering brain to one commit. On every pull request, the `project-brain` job checks the project records against that pinned commit only, so a new upstream release does not fail unrelated pull requests. On Mondays at 06:00 UTC, and on demand from the Actions tab, the [brain release workflow](../../.github/workflows/brain-release.yml) runs `scripts/check-brain.py --require-current-release`. It fails, and says so in its run summary, when a newer release exists. It opens no pull request, because it has no write token.
 
+The `project-brain` job, and the site workflow's `gather` job before it writes any page, also run the Brain Standard kit's `check brain` on `brain/`: its content check (instruction-like text, personal data such as phone and account numbers), the generated map and the local links. Both fetch [dashecorp/brain-standard](https://github.com/dashecorp/brain-standard) at tag `v0.1.2` with no credentials and run the kit only if the tag is commit `006d30d48430c893d2e245c7f6168764ebc7de3d`. Run it locally from the repository root with `python3 <brain-standard clone>/kit/brain.py check brain`.
+
 To bump the pin, in one pull request:
 
 1. Clone the mirror (`git clone --bare https://github.com/dashecorp/shared-engineering-brain.git ../engineering-evidence.git`) and read the release tag from the failed run, or from the `## Release` section of the mirror's `CHANGELOG.md`.
