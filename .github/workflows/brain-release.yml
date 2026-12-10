@@ -1,0 +1,57 @@
+# brain-release: once a week, and on demand, compare the pinned shared engineering brain revision in
+# brain/references.json with the latest release on its public mirror. The pull request gate checks only the
+# pinned revision, so a new upstream release never blocks unrelated pull requests. When the pin is behind,
+# this run fails and says so in its summary; it opens no pull request, because that needs a write token this
+# workflow is not granted. Read-only, no secrets; the one action is pinned to the SHA ci.yml uses.
+name: Brain release
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: brain-release
+  cancel-in-progress: false
+
+jobs:
+  current-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Check the pin against the latest shared engineering brain release
+        run: |
+          set -uo pipefail
+          git clone --quiet --bare https://github.com/dashecorp/shared-engineering-brain.git "$RUNNER_TEMP/engineering-evidence.git"
+          python3 -I scripts/check-brain.py --require-current-release "$RUNNER_TEMP/engineering-evidence.git" \
+            > "$RUNNER_TEMP/brain-release.out" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/brain-release.out"
+          {
+            echo '## Shared engineering brain release'
+            echo
+            if [ "$status" -eq 0 ]; then
+              echo 'The pin in `brain/references.json` is the latest release. Nothing to do.'
+            else
+              echo 'The check failed. If the output names a newer release, the pin is behind: open a pull request'
+              echo 'that bumps it as described in `docs/verification/README.md` ("The shared brain pin").'
+              echo 'This workflow opens no pull request itself; it has no write token.'
+              echo
+              echo '```text'
+              cat "$RUNNER_TEMP/brain-release.out"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

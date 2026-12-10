@@ -56,11 +56,13 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+      # The pinned revision only, so a new upstream release fails no pull request. brain-release.yml
+      # compares the pin with the latest release once a week and on demand.
       - name: Check project brain against pinned public evidence
         run: |
           git clone --quiet --bare https://github.com/dashecorp/shared-engineering-brain.git "$RUNNER_TEMP/engineering-evidence.git"
           python3 -I scripts/test-project-brain.py "$RUNNER_TEMP/engineering-evidence.git"
-          python3 -I scripts/check-brain.py --require-current-release "$RUNNER_TEMP/engineering-evidence.git"
+          python3 -I scripts/check-brain.py "$RUNNER_TEMP/engineering-evidence.git"
 
   check:
     runs-on: ubuntu-24.04
