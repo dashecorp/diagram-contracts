@@ -4,7 +4,7 @@ The site shows project decisions and findings alongside their sources. Each Shar
 
 ## Build and preview
 
-The `site` workflow checks that the shared references resolve at the pinned revision and that the pin matches the Engineering Brain's current release. It then generates Markdown from `brain/`. Links to local record and source pages stay on the site. Links to files elsewhere in the repository point to the commit that CI built. [Page step](../scripts/brain-site-pages.mjs)
+The `site` workflow checks that the shared references resolve at the pinned revision. Whether the pin matches the Engineering Brain's latest release is checked weekly by the `Brain release` workflow, not on each run. [The shared brain pin](verification/README.md#the-shared-brain-pin) It then generates Markdown from `brain/`. Links to local record and source pages stay on the site. Links to files elsewhere in the repository point to the commit that CI built. [Page step](../scripts/brain-site-pages.mjs)
 
 The workflow checks the byte-exact kit against its manifest in every job. The gather job tests the staged kit and runs the content gate, which turns each Mermaid diagram into a source file for the render job. The render job (kit 1.4.0) draws each diagram as SVG, light and dark, with no permissions, no checkout and no secrets: the kit's pinned renderer is installed from its lockfile with install scripts off and runs as `nobody` with no network. The build job checks every SVG with the kit's SVG gate before it builds with the kit's pinned Quartz. It runs the config gate, builds offline, and checks the output after adding the page policy and response headers. A pull request produces a downloadable `site` artifact for preview. [Workflow](../.github/workflows/site.yml)
 
