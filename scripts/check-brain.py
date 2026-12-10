@@ -68,7 +68,10 @@ def shared_record(mirror, references, reference):
         raise ValueError("invalid shared record ID")
     path = f"records/{record_id}.md"
     entries = git_file(mirror, revision, "MAP.md").splitlines()
-    mapped = [line for line in entries if line.startswith(f"- {path} · ")]
+    # The mirror's map is the Brain Standard's ("- [title](records/<id>.md) — status") since release
+    # release-20261210-592d8c7cb4bf; earlier releases list "- records/<id>.md · title".
+    standard = re.compile(r"- \[.*\]\(" + re.escape(path) + r"\) — \S")
+    mapped = [line for line in entries if line.startswith(f"- {path} · ") or standard.match(line)]
     if len(mapped) != 1:
         raise ValueError("shared record missing or ambiguous in pinned map")
     remote = git_file(mirror, revision, path)
