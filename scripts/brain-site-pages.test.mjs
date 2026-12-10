@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { runGate } from '../brain-site/lib/content-gate.mjs';
 import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
 import { cell, evidenceSection, withoutClicks, writePages } from './brain-site-pages.mjs';
 
@@ -194,7 +195,36 @@ test('a change to the README diagram reaches the home page', (t) => {
 test('click lines are dropped only inside mermaid fences', () => {
   const text = ['## A', '', '```sh', 'click here', '```', '', '```mermaid', 'flowchart TD', '  click a href "x"', '  a --> b', '```', '', 'links'].join('\n');
   assert.equal(withoutClicks(text), text.replace('\n  click a href "x"', ''));
-  assert.equal(evidenceSection(text), ['## A', '', '```sh', 'click here', '```', '', '```mermaid', 'flowchart TD', '  a --> b', '```', '', 'links'].join('\n'));
+  assert.equal(evidenceSection(text), ['## A', '', '```sh', 'click here', '```', '', '<!-- diagram-source: brain/README.md#L7 -->', '```mermaid', 'flowchart TD', '  a --> b', '```', '', 'links'].join('\n'));
+});
+
+test('each generated diagram names its line in brain/README.md, directly before the fence', (t) => {
+  const f = fixture(t);
+  f.generate();
+  const line = readFileSync(join(ROOT, 'brain/README.md'), 'utf8').replace(/\r\n/g, '\n').split('\n').indexOf('```mermaid') + 1;
+  assert.ok(line > 0);
+  for (const file of ['MAP.md', 'README.md']) {
+    const markers = [...f.page(file).matchAll(/^<!-- diagram-source: (.*) -->\n```mermaid$/gm)].map((match) => match[1]);
+    assert.deepEqual(markers, [`brain/README.md#L${line}`], file);
+  }
+});
+
+test('through the site kit content gate, the caption and the diagram list name brain/README.md and its line', (t) => {
+  const f = fixture(t);
+  f.generate();
+  const line = readFileSync(join(ROOT, 'brain/README.md'), 'utf8').replace(/\r\n/g, '\n').split('\n').indexOf('```mermaid') + 1;
+  const site = JSON.parse(readFileSync(join(ROOT, 'brain-site/site.json'), 'utf8'));
+  const allow = JSON.parse(readFileSync(join(ROOT, 'brain-site/folders.json'), 'utf8'));
+  const out = join(f.root, 'content');
+  const diagrams = join(f.root, 'diagrams');
+  runGate(f.out, out, allow, { site, diagramsDir: diagrams, revision: COMMIT });
+  for (const file of ['index.md', 'README.md']) {
+    const page = readFileSync(join(out, file), 'utf8');
+    assert.ok(page.includes(`Diagram source: \`brain/README.md\`, line ${line} at revision \`${COMMIT}\``), file);
+    assert.doesNotMatch(page, /diagram-source/, file);
+  }
+  const list = JSON.parse(readFileSync(join(diagrams, 'diagrams.json'), 'utf8'));
+  assert.deepEqual(Object.values(list.diagrams).map(({ file, line: at }) => [file, at]), [['brain/README.md', line]]);
 });
 
 for (const [name, readme] of [

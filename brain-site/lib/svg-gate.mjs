@@ -5,8 +5,11 @@
 //     no DOCTYPE, entity, CDATA or processing instruction, balanced markup, one root, a size limit;
 //   - install (build job): checks the render job's SVGs against the content gate's list, stamps each with its source
 //     and revision, and copies them to quartz/static/diagrams/ with a manifest of their SHA-256 for the output gate;
+//   - widths (build job, kit 1.4.1): each page's picture links get a #w<width> fragment, the drawn width rounded up
+//     to 50 px, so the stylesheet can let a picture shrink to fit its card down to 60 percent of that width and no
+//     further;
 //   - check-lock (render job): the render lockfile against pins.json.
-// Run: node kit/site/lib/svg-gate.mjs install <rendered folder> <diagram folder> <quartz folder> <manifest out>
+// Run: node kit/site/lib/svg-gate.mjs install <rendered folder> <diagram folder> <quartz folder> <manifest out> [<content>]
 //      node kit/site/lib/svg-gate.mjs check-lock <kit folder>
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -85,7 +88,7 @@ export function checkSvg(text) {
 // The comment each SVG carries after its <svg …> tag: its source file, line and revision. A comment holds no "--".
 export function stampSvg(svg, { file, line, revision, hash, kit }) {
   const clean = (s) => String(s).replace(/-{2,}/g, '-').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
-  const note = `<!-- Brain site diagram. Source: ${clean(file)}, line ${clean(line)}, revision ${clean(revision || 'unknown')}. Drawn at build time by brain site kit ${clean(kit)} from ${hash}.mmd. -->`;
+  const note = `<!-- Brain site diagram. Source: ${clean(file)}${line ? `, line ${clean(line)}` : ''}, revision ${clean(revision || 'unknown')}. Drawn at build time by brain site kit ${clean(kit)} from ${hash}.mmd. -->`;
   const open = /<svg\b[^>]*>/.exec(svg);
   if (!open) throw new Error('no <svg> tag');
   return svg.slice(0, open.index) + sizeSvgTag(open[0]) + note + svg.slice(open.index + open[0].length);
@@ -136,6 +139,46 @@ export function installDiagrams(renderedDir, diagramDir, quartzDir, kitVersion) 
   return out;
 }
 
+// The width bucket of a stamped SVG: its width attribute rounded up to 50 px, within 50 and 3000; null without one.
+export const WIDTH_STEP = 50;
+export const WIDTH_MAX = 3000;
+export function widthBucket(svg) {
+  const w = Number(/^\s*<svg\b[^>]*?\swidth="(\d+)"/.exec(svg)?.[1]);
+  if (!Number.isFinite(w) || w <= 0) return null;
+  return Math.min(WIDTH_MAX, Math.max(WIDTH_STEP, Math.ceil(w / WIDTH_STEP) * WIDTH_STEP));
+}
+
+// Adds #w<bucket> to every picture link of a known diagram in the gated pages (Markdown), and to nothing else. The
+// widths come from the installed SVGs ({ hash: bucket }). Returns the number of links changed.
+export function tagWidths(text, widths) {
+  return text.replace(/(static\/diagrams\/([0-9a-f]{64})-(?:light|dark)\.svg)\)/g, (m, path, hash) => (widths[hash] ? `${path}#w${widths[hash]})` : m));
+}
+
+export function tagContent(contentDir, quartzDir) {
+  const widths = {};
+  const dest = join(quartzDir, 'quartz', ...DIAGRAM_DIR.split('/'));
+  for (const name of existsSync(dest) ? readdirSync(dest) : []) {
+    const m = /^([0-9a-f]{64})-light\.svg$/.exec(name);
+    const w = m ? widthBucket(readFileSync(join(dest, name), 'utf8')) : null;
+    if (w) widths[m[1]] = w;
+  }
+  let changed = 0;
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      const st = lstatSync(p);
+      if (st.isDirectory()) walk(p);
+      else if (st.isFile() && name.endsWith('.md')) {
+        const before = readFileSync(p, 'utf8');
+        const after = tagWidths(before, widths);
+        if (after !== before) { writeFileSync(p, after); changed++; }
+      }
+    }
+  };
+  walk(contentDir);
+  return changed;
+}
+
 // ---- The render kit's lockfile ----
 
 // The render lockfile matches the kit's pins: its SHA-256, the three reviewed packages at their versions and
@@ -166,12 +209,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [command, ...args] = process.argv.slice(2);
   const kit = join(dirname(fileURLToPath(import.meta.url)), '..');
   try {
-    if (command === 'install' && args.length === 4) {
+    if (command === 'install' && (args.length === 4 || args.length === 5)) {
       const version = JSON.parse(readFileSync(join(kit, 'kit.json'), 'utf8')).version;
       const manifest = installDiagrams(resolve(args[0]), resolve(args[1]), resolve(args[2]), version);
       mkdirSync(dirname(resolve(args[3])), { recursive: true });
       writeFileSync(args[3], `${JSON.stringify(manifest, null, 2)}\n`);
       console.log(`svg gate: ${Object.keys(manifest).length} SVG file(s) passed the SVG gate and were installed`);
+      if (args[4]) console.log(`svg gate: picture widths added to ${tagContent(resolve(args[4]), resolve(args[2]))} page(s)`);
     } else if (command === 'check-lock' && args.length === 1) {
       const pins = JSON.parse(readFileSync(join(args[0], 'pins.json'), 'utf8'));
       const problems = lockProblems(readFileSync(join(args[0], 'render', 'package-lock.json'), 'utf8'), pins.render);

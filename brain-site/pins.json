@@ -16,7 +16,7 @@
     "removeDir": "quartz/static/giscus",
     "customStyle": {
       "sha256Before": "431cea96eef4d7b9191f1246506e117bc37248d28e10ff3fa0e678ba80f2b5ef",
-      "sha256After": "6bdf151a1360db67adcae644b1a9aed1a802c53dbfe241a37a4b8022f0ccc4d1"
+      "sha256After": "4bfc594dad1f5867dae652531b4ce2f643a1fd91ab581ae1881ee506f6cd7290"
     }
   },
   "graph": {

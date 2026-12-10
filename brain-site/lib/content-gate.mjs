@@ -25,7 +25,7 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname, relative, sep, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { extractDiagrams, putDiagrams, diagramProblems, typeOf, sourceLink, REVISION_RE, DIAGRAM_DIR, SVG_NAME_RE } from './diagrams.mjs';
+import { extractDiagrams, putDiagrams, diagramProblems, typeOf, sourceLink, sourceOf, REVISION_RE, DIAGRAM_DIR, SVG_NAME_RE, ORIGIN_PATH_RE } from './diagrams.mjs';
 
 export const FRONTMATTER_KEYS = ['title', 'tags'];
 export const TAG_RE = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/;
@@ -163,26 +163,40 @@ export function navLine(file, date) {
 
 // The body of a page with its mermaid fences taken out (placeholders), each checked and recorded in `diagrams` (a
 // Map of hash to { file, line, type, source }), which is null when the build collects no diagrams.
-function bodyWithDiagrams(file, text, diagrams) {
+// A diagram-source marker may name a file the folder allowlist takes into the site (the gathered list, never the
+// disk: a file outside the allowlist must not be named in the output), or one the site allows in site.json
+// "diagramSources" (plain relative files, or folders ending in "/"), for pages generated from files outside it.
+const plainSource = (s) => typeof s === 'string' && ORIGIN_PATH_RE.test(s.replace(/\/$/, '')) && !s.replace(/\/$/, '').split('/').some((x) => x === '..' || x === '.');
+export function originProblem(origin, { allowed = new Set(), diagramSources = [] } = {}) {
+  if (!Array.isArray(diagramSources) || !diagramSources.every(plainSource)) return 'site.json: diagramSources is a list of plain relative paths (folders end in /)';
+  if (diagramSources.some((s) => s === origin.path || (s.endsWith('/') && origin.path.startsWith(s)))) return null;
+  if (allowed.has(origin.path)) return null;
+  return `${origin.path} is neither a file the folder allowlist takes in nor in site.json diagramSources`;
+}
+
+function bodyWithDiagrams(file, text, diagrams, info = null) {
   const norm = text.replace(/\r\n/g, '\n');
   const stripped = stripFrontmatter(norm);
   const offset = (norm.slice(0, norm.length - stripped.length).match(/\n/g) ?? []).length;
   const { body, diagrams: found } = extractDiagrams(stripped, offset);
   if (found.length && !diagrams) throw new Error(`${file}: a mermaid diagram needs the diagram folder (--diagrams)`);
   for (const d of found) {
+    const op = d.origin ? originProblem(d.origin, info ?? {}) : null;
+    if (op) throw new Error(`${file}, line ${d.line}: the diagram-source marker is refused: ${op}`);
     const problems = diagramProblems(d.source);
     if (problems.length) throw new Error(`${file}, line ${d.line}: the mermaid diagram is refused: ${problems.join('; ')}`);
-    if (!diagrams.has(d.hash)) diagrams.set(d.hash, { file, line: d.line, type: typeOf(d.source), source: d.source });
+    const from = sourceOf(d, file);
+    if (!diagrams.has(d.hash)) diagrams.set(d.hash, { file: from.path, line: from.line, type: typeOf(d.source), source: d.source });
   }
   return { body, found };
 }
 
 const placed = (body, found, file, outFile, info) => (found.length
-  ? putDiagrams(body, found, outFile, { source: file, revision: info?.revision ?? null, link: info?.link ? sourceLink(info.sourceUrl, info.revision, file) : null })
+  ? putDiagrams(body, found, outFile, { source: file, revision: info?.revision ?? null, linkFor: info?.link ? (from) => `${sourceLink(info.sourceUrl, info.revision, from.path)}${from.line && from.path !== file ? `#L${from.line}` : ''}` : null })
   : body);
 
 export function gatePage(file, text, date = null, info = null) {
-  const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null);
+  const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null, info);
   const body = placed(cleanBody(raw), found, file, file, info);
   const tags = [tagOf(file)].filter((t) => TAG_RE.test(t));
   return frontmatter({ title: titleOf(body, file), tags }) + navLine(file, date) + body;
@@ -245,7 +259,7 @@ export function indexPage(pages, title) {
 
 // The home page from the file the site names: its body, gated, with no link home and the home tag.
 export function homePage(file, text, title, info = null) {
-  const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null);
+  const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null, info);
   const body = cleanBody(raw);
   // Links in the home file are written from its own folder; the home page is at the top, so they are rebased.
   // Diagrams are put in after that, written for index.md.
@@ -297,9 +311,9 @@ export function runGate(root, outDir, allow, { dates = {}, site = {}, diagramsDi
   if (revision !== null && !REVISION_RE.test(revision)) throw new Error('the revision is one word of letters, digits, ".", "_" and "-"');
   if (link && !revision) throw new Error('--link needs --revision');
   if (link && !sourceLink(site.sourceUrl, revision, 'x')) throw new Error('--link needs a sourceUrl in site.json');
-  const info = { diagrams: diagramsDir ? new Map() : null, revision, sourceUrl: site.sourceUrl, link };
   const title = typeof site.title === 'string' && site.title.trim() ? site.title.trim() : 'Brain';
   const files = listAllowed(root, allow);
+  const info = { diagrams: diagramsDir ? new Map() : null, revision, sourceUrl: site.sourceUrl, link, allowed: new Set(files), diagramSources: site.diagramSources ?? [] };
   if (site.home !== undefined && !files.includes(site.home)) throw new Error(`the home page ${site.home} is not an allowlisted file`);
   const pages = [];
   for (const file of files) {

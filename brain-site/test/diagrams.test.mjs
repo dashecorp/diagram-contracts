@@ -224,3 +224,85 @@ test('render lockfile: the committed lockfile matches its pins; any change is re
   assert.match(lockProblems(noint, repin(noint)).join(), /ws has no sha512 integrity/);
   assert.match(lockProblems(`${text} `, pins.render).join(), /has SHA-256 [0-9a-f]{64}, pinned/);
 });
+
+test('widths (kit 1.4.1): picture links of installed diagrams get their drawn width, rounded up to 50 px', async () => {
+  const { widthBucket, tagWidths, tagContent } = await import('../lib/svg-gate.mjs');
+  assert.equal(widthBucket('<svg width="1277" height="183" viewBox="4 4 1276 183">'), 1300);
+  assert.equal(widthBucket('<svg width="20">'), 50);
+  assert.equal(widthBucket('<svg width="99999">'), 3000);
+  assert.equal(widthBucket('<svg viewBox="0 0 1 1">'), null);
+  const h = sha256(FLOW), other = '0'.repeat(64);
+  assert.equal(tagWidths(`![a](../static/diagrams/${h}-light.svg)![a](../static/diagrams/${h}-dark.svg) ![b](static/diagrams/${other}-light.svg) [c](x.md)`, { [h]: 700 }),
+    `![a](../static/diagrams/${h}-light.svg#w700)![a](../static/diagrams/${h}-dark.svg#w700) ![b](static/diagrams/${other}-light.svg) [c](x.md)`);
+  const q = tmp('quartz-');
+  mkdirSync(join(q, 'quartz', 'static', 'diagrams'), { recursive: true });
+  writeFileSync(join(q, 'quartz', 'static', 'diagrams', `${h}-light.svg`), '<svg width="640" height="10"></svg>');
+  const content = tree({ 'notes/a.md': `![a](../static/diagrams/${h}-light.svg)`, 'b.md': 'no pictures' });
+  assert.equal(tagContent(content, q), 1);
+  assert.equal(readFileSync(join(content, 'notes', 'a.md'), 'utf8'), `![a](../static/diagrams/${h}-light.svg#w650)`);
+  assert.deepEqual(checkHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="x" data-persist="true"><meta name="referrer" content="no-referrer" data-persist="true"><meta name="robots" content="noindex, nofollow" data-persist="true"></head><body><img src="../static/diagrams/${h}-light.svg#w650"></body></html>`, HOST, { [`static/diagrams/${h}-light.svg`]: 'x' }), [], 'the output gate reads the name without its fragment');
+});
+
+test('render config: strict, plain SVG labels, deterministic ids, a wrapping width that keeps dotted names whole', async () => {
+  const { BASE, THEMES, WRAPPING_WIDTH, mermaidConfig } = await import('../render/config.mjs');
+  assert.equal(BASE.securityLevel, 'strict');
+  assert.equal(BASE.htmlLabels, false);
+  assert.equal(BASE.flowchart.htmlLabels, false);
+  assert.equal(BASE.deterministicIds, true);
+  assert.deepEqual([BASE.maxTextSize, BASE.maxEdges], [50000, 500]);
+  assert.ok(WRAPPING_WIDTH >= 400, 'Mermaid\'s 200 px default splits names like Microsoft.Data.Sqlite');
+  assert.equal(BASE.flowchart.wrappingWidth, WRAPPING_WIDTH);
+  assert.deepEqual(Object.keys(THEMES), ['light', 'dark']);
+  const c = mermaidConfig('abc', 'dark');
+  assert.equal(c.deterministicIDSeed, 'abc');
+  assert.equal(c.themeVariables.darkMode, true);
+  assert.equal(c.securityLevel, 'strict');
+  assert.equal(JSON.stringify(c).includes('iconPacks'), false);
+});
+
+test('diagram-source marker: a generated page names the real source in the caption, the link and the list; bad markers are refused', () => {
+  const marked = (m) => `# Map\n\n${m}\n${fence(FLOW)}\n`;
+  // Without a marker: the page's own file and the fence's line, as before.
+  const plain = runGateFor({ 'MAP.md': `# Map\n\n${fence(FLOW)}\n` }, {});
+  assert.match(plain.page, /Diagram source: `MAP\.md`, line 3 at revision `r1` · \[View the file\]\(https:\/\/github\.com\/example\/brain\/blob\/r1\/MAP\.md\)/);
+  // A file of the gathered tree.
+  const inTree = runGateFor({ 'MAP.md': marked('<!-- diagram-source: notes/source.md#L14 -->'), 'notes/source.md': '# Source' }, {}, { files: ['MAP.md'], folders: ['notes'] });
+  assert.match(inTree.page, /Diagram source: `notes\/source\.md`, line 14 at revision `r1` · \[View the file\]\(https:\/\/github\.com\/example\/brain\/blob\/r1\/notes\/source\.md#L14\)/);
+  assert.doesNotMatch(inTree.page, /diagram-source:/, 'the marker line leaves the page');
+  assert.deepEqual(inTree.list.diagrams[sha256(FLOW)], { file: 'notes/source.md', line: 14, type: 'flowchart' });
+  // A file outside the gathered tree that site.json allows, without a line.
+  const allowed = runGateFor({ 'MAP.md': marked('<!-- diagram-source: brain/README.md -->') }, { diagramSources: ['brain/'] });
+  assert.match(allowed.page, /Diagram source: `brain\/README\.md` at revision `r1`/);
+  assert.deepEqual(allowed.list.diagrams[sha256(FLOW)], { file: 'brain/README.md', line: null, type: 'flowchart' });
+  // Refused.
+  assert.throws(() => runGateFor({ 'MAP.md': marked('<!-- diagram-source: brain/README.md#L14 -->') }, {}), /neither a file the folder allowlist takes in nor in site\.json diagramSources/);
+  for (const bad of ['<!-- diagram-source: ../secret.md -->', '<!-- diagram-source: /etc/passwd -->', '<!-- diagram-source: a/./b.md -->', '<!-- diagram-source: a\b.md -->', '<!-- diagram-source: a.md#L0 -->', '<!-- diagram-source: a.md#x -->', '<!-- diagram-source:-->', '<!-- diagram-source: a.md']) {
+    assert.throws(() => runGateFor({ 'MAP.md': marked(bad), 'a.md': 'x' }, { diagramSources: ['a.md'] }), /diagram-source marker is not/, bad);
+  }
+  assert.throws(() => runGateFor({ 'MAP.md': `# Map\n\n<!-- diagram-source: a.md -->\n\n${fence(FLOW)}\n`, 'a.md': 'x' }, {}), /directly before a mermaid fence/);
+  assert.throws(() => runGateFor({ 'MAP.md': `# Map\n\n<!-- diagram-source: a.md -->\ntext\n`, 'a.md': 'x' }, {}), /directly before a mermaid fence/);
+});
+
+function runGateFor(files, site, allow = { files: ['MAP.md'] }) {
+  const root = tree(files);
+  const out = join(tmp('o-'), 'c');
+  const dia = join(tmp('d-'), 'd');
+  runGate(root, out, allow, { site: { title: 'B', home: 'MAP.md', sourceUrl: 'https://github.com/example/brain/blob', ...site }, diagramsDir: dia, revision: 'r1', link: true });
+  return { page: readFileSync(join(out, 'index.md'), 'utf8'), list: JSON.parse(readFileSync(join(dia, 'diagrams.json'), 'utf8')) };
+}
+
+test('diagram-source marker: a file outside the folder allowlist is never named, even when it is on disk (Review-E)', () => {
+  const files = { 'public/MAP.md': `# Map\n\n<!-- diagram-source: private/secret.md#L1 -->\n${fence(FLOW)}\n`, 'private/secret.md': 'secret', 'public/notes.md': '# Notes' };
+  const site = { title: 'B', home: 'public/MAP.md', sourceUrl: 'https://github.com/example/brain/blob' };
+  const run = (f, extra = {}) => {
+    const root = tree(f);
+    const out = join(tmp('o-'), 'c');
+    runGate(root, out, { folders: ['public'] }, { site: { ...site, ...extra }, diagramsDir: join(tmp('d-'), 'd'), revision: 'r1', link: true });
+    return readFileSync(join(out, 'index.md'), 'utf8');
+  };
+  assert.throws(() => run(files), /private\/secret\.md is neither a file the folder allowlist takes in nor in site\.json diagramSources/);
+  const inside = run({ ...files, 'public/MAP.md': files['public/MAP.md'].replace('private/secret.md#L1', 'public/notes.md#L1') });
+  assert.match(inside, /Diagram source: `public\/notes\.md`, line 1 at revision `r1`/);
+  assert.throws(() => run(files, { diagramSources: ['../private/'] }), /diagramSources is a list of plain relative paths/);
+  assert.throws(() => run(files, { diagramSources: ['/private/'] }), /diagramSources is a list of plain relative paths/);
+});

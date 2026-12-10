@@ -154,16 +154,26 @@ function fences(lines) {
 }
 
 // The site kit's content gate refuses `click` lines in a diagram. GitHub needs them in brain/README.md (its links
-// there), so the site drops them; the reader links under the diagram lead to the same places.
-export function withoutClicks(text) {
-  const lines = text.split('\n');
+// there), so the site drops them; the reader links under the diagram lead to the same places. With `source`, each
+// mermaid fence gets the kit's diagram-source marker naming that file and the fence's line in it, so the page's
+// caption and the drawn picture name the real source, not the generated page. Lines from..to of the text are kept.
+function siteLines(lines, source, from = 0, to = lines.length) {
   const drop = new Set();
+  const marks = new Map();
   for (const { start, end, mermaid } of fences(lines)) {
     if (!mermaid) continue;
+    if (source) marks.set(start, `<!-- diagram-source: ${source}#L${start + 1} -->`);
     for (let index = start + 1; index < end; index++) if (/^\s*click\s/i.test(lines[index])) drop.add(index);
   }
-  return lines.filter((_, index) => !drop.has(index)).join('\n');
+  return lines.slice(from, to).flatMap((line, offset) => {
+    const index = from + offset;
+    if (drop.has(index)) return [];
+    return marks.has(index) ? [marks.get(index), line] : [line];
+  }).join('\n');
 }
+
+export const README_SOURCE = 'brain/README.md';
+export const withoutClicks = (text, source = null) => siteLines(text.split('\n'), source);
 
 // The evidence diagram's section of brain/README.md for the home page: from the heading above its one diagram
 // through the paragraph of reader links under it. Generated from the README, so the two cannot drift.
@@ -178,7 +188,7 @@ export function evidenceSection(readme) {
   while (last < lines.length && !lines[last].trim()) last++;
   if (last >= lines.length) throw new Error('brain/README.md: no reader links under the evidence diagram');
   while (last + 1 < lines.length && lines[last + 1].trim()) last++;
-  return withoutClicks(lines.slice(heading, last + 1).join('\n'));
+  return siteLines(lines, README_SOURCE, heading, last + 1);
 }
 
 function recordPage(record, filesById, references, targetFor) {
@@ -254,7 +264,7 @@ export function writePages(root, out, commit) {
   const rewriteRoot = (text) => rewriteLinks(text, (target) => targetFor(target, 'README.md'));
   const pages = new Map([
     ['MAP.md', homePage(records, commit, rewriteRoot(evidenceSection(readme)))],
-    ['README.md', rewriteRoot(withoutClicks(readme))],
+    ['README.md', rewriteRoot(withoutClicks(readme, README_SOURCE))],
   ]);
   for (const file of sourceFiles) pages.set(file, readAndRewrite(file));
   for (const record of records) {

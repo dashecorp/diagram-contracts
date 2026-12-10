@@ -108,7 +108,7 @@ jobs:
         run: test -x "$PUPPETEER_EXECUTABLE_PATH" && "$PUPPETEER_EXECUTABLE_PATH" --version
 
       - name: Install the pinned renderer, no scripts (conditions 1, 3)
-        run: mkdir /tmp/brain-render && cp "$RUNNER_TEMP/r/kit/render/package.json" "$RUNNER_TEMP/r/kit/render/package-lock.json" "$RUNNER_TEMP/r/kit/render/render.mjs" /tmp/brain-render/ && cd /tmp/brain-render && npm ci --ignore-scripts --no-audit --no-fund
+        run: mkdir /tmp/brain-render && cp "$RUNNER_TEMP/r/kit/render/package.json" "$RUNNER_TEMP/r/kit/render/package-lock.json" "$RUNNER_TEMP/r/kit/render/render.mjs" "$RUNNER_TEMP/r/kit/render/config.mjs" /tmp/brain-render/ && cd /tmp/brain-render && npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Registry signatures, and no high or critical advisory (condition 2)
         run: cd /tmp/brain-render && npm audit signatures && npm audit --audit-level=high
@@ -190,7 +190,7 @@ jobs:
       # Exactly the diagrams the content gate wrote, light and dark, each through the SVG gate and stamped with its
       # source and revision, into quartz/static/diagrams/ (Mermaid review conditions 7 and 9).
       - name: SVG gate, and install the diagrams
-        run: node "$RUNNER_TEMP/h/kit/lib/svg-gate.mjs" install "$RUNNER_TEMP/svg" "$RUNNER_TEMP/h/diagrams" "$RUNNER_TEMP/q" "$RUNNER_TEMP/diagram-manifest.json"
+        run: node "$RUNNER_TEMP/h/kit/lib/svg-gate.mjs" install "$RUNNER_TEMP/svg" "$RUNNER_TEMP/h/diagrams" "$RUNNER_TEMP/q" "$RUNNER_TEMP/diagram-manifest.json" "$RUNNER_TEMP/h/content"
 
       - name: Config gate after the install
         run: node "$RUNNER_TEMP/h/kit/lib/config-gate.mjs" "$RUNNER_TEMP/q" "$BASE_URL"

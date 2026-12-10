@@ -14,6 +14,7 @@ flowchart LR
   C --> D[Render job<br>no network]
   D --> E[SVG gate]
   E --> F[Light and dark picture]
+  F --> L[Library.Common.Tests.csproj] --> M[Microsoft.Data.Sqlite]
 ```
 
 ## A sequence diagram
