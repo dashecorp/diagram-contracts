@@ -16,7 +16,7 @@
     "removeDir": "quartz/static/giscus",
     "customStyle": {
       "sha256Before": "431cea96eef4d7b9191f1246506e117bc37248d28e10ff3fa0e678ba80f2b5ef",
-      "sha256After": "48a27cdbcc4b374696975cf749bf0776071d3a2a8a994567b1749712eec30748"
+      "sha256After": "4bfc594dad1f5867dae652531b4ce2f643a1fd91ab581ae1881ee506f6cd7290"
     }
   },
   "graph": {
@@ -58,5 +58,26 @@
     "pixi-8.22.0-csp.min.js": ["package/dist/pixi.min.js", "package/dist/packages/unsafe-eval.min.js"],
     "d3-7.9.0.LICENSE.txt": ["package/LICENSE@d3"],
     "pixi-8.22.0.LICENSE.txt": ["package/LICENSE@pixi.js"]
+  },
+  "render": {
+    "_note": "The diagram renderer of kit 1.4.0, from the Mermaid security review (option B). The lockfile was resolved from registry metadata with npm install --package-lock-only --ignore-scripts --before=2026-11-26T00:00:00Z: 202 packages, every one from registry.npmjs.org with a sha512 integrity that npm ci checks. Only puppeteer has an install script (it downloads a browser); npm ci --ignore-scripts never runs it, and Chrome comes from the runner image. A change to any of these is a new review.",
+    "lockfileSha256": "c87bc8eae4f03d2163242327e07bb6d5149ceb2ecef6bced84741945a53f7322",
+    "packages": {
+      "mermaid": {
+        "version": "12.3.0",
+        "integrity": "sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw=="
+      },
+      "@mermaid-js/mermaid-cli": {
+        "version": "12.2.0",
+        "integrity": "sha512-oPfUxf4ly4MEf2wIgJh7DvtCz5mQFn9KFqCOZv5k2Vo7AtCAXO3NULy3W3UpNHDrP05Lbld7Gn6XeUgUWVpA2g=="
+      },
+      "puppeteer": {
+        "version": "25.19.0",
+        "integrity": "sha512-38yJg6bAi6TOfQr/UTKllIVfm5zMWxBzURETCF3mzSylKQr9yUMyLz7YMl2yJCgfkJfhRl+j0qeKtm++X4J68w=="
+      }
+    },
+    "installScriptsIgnored": [
+      "node_modules/puppeteer"
+    ]
   }
 }

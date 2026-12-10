@@ -1,0 +1,16 @@
+{
+  "name": "brain-site-diagrams",
+  "version": "1.4.0",
+  "private": true,
+  "description": "The brain site kit's diagram renderer: pinned Mermaid, mermaid-cli and Puppeteer, installed only with npm ci --ignore-scripts in the contained render job.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0",
+    "mermaid": "12.3.0",
+    "puppeteer": "25.19.0"
+  },
+  "overrides": {
+    "mermaid": "12.3.0",
+    "puppeteer": "25.19.0"
+  }
+}

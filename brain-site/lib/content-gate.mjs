@@ -12,14 +12,20 @@
 //     last commit;
 //   - a relative Markdown link must point at another page of the site, or the gate fails;
 //   - the home page (index.md) is the allowlisted file the site names as `home` (a title map, say), or else a
-//     generated list of every page by folder.
-// It writes nothing outside the output folder, and checks its own output before it exits.
+//     generated list of every page by folder;
+//   - each ```mermaid fence becomes <sha256>.mmd in the diagram folder, for the render job, and in the page a light
+//     and a dark picture and a "Diagram source" block with the exact code (lib/diagrams.mjs, kit 1.4.0).
+// It writes nothing outside the output and diagram folders, and checks its own output before it exits.
 // Run: node kit/site/lib/content-gate.mjs <content root> <output folder, missing or empty> <site folder>
-//   <site folder> holds folders.json (the allowlist: files, folders) and site.json (title, home).
+//        [--diagrams <folder, missing or empty>] [--revision <revision>] [--link]
+//   <site folder> holds folders.json (the allowlist: files, folders) and site.json (title, home, sourceUrl).
+//   --revision names the build's revision on each diagram; --link links each diagram's file at that revision.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, relative, sep, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { extractDiagrams, putDiagrams, diagramProblems, typeOf, sourceLink, sourceOf, REVISION_RE, DIAGRAM_DIR, SVG_NAME_RE, ORIGIN_PATH_RE } from './diagrams.mjs';
 
 export const FRONTMATTER_KEYS = ['title', 'tags'];
 export const TAG_RE = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/;
@@ -155,8 +161,43 @@ export function navLine(file, date) {
   return `[← Brain home](${home})${date ? ` · Last changed ${date}` : ''}\n\n`;
 }
 
-export function gatePage(file, text, date = null) {
-  const body = cleanBody(stripFrontmatter(text.replace(/\r\n/g, '\n')));
+// The body of a page with its mermaid fences taken out (placeholders), each checked and recorded in `diagrams` (a
+// Map of hash to { file, line, type, source }), which is null when the build collects no diagrams.
+// A diagram-source marker may name a file the folder allowlist takes into the site (the gathered list, never the
+// disk: a file outside the allowlist must not be named in the output), or one the site allows in site.json
+// "diagramSources" (plain relative files, or folders ending in "/"), for pages generated from files outside it.
+const plainSource = (s) => typeof s === 'string' && ORIGIN_PATH_RE.test(s.replace(/\/$/, '')) && !s.replace(/\/$/, '').split('/').some((x) => x === '..' || x === '.');
+export function originProblem(origin, { allowed = new Set(), diagramSources = [] } = {}) {
+  if (!Array.isArray(diagramSources) || !diagramSources.every(plainSource)) return 'site.json: diagramSources is a list of plain relative paths (folders end in /)';
+  if (diagramSources.some((s) => s === origin.path || (s.endsWith('/') && origin.path.startsWith(s)))) return null;
+  if (allowed.has(origin.path)) return null;
+  return `${origin.path} is neither a file the folder allowlist takes in nor in site.json diagramSources`;
+}
+
+function bodyWithDiagrams(file, text, diagrams, info = null) {
+  const norm = text.replace(/\r\n/g, '\n');
+  const stripped = stripFrontmatter(norm);
+  const offset = (norm.slice(0, norm.length - stripped.length).match(/\n/g) ?? []).length;
+  const { body, diagrams: found } = extractDiagrams(stripped, offset);
+  if (found.length && !diagrams) throw new Error(`${file}: a mermaid diagram needs the diagram folder (--diagrams)`);
+  for (const d of found) {
+    const op = d.origin ? originProblem(d.origin, info ?? {}) : null;
+    if (op) throw new Error(`${file}, line ${d.line}: the diagram-source marker is refused: ${op}`);
+    const problems = diagramProblems(d.source);
+    if (problems.length) throw new Error(`${file}, line ${d.line}: the mermaid diagram is refused: ${problems.join('; ')}`);
+    const from = sourceOf(d, file);
+    if (!diagrams.has(d.hash)) diagrams.set(d.hash, { file: from.path, line: from.line, type: typeOf(d.source), source: d.source });
+  }
+  return { body, found };
+}
+
+const placed = (body, found, file, outFile, info) => (found.length
+  ? putDiagrams(body, found, outFile, { source: file, revision: info?.revision ?? null, linkFor: info?.link ? (from) => `${sourceLink(info.sourceUrl, info.revision, from.path)}${from.line && from.path !== file ? `#L${from.line}` : ''}` : null })
+  : body);
+
+export function gatePage(file, text, date = null, info = null) {
+  const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null, info);
+  const body = placed(cleanBody(raw), found, file, file, info);
   const tags = [tagOf(file)].filter((t) => TAG_RE.test(t));
   return frontmatter({ title: titleOf(body, file), tags }) + navLine(file, date) + body;
 }
@@ -180,7 +221,8 @@ export function linkTargets(body) {
 
 // Links that point at something that is not a page of the site: a missing file, a file the allowlist leaves out, or
 // a path that is not Markdown.
-export function brokenLinks(pages) {
+// A diagram picture (static/diagrams/<sha256>-light.svg or -dark.svg) is not broken when the gate wrote its .mmd.
+export function brokenLinks(pages, diagrams = new Map()) {
   const have = new Set(pages.map((p) => p.file));
   const broken = [];
   for (const p of pages) {
@@ -188,7 +230,10 @@ export function brokenLinks(pages) {
       let path;
       try { path = decodeURIComponent(t.split('#')[0].split('?')[0]); } catch { broken.push(`${p.file} -> ${t}`); continue; }
       if (!path) continue;
-      if (!have.has(posix.normalize(posix.join(posix.dirname(p.file), path)))) broken.push(`${p.file} -> ${t}`);
+      const target = posix.normalize(posix.join(posix.dirname(p.file), path));
+      const svg = target.startsWith(`${DIAGRAM_DIR}/`) ? SVG_NAME_RE.exec(target.slice(DIAGRAM_DIR.length + 1)) : null;
+      if (svg && diagrams.has(svg[1])) continue;
+      if (!have.has(target)) broken.push(`${p.file} -> ${t}`);
     }
   }
   return broken;
@@ -213,12 +258,14 @@ export function indexPage(pages, title) {
 }
 
 // The home page from the file the site names: its body, gated, with no link home and the home tag.
-export function homePage(file, text, title) {
-  const body = cleanBody(stripFrontmatter(text.replace(/\r\n/g, '\n')));
+export function homePage(file, text, title, info = null) {
+  const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null, info);
+  const body = cleanBody(raw);
   // Links in the home file are written from its own folder; the home page is at the top, so they are rebased.
+  // Diagrams are put in after that, written for index.md.
   const dir = posix.dirname(file);
   const rebased = dir === '.' ? body : body.replace(/\]\(\s*(?![a-z][a-z0-9+.-]*:|#|\/)([^)\s]+)/gi, (_, t) => `](${posix.join(dir, t)}`);
-  return frontmatter({ title: titleOf(body, file) || title, tags: ['home'] }) + rebased;
+  return frontmatter({ title: titleOf(body, file) || title, tags: ['home'] }) + placed(rebased, found, file, 'index.md', info);
 }
 
 // The gate's own check of what it wrote: frontmatter shape, keys, tags and strings.
@@ -258,10 +305,15 @@ export function lastChanged(root, files) {
   return out;
 }
 
-export function runGate(root, outDir, allow, { dates = {}, site = {} } = {}) {
+export function runGate(root, outDir, allow, { dates = {}, site = {}, diagramsDir = null, revision = null, link = false } = {}) {
   if (existsSync(outDir) && readdirSync(outDir).length) throw new Error(`${outDir} is not empty`);
+  if (diagramsDir && existsSync(diagramsDir) && readdirSync(diagramsDir).length) throw new Error(`${diagramsDir} is not empty`);
+  if (revision !== null && !REVISION_RE.test(revision)) throw new Error('the revision is one word of letters, digits, ".", "_" and "-"');
+  if (link && !revision) throw new Error('--link needs --revision');
+  if (link && !sourceLink(site.sourceUrl, revision, 'x')) throw new Error('--link needs a sourceUrl in site.json');
   const title = typeof site.title === 'string' && site.title.trim() ? site.title.trim() : 'Brain';
   const files = listAllowed(root, allow);
+  const info = { diagrams: diagramsDir ? new Map() : null, revision, sourceUrl: site.sourceUrl, link, allowed: new Set(files), diagramSources: site.diagramSources ?? [] };
   if (site.home !== undefined && !files.includes(site.home)) throw new Error(`the home page ${site.home} is not an allowlisted file`);
   const pages = [];
   for (const file of files) {
@@ -269,13 +321,13 @@ export function runGate(root, outDir, allow, { dates = {}, site = {} } = {}) {
     if (file === 'index.md') throw new Error('index.md is the home page, made by the gate; the allowlist must not name one');
     const src = readFileSync(join(root, file), 'utf8');
     const ptitle = titleOf(stripFrontmatter(src.replace(/\r\n/g, '\n')), file);
-    if (file === site.home) pages.push({ file: 'index.md', title: ptitle, text: homePage(file, src, title), from: file });
-    else pages.push({ file, title: ptitle, text: gatePage(file, src, dates[file] ?? null) });
+    if (file === site.home) pages.push({ file: 'index.md', title: ptitle, text: homePage(file, src, title, info), from: file });
+    else pages.push({ file, title: ptitle, text: gatePage(file, src, dates[file] ?? null, info) });
   }
   if (site.home === undefined) pages.push({ file: 'index.md', title, text: indexPage(pages, title) });
   const problems = [];
   for (const p of pages) for (const q of checkPage(p.text)) problems.push(`${p.file}: ${q}`);
-  for (const b of brokenLinks(pages)) problems.push(`broken link ${b}`);
+  for (const b of brokenLinks(pages, info.diagrams ?? new Map())) problems.push(`broken link ${b}`);
   if (problems.length) throw new Error(`the content gate found problems in its own output:\n${problems.join('\n')}`);
   for (const p of pages) {
     const dest = resolve(outDir, ...p.file.split('/'));
@@ -283,17 +335,30 @@ export function runGate(root, outDir, allow, { dates = {}, site = {} } = {}) {
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, p.text);
   }
+  if (diagramsDir) {
+    mkdirSync(diagramsDir, { recursive: true });
+    const list = { revision, diagrams: {} };
+    for (const [hash, d] of info.diagrams) {
+      writeFileSync(join(diagramsDir, `${hash}.mmd`), d.source);
+      list.diagrams[hash] = { file: d.file, line: d.line, type: d.type };
+    }
+    writeFileSync(join(diagramsDir, 'diagrams.json'), `${JSON.stringify(list, null, 2)}\n`);
+  }
   return pages.map((p) => p.file);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [root, outDir, siteDir] = process.argv.slice(2);
-  if (!root || !outDir || !siteDir) { console.error('Usage: node kit/site/lib/content-gate.mjs <content root> <output folder> <site folder>'); process.exit(2); }
+  let args;
+  try { args = parseArgs({ allowPositionals: true, options: { diagrams: { type: 'string' }, revision: { type: 'string' }, link: { type: 'boolean' } } }); } catch (e) { console.error(`content gate: ${e.message}`); process.exit(2); }
+  const [root, outDir, siteDir] = args.positionals;
+  if (args.positionals.length !== 3) { console.error('Usage: node kit/site/lib/content-gate.mjs <content root> <output folder> <site folder> [--diagrams <folder>] [--revision <revision>] [--link]'); process.exit(2); }
   try {
     const allow = JSON.parse(readFileSync(join(siteDir, 'folders.json'), 'utf8'));
     const site = JSON.parse(readFileSync(join(siteDir, 'site.json'), 'utf8'));
     const files = listAllowed(resolve(root), allow);
-    const written = runGate(resolve(root), resolve(outDir), allow, { dates: lastChanged(resolve(root), files), site });
-    console.log(`content gate: ${written.length} page(s) written to ${outDir}${sep}`);
+    const { diagrams, revision = null, link = false } = args.values;
+    const written = runGate(resolve(root), resolve(outDir), allow, { dates: lastChanged(resolve(root), files), site, diagramsDir: diagrams ? resolve(diagrams) : null, revision, link });
+    const count = diagrams ? Object.keys(JSON.parse(readFileSync(join(diagrams, 'diagrams.json'), 'utf8')).diagrams).length : 0;
+    console.log(`content gate: ${written.length} page(s) written to ${outDir}${sep}${diagrams ? `; ${count} diagram(s) to ${diagrams}${sep}` : ''}`);
   } catch (e) { console.error(`content gate: ${e.message}`); process.exit(1); }
 }

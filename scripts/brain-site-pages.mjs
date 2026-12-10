@@ -134,6 +134,63 @@ function rewriteLinks(text, rewrite) {
   return result.join('\n');
 }
 
+// Fences in a page: each fenced block's first and last line, and whether it is a mermaid diagram.
+function fences(lines) {
+  const blocks = [];
+  let open;
+  lines.forEach((line, index) => {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (open) {
+      if (marker && marker[1][0] === open.fence[0] && marker[1].length >= open.fence.length && !marker[2].trim()) {
+        blocks.push({ ...open, end: index });
+        open = undefined;
+      }
+    } else if (marker) {
+      open = { fence: marker[1], start: index, mermaid: /^\s*mermaid\s*$/.test(marker[2]) };
+    }
+  });
+  if (open) throw new Error(`a fence opened on line ${open.start + 1} is not closed`);
+  return blocks;
+}
+
+// The site kit's content gate refuses `click` lines in a diagram. GitHub needs them in brain/README.md (its links
+// there), so the site drops them; the reader links under the diagram lead to the same places. With `source`, each
+// mermaid fence gets the kit's diagram-source marker naming that file and the fence's line in it, so the page's
+// caption and the drawn picture name the real source, not the generated page. Lines from..to of the text are kept.
+function siteLines(lines, source, from = 0, to = lines.length) {
+  const drop = new Set();
+  const marks = new Map();
+  for (const { start, end, mermaid } of fences(lines)) {
+    if (!mermaid) continue;
+    if (source) marks.set(start, `<!-- diagram-source: ${source}#L${start + 1} -->`);
+    for (let index = start + 1; index < end; index++) if (/^\s*click\s/i.test(lines[index])) drop.add(index);
+  }
+  return lines.slice(from, to).flatMap((line, offset) => {
+    const index = from + offset;
+    if (drop.has(index)) return [];
+    return marks.has(index) ? [marks.get(index), line] : [line];
+  }).join('\n');
+}
+
+export const README_SOURCE = 'brain/README.md';
+export const withoutClicks = (text, source = null) => siteLines(text.split('\n'), source);
+
+// The evidence diagram's section of brain/README.md for the home page: from the heading above its one diagram
+// through the paragraph of reader links under it. Generated from the README, so the two cannot drift.
+export function evidenceSection(readme) {
+  const lines = readme.split('\n');
+  const diagrams = fences(lines).filter(({ mermaid }) => mermaid);
+  if (diagrams.length !== 1) throw new Error(`brain/README.md: expected one evidence diagram, found ${diagrams.length}`);
+  const [{ start, end }] = diagrams;
+  const heading = lines.slice(0, start).findLastIndex((line) => /^## /.test(line));
+  if (heading < 0) throw new Error('brain/README.md: the evidence diagram has no heading above it');
+  let last = end + 1;
+  while (last < lines.length && !lines[last].trim()) last++;
+  if (last >= lines.length) throw new Error('brain/README.md: no reader links under the evidence diagram');
+  while (last + 1 < lines.length && lines[last + 1].trim()) last++;
+  return siteLines(lines, README_SOURCE, heading, last + 1);
+}
+
 function recordPage(record, filesById, references, targetFor) {
   const { file, data, body, yaml } = record;
   const idLink = (id) => {
@@ -167,13 +224,14 @@ function recordPage(record, filesById, references, targetFor) {
   ].join('\n');
 }
 
-function homePage(records, commit) {
+function homePage(records, commit, evidence) {
   const lines = [
     '# Diagram Contracts Brain', '',
     'This project brain records the decisions and findings behind Diagram Contracts, the Node and C# library implementations that share one set of architecture contracts.', '',
     'For people, follow Shared evidence from a project record to the corresponding Engineering Brain page or open the pinned file beside it.', '',
     `For AI agents, \`<alias>:<id>\` resolves to \`records/<id>.md\` in the repository and revision that [references.json](${REPO}/blob/${commit}/brain/references.json) names for the alias.`, '',
-    '[Follow the SQLite evidence diagram](README.md)', '',
+    evidence, '',
+    `The diagram is drawn from [\`brain/README.md\`](${REPO}/blob/${commit}/brain/README.md) at this commit, without its \`click\` lines; the links above it lead to the same places.`, '',
   ];
   for (const type of [...new Set(records.map(({ data }) => data.type))].sort()) {
     lines.push(`## ${type}`, '');
@@ -202,9 +260,11 @@ export function writePages(root, out, commit) {
   const records = recordFiles.map((file) => ({ file, ...parseRecord(readPage(brain, file)) }));
   const filesById = new Map(records.map(({ data, file }) => [data.id, file]));
   if (filesById.size !== records.length) throw new Error('duplicate record ID');
+  const readme = readPage(brain, 'README.md');
+  const rewriteRoot = (text) => rewriteLinks(text, (target) => targetFor(target, 'README.md'));
   const pages = new Map([
-    ['MAP.md', homePage(records, commit)],
-    ['README.md', readAndRewrite('README.md')],
+    ['MAP.md', homePage(records, commit, rewriteRoot(evidenceSection(readme)))],
+    ['README.md', rewriteRoot(withoutClicks(readme, README_SOURCE))],
   ]);
   for (const file of sourceFiles) pages.set(file, readAndRewrite(file));
   for (const record of records) {

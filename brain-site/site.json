@@ -1,5 +1,6 @@
 {
   "title": "Diagram Contracts Brain",
   "baseUrl": "brains.dashecorp.com/diagram-contracts",
-  "home": "MAP.md"
+  "home": "MAP.md",
+  "diagramSources": ["brain/README.md"]
 }
