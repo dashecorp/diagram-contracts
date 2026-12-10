@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Page policy for the brain site (kit/site, B14, #84): section 6.3 and condition 9 of the Quartz 5.1.0 security review, plus the
+// Page policy for the brain site: section 6.3 and condition 9 of the Quartz 5.1.0 security review, plus the
 // second use's no-referrer and no-indexing. As the first elements of every page's <head>, it inserts:
 //   - a Content-Security-Policy <meta> with the SHA-256 of that page's inline scripts (they differ by page depth);
 //   - <meta name="referrer" content="no-referrer"> and <meta name="robots" content="noindex, nofollow">.

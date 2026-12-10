@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prepares the Quartz tree for the brain site (kit/site, B14, #84), before npm ci: conditions 1, 3 and 5 of the Quartz 5.1.0
+// Prepares the Quartz tree for the brain site, before npm ci: conditions 1, 3 and 5 of the Quartz 5.1.0
 // security review.
 //   - The tree is the pinned commit: HEAD and its tree hash are checked against kit/site/pins.json.
 //   - The cdnjs preconnect line in quartz/components/Head.tsx and quartz/static/giscus/ are deleted.

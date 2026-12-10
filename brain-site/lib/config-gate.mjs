@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Config gate for the brain site (kit/site, B14, #84): conditions 2, 3, 6 and 14 of the Quartz 5.1.0 security review, checked on the
+// Config gate for the brain site: conditions 2, 3, 6 and 14 of the Quartz 5.1.0 security review, checked on the
 // Quartz tree right before the build. It refuses the build when:
 //   - quartz.config.yaml enables any plugin but the reviewed ones, or a source that is not that exact npm name
 //     (a bare owner/repo would be cloned from Git), or a source that is not a string;

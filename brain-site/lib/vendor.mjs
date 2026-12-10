@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Vendors d3 7.9.0 and pixi.js 8.22.0 for the graph (kit/site, B14, #84): section 4.4 and conditions 4 and 12 of the Quartz 5.1.0
+// Vendors d3 7.9.0 and pixi.js 8.22.0 for the graph: section 4.4 and conditions 4 and 12 of the Quartz 5.1.0
 // security review. For each package it downloads the npm tarball, checks its sha512 against the pin, extracts only the
 // named files, and checks their size and SHA-256. Then it writes into quartz/static/vendor/:
 //   - d3-7.9.0.min.js;

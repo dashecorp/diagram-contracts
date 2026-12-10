@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Output gate for the brain site (kit/site, B14, #84): conditions 9 and 12 of the Quartz 5.1.0 security review. After the build and
+// Output gate for the brain site: conditions 9 and 12 of the Quartz 5.1.0 security review. After the build and
 // the page policy, it refuses the site when anything would load from outside the site's own origin:
 //   - HTML: every attribute that loads something (script, link, img and srcset, iframe, embed, object, media, form
 //     action, base, SVG use, meta refresh) must be relative or on the site's host. Links (<a href>) may point

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Patches @quartz-community/graph 1.0.3 after npm ci (kit/site, B14, #84): section 4.3 and conditions 4 and 11 of the Quartz 5.1.0
+// Patches @quartz-community/graph 1.0.3 after npm ci: section 4.3 and conditions 4 and 11 of the Quartz 5.1.0
 // security review. As published, the graph loads d3@7 and pixi.js@8 from jsDelivr at floating versions with no
 // integrity. Both dist files hold that script and are byte-identical; each gets the two URLs replaced by the vendored
 // copies under the site's own path. Each URL must occur exactly once per file. The SHA-256 of each file is checked
