@@ -16,6 +16,20 @@ from a raw GitHub URL, so you need no clone, terminal or API to follow it.
 Use the [project brain map](brain/MAP.md) to find dated project decisions and findings with their supporting sources.
 Readers can browse these records on the [Diagram Contracts Brain site](https://brains.dashecorp.com/diagram-contracts/).
 
+A record's `shared_reference` of the form `<alias>:<id>` resolves to `records/<id>.md` in the repository and at the
+revision that [brain/references.json](brain/references.json) names for the alias. Read the shared record at that
+revision, not at the latest commit. To read everything locally, clone both repositories once:
+
+```sh
+git clone https://github.com/dashecorp/diagram-contracts.git
+git clone https://github.com/dashecorp/shared-engineering-brain.git
+git -C shared-engineering-brain checkout <revision from brain/references.json>
+```
+
+Then match the shared record's frontmatter `id` to the reference before citing it. A shared record carries its own
+`observed_on` (when its claim was checked) apart from its review and provenance dates. If the clone or the revision is
+not available, report that gap instead of answering from another revision.
+
 ## Where the work stands
 
 The review dates in this page's front matter cover this section.
