@@ -83,7 +83,7 @@ come from a peer review (D54) and follow V-7.
 | V-9 | lead | The observed-runtime view: the deployed demo's recorded flows compared with the diagrams, and the README names the version observed (with D-3/D-4) | The demo's flows compared, version named |
 | V-10 | lead | Check which production file may request each publisher in Node and C#. | Both gates reject a file that requests another component’s publisher (#171). |
 | V-11 | lead | Check the C4 container diagram against the shipped apps and their entry files. | Missing apps, extra boxes and missing entry files fail verification (#173). |
-| V-12 | lead | Shorter pages behind the 10-minute path: `verification/README.md` (624 lines) and `worker.md` (242) cut to what a reader needs, the rest linked | Each page at most half its length, with cited sections preserved. Guides shortened in [#169](https://github.com/Stig-Johnny/library-modular-monolith/issues/169). |
+| V-12 | lead | Shorter pages behind the 10-minute path: `verification/README.md` (624 lines) and `worker.md` (242) cut to what a reader needs, the rest linked | Each page at most half its length, with cited sections preserved. Guides shortened in [#169](https://github.com/dashecorp/diagram-contracts/issues/169). |
 
 ### Verification budget (V-2)
 
