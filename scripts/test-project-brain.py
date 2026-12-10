@@ -1,5 +1,6 @@
 """Regression controls against a local copy of the real project and pinned evidence."""
 import json
+import re
 import runpy
 import shutil
 import sys
@@ -57,7 +58,39 @@ class ProjectBrainTest(unittest.TestCase):
     def test_missing_shared_record(self):
         p = self.root / "brain/records/sqlite-pins.md"
         p.write_text(p.read_text(encoding="utf-8").replace("nuget/microsoft.data.sqlite", "nuget/missing"), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "pinned map"):
+        # The error names the record file, the reference and the pinned revision.
+        with self.assertRaisesRegex(ValueError, r"^brain/records/sqlite-pins\.md: shared-engineering-brain:tool/nuget/missing/"
+                                    r"\S+ at pinned revision [a-f0-9]{40}: .*pinned map"):
+            check(self.root, mirror)
+
+    def cite(self, date):
+        p = self.root / "brain/records/sqlite-pins.md"
+        text = p.read_text(encoding="utf-8")
+        changed = re.sub(r"(The shared review recorded this on )\d{4}-\d{2}-\d{2}:", rf"\g<1>{date}:", text, count=1)
+        self.assertNotEqual(changed, text)
+        p.write_text(changed, encoding="utf-8")
+
+    def test_pin_older_than_citation(self):
+        self.cite("2999-01-01")
+        with self.assertRaisesRegex(ValueError, r"^brain/records/sqlite-pins\.md: shared-engineering-brain:\S+ at pinned "
+                                    r"revision [a-f0-9]{40}: .*pinned revision is older than the record's citation"):
+            check(self.root, mirror)
+
+    def test_citation_older_than_pin(self):
+        self.cite("2000-01-01")
+        with self.assertRaisesRegex(ValueError, r"^brain/records/sqlite-pins\.md: .*citation is older than the pin"):
+            check(self.root, mirror)
+
+    def test_review_link_behind_pin(self):
+        p = self.root / "brain/README.md"
+        text = p.read_text(encoding="utf-8")
+        pinned = json.loads((self.root / "brain/references.json").read_text(encoding="utf-8"))["shared-engineering-brain"]["revision"]
+        old = "0" * 40
+        changed = text.replace(f"shared-engineering-brain/blob/{pinned}/", f"shared-engineering-brain/blob/{old}/")
+        self.assertNotEqual(changed, text)
+        p.write_text(changed, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, rf"^brain/README\.md: the shared review link for \S+ points to revision {old}, "
+                                    rf"but brain/references\.json pins {pinned}"):
             check(self.root, mirror)
 
     def test_missing_shared_record_in_j07_finding(self):
