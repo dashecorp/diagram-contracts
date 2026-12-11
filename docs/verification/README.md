@@ -96,7 +96,10 @@ or its body holds a line that is exactly `docs-confirmed: <page path>`, for exam
 nothing). A draft page claims nothing CI keeps true, so it is never asked for: the step lists each draft whose
 paths the pull request changes as `draft, not required` in its log and does not fail on it. Asking for drafts made
 one comment-only change ask for four confirmations, which teaches confirming without reading; the step still
-does not skip comment-only changes, since telling a comment from code would hide real ones. Superseded and
+does not skip comment-only changes, since telling a comment from code would hide real ones. A page counts as
+current when it is current at the head or at the merge base, so a pull request cannot demote a page to avoid it.
+The root `README.md` and `PRINCIPLES.md` keep their front matter in `tools/verify/config/docs-standard.json`, so a
+change to a root page's entry there counts as changing that page. Superseded and
 historical pages are records and are never asked for. The changed paths are `git diff --name-only --no-renames` from the merge base of the base and
 head commits, so a rename asks for the pages describing either path. The body is untrusted input: the step passes
 only `$GITHUB_EVENT_PATH` to the script, which reads the body from that JSON file and matches it line by line against

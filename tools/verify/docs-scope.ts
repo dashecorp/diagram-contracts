@@ -3,7 +3,9 @@
 // `docs-confirmed: <doc path>` in the pull request body (the plan's open question, answered: a body line, recorded by
 // this check, so no churn commits). A draft doc claims nothing CI keeps true, so it is only listed in the log as
 // "draft, not required" and never fails the step: asking for a confirmation of a draft taught authors to confirm
-// without reading. On any other event it does nothing.
+// without reading. A doc counts as current when it is current at the head or at the merge base, so a pull request
+// cannot demote a doc to skip it; a root page (README, PRINCIPLES) counts as changed when its entry in the docs config
+// changes, since its front matter lives there. On any other event it does nothing.
 //
 // The pull request body is untrusted input. It is read here from the event file GitHub writes ($GITHUB_EVENT_PATH),
 // never through a shell or a `${{ }}` expression, and only matched line by line against one fixed pattern; nothing in
@@ -18,7 +20,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { guideSteps, packageScripts, readGuide, scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
+import { DOCS_CONFIG, guideSteps, packageScripts, readGuide, ROOT_PAGES, scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/
 const COMMIT = /^[0-9a-f]{40}$/
@@ -39,24 +41,66 @@ function covers(described: string, changed: string): boolean {
   return changed === described || changed.startsWith(described + '/')
 }
 
-/** Each current doc whose described paths the change touches, when the change neither touches the doc nor the body
- * confirms it. `confirmed` lists what the body re-confirmed and `drafts` the draft docs the change touches but does not
- * require, both for the log. */
-export function scopeProblems(changed: readonly string[], docs: readonly ScopedDoc[], body: string):
+/** What the merge base adds to the head's view: the root pages whose entry in the docs config the pull request changes
+ * (their front matter lives there, so changing the entry changes the page), and each doc's status at the base. */
+export type BaseView = { edited: readonly string[]; status: (doc: string) => string | undefined }
+
+/** The `status:` value in a page's front matter, or undefined. */
+export function statusIn(text: string): string | undefined {
+  const lines = text.split(/\r?\n/)
+  if (lines[0] !== '---') return undefined
+  for (const line of lines.slice(1)) {
+    if (line === '---') return undefined
+    const status = /^status:\s*(\S+)\s*$/.exec(line)?.[1]
+    if (status) return status
+  }
+  return undefined
+}
+
+/** The root pages' entries in a docs config text ('' or unreadable: none). */
+function rootEntries(text: string): Record<string, unknown> {
+  try {
+    const pages: unknown = (JSON.parse(text) as { pages?: unknown }).pages
+    return pages !== null && typeof pages === 'object' && !Array.isArray(pages) ? pages as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The view from the merge base: `before` reads a file there, `now` the docs config in the checkout. */
+export function baseView(changed: readonly string[], before: (file: string) => string, now: string): BaseView {
+  const old = rootEntries(before(DOCS_CONFIG))
+  const current = rootEntries(now)
+  const edited = !changed.includes(DOCS_CONFIG) ? [] : ROOT_PAGES.filter(page =>
+    JSON.stringify(old[page] ?? null) !== JSON.stringify(current[page] ?? null))
+  return { edited, status: doc => {
+    if (!ROOT_PAGES.includes(doc)) return statusIn(before(doc))
+    const entry = old[doc]
+    const status = entry !== null && typeof entry === 'object' ? (entry as { status?: unknown }).status : undefined
+    return typeof status === 'string' ? status : undefined
+  } }
+}
+
+/** Each doc current at the head or at the merge base (the stricter of the two) whose described paths the change
+ * touches, when the change neither touches the doc (for a root page, its config entry) nor the body confirms it.
+ * `confirmed` lists what the body re-confirmed and `drafts` the draft docs the change touches but does not require,
+ * both for the log. */
+export function scopeProblems(changed: readonly string[], docs: readonly ScopedDoc[], body: string,
+  base: BaseView = { edited: [], status: () => undefined }):
   { problems: DocsViolation[]; confirmed: string[]; drafts: string[] } {
   const confirmations = confirmedDocs(body)
   const problems: DocsViolation[] = []
   const confirmed: string[] = []
   const drafts: string[] = []
   for (const { doc, line, describes, status } of docs) {
-    if (changed.includes(doc)) continue
+    if (changed.includes(doc) || base.edited.includes(doc)) continue
     const touched = changed.filter(file => describes.some(described => covers(described, file)))
     if (!touched.length) continue
     if (confirmations.has(doc)) {
       confirmed.push(doc)
       continue
     }
-    if (status === 'draft') {
+    if (status === 'draft' && base.status(doc) !== 'current') {
       drafts.push(doc)
       continue
     }
@@ -177,7 +221,8 @@ if (import.meta.main) {
     const start = mergeBase(repo, pr.base, pr.head)
     for (const line of runLinesReport(guideRunLines(repo, changed, file => fileAt(repo, start, file)))) console.log(line)
     const docs = scopedDocs(repo)
-    const { problems, confirmed, drafts } = scopeProblems(changed, docs, pr.body)
+    const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, DOCS_CONFIG), 'utf8'))
+    const { problems, confirmed, drafts } = scopeProblems(changed, docs, pr.body, base)
     for (const doc of confirmed) console.log(`DOCS scope: ${doc} re-confirmed in the pull request body`)
     for (const doc of drafts) console.log(`DOCS scope: ${doc} describes a changed path; draft, not required`)
     for (const { file, line, message } of problems) console.log(`DOCS ${file}:${line}: ${message}`)

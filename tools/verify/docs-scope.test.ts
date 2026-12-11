@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { changedFiles, confirmedDocs, fileAt, guideRunLines, mergeBase, pullRequestOf, runLinesReport, scopeProblems } from './docs-scope.ts'
+import { baseView, changedFiles, confirmedDocs, fileAt, guideRunLines, mergeBase, pullRequestOf, runLinesReport, scopeProblems, statusIn } from './docs-scope.ts'
 import { scopedDocs, type ScopedDoc } from './docs-standard.ts'
 
 const docs: ScopedDoc[] = [
@@ -53,6 +53,52 @@ test('only a current doc is required: a draft the change touches is listed as no
   // Only drafts touched: nothing fails.
   assert.deepEqual(scopeProblems(['tools/verify/all.ts'], scoped, ''),
     { problems: [], confirmed: [], drafts: ['docs/engineering-approach.md', 'docs/verification/README.md'] })
+})
+
+test('the stricter of base and head status: a doc current at the merge base stays required after a demotion', () => {
+  const config = (status: string) => JSON.stringify({ schemaVersion: 1, pages: {
+    'README.md': { title: 'R', kind: 'guide', status, owner: 'lead', describes: ['package.json'] } } })
+  const scoped: ScopedDoc[] = [
+    { doc: 'docs/runtime.md', line: 6, describes: ['apps/node/src/commons'], status: 'draft' },
+    { doc: 'README.md', line: 1, describes: ['package.json'], status: 'draft' },
+  ]
+  const files: Record<string, string> = {
+    'docs/runtime.md': '---\ntitle: Runtime\nkind: reference\nstatus: current\nowner: lead\n---\n\n# Runtime\n',
+    'tools/verify/config/docs-standard.json': config('current'),
+  }
+  const before = (file: string) => files[file] ?? ''
+  assert.equal(statusIn(files['docs/runtime.md'] ?? ''), 'current')
+  assert.equal(statusIn('# no front matter\nstatus: current\n'), undefined)
+  // runtime.md is draft at the head but current at the base: a change under it still asks for it.
+  const changed = ['apps/node/src/commons/clock.ts', 'package.json']
+  const strict = scopeProblems(changed, scoped, '', baseView(changed, before, config('current')))
+  assert.deepEqual(strict.problems.map(problem => problem.file), ['docs/runtime.md', 'README.md'])
+  assert.deepEqual(strict.drafts, [])
+  // Draft at both: only listed.
+  const drafts = scopeProblems(changed, scoped, '', baseView(changed, () => '', config('draft')))
+  assert.deepEqual([drafts.problems, drafts.drafts], [[], ['docs/runtime.md', 'README.md']])
+})
+
+test('a root page counts as changed when its entry in the docs config changes, and only then', () => {
+  const config = (describes: string[]) => JSON.stringify({ schemaVersion: 1, pages: {
+    'README.md': { title: 'R', kind: 'guide', status: 'current', owner: 'lead', describes },
+    'PRINCIPLES.md': { title: 'P', kind: 'guide', status: 'current', owner: 'lead', describes: ['starter/README.md'] } } })
+  const scoped: ScopedDoc[] = [
+    { doc: 'README.md', line: 1, describes: ['package.json', 'tools/verify/all.ts'], status: 'current' },
+    { doc: 'PRINCIPLES.md', line: 1, describes: ['starter/README.md'], status: 'current' },
+  ]
+  const old = config(['package.json'])
+  const now = config(['package.json', 'tools/verify/all.ts'])
+  const before = (file: string) => file === 'tools/verify/config/docs-standard.json' ? old : ''
+  const changed = ['tools/verify/config/docs-standard.json', 'package.json', 'starter/README.md']
+  const view = baseView(changed, before, now)
+  assert.deepEqual(view.edited, ['README.md'])
+  // README's entry changed, so README counts as changed; PRINCIPLES's entry did not, so it is still asked for.
+  assert.deepEqual(scopeProblems(changed, scoped, '', view).problems.map(problem => problem.file), ['PRINCIPLES.md'])
+  // The same edit without the config file among the changed paths edits nothing.
+  assert.deepEqual(baseView(['package.json'], before, now).edited, [])
+  // An added config (nothing at the base) counts every root page in it as changed.
+  assert.deepEqual(baseView(changed, () => '', now).edited, ['README.md', 'PRINCIPLES.md'])
 })
 
 test('slice 2b: only an exact `docs-confirmed: <doc>` line confirms, and only that doc', () => {

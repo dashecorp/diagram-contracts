@@ -17,14 +17,19 @@ ORM, web framework, architecture linter, clone detector) brings hundreds of tran
 
 ## Decision
 
-A package enters the repository only after a security review, pinned to one version by its hash. What
-that allows today, and what holds it:
+Every package tree in the repository is pinned: each package to one version with its hash. What each tree
+allows today, and what holds it:
 
 | Where | Allowed | Held by |
 |---|---|---|
 | Node app, runtime | Nothing: only what ships with Node (`node:test`, `node:sqlite`, `node:http`, type stripping) | G7-reviewed-install (no `dependencies`), G1-scan (no package import or `require`), G2-builtin (each file uses only the built-ins its place allows) |
 | Node, development | Exactly one package, **`typescript` 6.0.3**, from the npm registry with its integrity hash; no other package, no `.npmrc`, shrinkwrap or other lockfile | G7-reviewed-install and its test; one module loads it, by its explicit path |
-| .NET app and tests | Only the reviewed packages (MSTest on Microsoft.Testing.Platform, Microsoft.Data.Sqlite with the pinned SQLitePCLRaw bundle), each at its reviewed content hash; no SQLite extension loading | NET-project, NET-lock, CS-sqlite-extension |
+| .NET projects (app, demo, tests) | Only the reviewed packages (MSTest on Microsoft.Testing.Platform, Microsoft.Data.Sqlite with the pinned SQLitePCLRaw bundle), each at its reviewed content hash; no SQLite extension loading | NET-project, NET-lock, CS-sqlite-extension |
+| Site deploy tool, `deploy/` | `wrangler` 4.166.0 and its tree from a full lockfile, with `ws` overridden to 8.23.2 ([review](../security/ws-override-review.md)); used only by the site workflow's `deploy-tool` and `deploy` jobs | Site workflow steps, not registered rules: `npm ci --ignore-scripts` from the lockfile in a step with no secret |
+| Site diagram renderer, `brain-site/render/` (the vendored kit) | `mermaid` 12.3.0, `@mermaid-js/mermaid-cli` 12.2.0 and `puppeteer` 25.19.0 and their tree from the kit's lockfile; used only in the site workflow's contained `render` job | Site workflow steps, not registered rules: the kit's `svg-gate.mjs check-lock` (the lockfile against `pins.json`), `npm ci --ignore-scripts`, `npm audit signatures` and `npm audit --audit-level=high` |
+
+The last two rows are held by workflow steps, which a current decision cannot name in `enforced_by`; this
+decision's `enforced_by` holds the first three rows only.
 
 A new package, or a new version of one, is a pull request that changes the rule holding its row, after its
 own review and the owner's approval.
@@ -37,8 +42,9 @@ own review and the owner's approval.
 - This follows our security policy. It is not a claim that fewer packages is better engineering: in
   a team we would review and adopt dependency-cruiser (imports) and jscpd (clones) instead of
   writing our own. Zero third-party code is this experiment's constraint, not advice (D54).
-- We write the gates ourselves, and each is tested with broken inputs. G1-G4 each have a fixture
-  test named in `enforced_by`.
+- We write the gates ourselves. G1-G4 each have a fixture test with broken inputs, named in
+  `enforced_by`; the other gates' tests build their broken inputs inline, and nothing checks that every
+  gate has one.
 - The .NET port has runtime packages and the Node port has none; the title says both.
 - **Not adopted:** the linter Biome (approved in D20) is not installed, and G7-reviewed-install refuses it
   like any package but `typescript`, so nothing here runs it. Adopting it is a pull request that changes
@@ -57,5 +63,6 @@ own review and the owner's approval.
   and test and database packages for the .NET and Java ports
   ([.NET packages](../security/nuget-mstest-sqlite-review.md),
   [Java packages](../security/junit-sqlite-jdbc-review.md)). The .NET packages are the ones the table holds.
-  D54 dropped the Java port, so the Java packages are not used. The toolchain pins live in CI's install
-  steps, not in a rule this decision names.
+- **As of 2026-12-11:** D54 dropped the Java port, so the Java packages (JUnit, sqlite-jdbc) are not used.
+  The JDK still is: `ci.yml`'s `jdk` job checks the pinned Temurin toolchain for the Java extractor (P10).
+  The SDK and JDK pins live in CI's install steps, not in a rule this decision names.
