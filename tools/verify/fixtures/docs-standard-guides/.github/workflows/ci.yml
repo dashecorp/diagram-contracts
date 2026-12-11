@@ -50,3 +50,17 @@ jobs:
       - name: From the root
         working-directory: .
         run: node --disallow-code-generation-from-strings tools/hello.mjs --from-root
+
+  guarded:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Commands that may not run, or whose failure does not fail the step
+        run: |
+          true && node tools/after-and.mjs
+          false || node tools/after-or.mjs
+          node tools/in-background.mjs &
+          (node tools/in-subshell.mjs)
+          { node tools/in-group.mjs; }
+          if true; then node tools/in-if.mjs; fi
+          node tools/format.mjs --check
+          /usr/local/bin/dotnet test app.csproj

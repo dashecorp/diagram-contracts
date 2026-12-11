@@ -550,7 +550,7 @@ export function liveRunSteps(text: string): string[] {
 
 /** One simple command of a shell script: its words with quotes removed (a `$VAR`, `${{ expression }}` or `$(...)`
  * kept as written) and the line it starts on (1-based, in the script). */
-type ShellCommand = { words: string[]; line: number }
+type ShellCommand = { words: string[]; line: number; guarded: boolean }
 
 /** The simple commands of a bash script, read only as far as matching needs: quotes, backslash escapes and line
  * continuations, comments, `$(...)` and `${{ }}` kept whole, commands split at a newline, `;`, `&`, `&&`, `|` and
@@ -569,9 +569,18 @@ export function shellCommands(script: string): ShellCommand[] {
     }
     word = undefined
   }
-  const endCommand = () => {
+  /** The separator before the next command, and the one after each command read so far. */
+  let before = ''
+  const after: string[] = []
+  const befores: string[] = []
+  const endCommand = (separator = '\n') => {
     endWord()
-    if (words.length) commands.push({ words, line: start })
+    if (words.length) {
+      commands.push({ words, line: start, guarded: false })
+      befores.push(before)
+      after.push(separator)
+      before = separator
+    } else if (separator !== '\n') before = separator
     words = []
   }
   /** The index after the `)` that closes a `$(` whose body starts at `at`. */
@@ -651,8 +660,9 @@ export function shellCommands(script: string): ShellCommand[] {
       word = (word ?? '') + char
       index++
     } else if (char === ';' || char === '&' || char === '|') {
-      endCommand()
-      index += script[index + 1] === char ? 2 : 1
+      const separator = script[index + 1] === char ? char + char : char
+      endCommand(separator)
+      index += separator.length
     } else if (/\s/.test(char)) {
       endWord()
       index++
@@ -667,8 +677,40 @@ export function shellCommands(script: string): ShellCommand[] {
     }
   }
   endCommand()
+  // Review L1 and L2: a command that may not run, or whose failure does not fail the step, is guarded: one after `&&`
+  // or `||` (and the rest of its pipeline), one sent to the background with `&`, and one inside or opening a compound
+  // command (`if`/`while`/`until`/`for`/`case` to `fi`/`done`/`esac`, `{ ...; }`, a subshell `( ... )` or a function
+  // body). Guarded commands never stand for a guide's line.
+  let keywords = 0
+  let braces = 0
+  let subshells = 0
+  for (const [at, command] of commands.entries()) {
+    const [first = '', ...rest] = command.words
+    const last = command.words.at(-1) ?? ''
+    const previous = commands[at - 1]
+    const joined = befores[at] ?? ''
+    const conditional = joined === '&&' || joined === '||' || (joined === '|' && previous?.guarded === true)
+    const inside = keywords > 0 || braces > 0 || subshells > 0
+    const opens = /^\(+/.exec(first)?.[0].length ?? 0
+    const closes = subshells + opens > 0 && last.endsWith(')') && !last.includes('$(') ? /\)+$/.exec(last)?.[0].length ?? 0 : 0
+    const compound = inside || opens > 0 || closes > 0 || COMPOUND_WORDS.has(first) || command.words.some(word =>
+      word === '{' || word === '}' || word.endsWith('()'))
+    if (COMPOUND_OPEN.has(first)) keywords++
+    if (COMPOUND_CLOSE.has(first)) keywords = Math.max(0, keywords - 1)
+    for (const word of [first, ...rest]) {
+      if (word === '{') braces++
+      else if (word === '}') braces = Math.max(0, braces - 1)
+    }
+    subshells = Math.max(0, subshells + opens - closes)
+    command.guarded = conditional || compound || after[at] === '&'
+  }
   return commands
 }
+
+const COMPOUND_OPEN = new Set(['if', 'while', 'until', 'for', 'select', 'case'])
+const COMPOUND_CLOSE = new Set(['fi', 'done', 'esac'])
+/** First words that only appear inside or around a compound command, or negate a command's status. */
+const COMPOUND_WORDS = new Set([...COMPOUND_OPEN, ...COMPOUND_CLOSE, 'then', 'do', 'else', 'elif', '!', 'function'])
 
 /** A command a live ci.yml step runs: its job and step line, the working directory it runs in (undefined after the
  * step changes directory with `cd`), the environment it sees from the workflow, job, step and its own leading
@@ -697,9 +739,11 @@ export function liveCiCommands(text: string): CiCommand[] {
     for (const command of shellCommands(step.script)) {
       const { env, words } = splitAssignments(command.words)
       if (!words.length) continue
-      commands.push({ job: step.job, line: step.line + command.line - 1, cwd, env: new Map([...step.env, ...env]), words })
-      // After `cd` or `pushd` the directory is no longer the step's: nothing after it matches a guide's cwd.
-      if (words[0] === 'cd' || words[0] === 'pushd' || words[0] === 'popd') cwd = undefined
+      if (!command.guarded) {
+        commands.push({ job: step.job, line: step.line + command.line - 1, cwd, env: new Map([...step.env, ...env]), words })
+      }
+      // After `cd` or `pushd` (in a subshell too) the directory is no longer the step's: nothing after it matches.
+      if (words.some(word => /^\(*(?:cd|pushd|popd)$/.test(word))) cwd = undefined
     }
   }
   return commands
@@ -911,6 +955,9 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
  * `${{ runner.temp }}`) and any path segments after it, a directory CI picks at run time. Never literal text. */
 const VARIABLE_PATH = String.raw`\$(?:\{\{[^}]*\}\}|\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)(?:/[^/]+)*?`
 const PLACEHOLDER = /<[a-z][a-z0-9-]*>/
+/** CI words that change what a command does (it only reports, checks, prints help or a version, or does nothing):
+ * a `subset` line must show each one CI passes, so a shortened line never hides them. */
+const MEANING_WORDS = new Set(['--dry-run', '--help', '--version', '-n', '--check', '--write'])
 
 /** The live commands of the repository's ci.yml, or none without one. */
 function workflowCommands(repo: string): CiCommand[] {
@@ -922,7 +969,8 @@ function workflowCommands(repo: string): CiCommand[] {
  * The program (`first`) also matches a CI program run by path with that name: `dotnet` stands for
  * `$RUNNER_TEMP/dotnet/dotnet`, the reviewed SDK CI installs. */
 function wordMatches(guide: string, ci: string, first: boolean): boolean {
-  if (first && !guide.includes('/') && ci.endsWith('/' + guide)) return true
+  // Review L4: only a program under a CI variable (`$RUNNER_TEMP/dotnet/dotnet`), not any path that ends in the name.
+  if (first && !guide.includes('/') && ci.endsWith('/' + guide) && new RegExp(`^${VARIABLE_PATH}$`).test(ci)) return true
   if (!PLACEHOLDER.test(guide)) return guide === ci
   const literal = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`^${guide.split(new RegExp(PLACEHOLDER.source)).map(literal).join(VARIABLE_PATH)}$`).test(ci)
@@ -933,6 +981,8 @@ function wordsMatch(guide: string[], ci: string[], subset: boolean): boolean {
   const [program = '', ...rest] = guide
   if (!ci.length || !wordMatches(program, ci[0] ?? '', true)) return false
   if (!subset) return guide.length === ci.length && rest.every((word, index) => wordMatches(word, ci[index + 1] ?? '', false))
+  // Review L3: a word that changes what the command does may not be left out of a shortened line.
+  if (ci.some(word => MEANING_WORDS.has(word) && !guide.includes(word))) return false
   let at = 1
   for (const word of rest) {
     while (at < ci.length && !wordMatches(word, ci[at] ?? '', false)) at++
@@ -947,6 +997,7 @@ function ciReadings(text: string, scripts: Record<string, string>): { env: Map<s
   const commands = shellCommands(text)
   if (!commands.length) return 'a comment is not a command; put prose outside the block'
   if (commands.length > 1) return 'one command per line: CI is matched command by command'
+  if (commands[0]?.guarded) return 'a line is one plain command: no subshell, group, function or shell keyword'
   const literal = splitAssignments(commands[0]?.words ?? [])
   if (!literal.words.length) return 'a line that only sets variables is not a command'
   const [program, command = '', name, ...extra] = literal.words

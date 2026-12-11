@@ -11,6 +11,7 @@
         "apps/node/src/main.ts",
         "apps/dotnet/src/Library/Main.cs",
         "apps/dotnet/Directory.Build.props",
+        "apps/dotnet/global.json",
         "demo/duplicate-hold.html",
         "tools/verify/all.ts",
         "tools/verify/docs-generators.ts",

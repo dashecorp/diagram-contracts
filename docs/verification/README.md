@@ -189,7 +189,15 @@ one); after a `cd` in the step, no command matches. `job=<id>` narrows the match
 `npm test` and `npm run <script>` also match the package script they run, read from `package.json` (refused when npm
 would also run a `pre` or `post` script). A program CI runs by path matches its name (`dotnet` for
 `"$RUNNER_TEMP/dotnet/dotnet"`), and a `<name>` placeholder matches a CI variable or expression and the path segments
-after it (`<artifacts>` for `$RUNNER_TEMP/artifacts`), never literal text. A trailing `# comment` is prose. The
+after it (`<artifacts>` for `$RUNNER_TEMP/artifacts`), never literal text. A trailing `# comment` is prose. A CI
+command that may not run, or may fail without failing the step, never stands for a line: one after `&&` or `||` (and
+the rest of its pipeline), one sent to the background with `&`, and one in or opening a subshell, a `{ ...; }` group, a
+function or an `if`/`while`/`until`/`for`/`case` block; a guide line must itself be one plain command. A program name
+stands for a program CI runs by path only under a variable (`$RUNNER_TEMP/...`), not for any path ending in that
+name. A `subset` line must show each of `--dry-run`, `--help`, `--version`, `-n`, `--check` and `--write` that CI
+passes, since those change what the command does. The workflow is read, not evaluated: a `${{ }}` expression, a
+matrix value or a variable set earlier in the script is compared as written, so a placeholder or an exact word is
+the only way to match one. The
 [root README](../../README.md#commands) is current on these blocks and one `doc:run` step; ci.yml is unchanged (Q11).
 
 all.ts only reads the roles; it never runs a block. The steps run in ci.yml's Tests step:

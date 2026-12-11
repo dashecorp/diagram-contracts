@@ -528,6 +528,17 @@ const guideFindings = [
   'DOCS-guide docs/ci/broken.md:36: no live step of .github/workflows/ci.yml runs a command with every word of "dotnet exec <artifacts>/bin/other.dll" in order from tools',
   'DOCS-guide docs/ci/broken.md:39: cwd=gone is not a directory of the repository in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`)',
   'DOCS-guide docs/ci/broken.md:43: a doc:ci block holds at least one command',
+  // Review L1-L4: guarded CI commands, a guide line that is not a plain command, a meaning-changing word left out, and
+  // a bare program name against a literal path.
+  'DOCS-guide docs/ci/guarded.md:15: no live step of .github/workflows/ci.yml runs "node tools/after-and.mjs" from the repository root',
+  'DOCS-guide docs/ci/guarded.md:16: no live step of .github/workflows/ci.yml runs "node tools/after-or.mjs" from the repository root',
+  'DOCS-guide docs/ci/guarded.md:17: no live step of .github/workflows/ci.yml runs "node tools/in-background.mjs" from the repository root',
+  'DOCS-guide docs/ci/guarded.md:18: no live step of .github/workflows/ci.yml runs "node tools/in-subshell.mjs" from the repository root',
+  'DOCS-guide docs/ci/guarded.md:19: no live step of .github/workflows/ci.yml runs "node tools/in-group.mjs" from the repository root',
+  'DOCS-guide docs/ci/guarded.md:20: no live step of .github/workflows/ci.yml runs "node tools/in-if.mjs" from the repository root',
+  'DOCS-guide docs/ci/guarded.md:21: a line is one plain command: no subshell, group, function or shell keyword',
+  'DOCS-guide docs/ci/guarded.md:28: no live step of .github/workflows/ci.yml runs a command with every word of "node tools/format.mjs" in order from the repository root',
+  'DOCS-guide docs/ci/guarded.md:29: no live step of .github/workflows/ci.yml runs a command with every word of "dotnet test app.csproj" in order from the repository root',
 ]
 
 test('slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass', () => {
@@ -617,6 +628,11 @@ test('slice 3d: the live commands of a workflow, from one-line and multi-line ru
     'build:47 tools WORKFLOW_WIDE=yes | $RUNNER_TEMP/sdk/dotnet build app.csproj -c Release --artifacts-path $RUNNER_TEMP/artifacts -p:Locked=true',
     'build:49 tools WORKFLOW_WIDE=yes | $RUNNER_TEMP/sdk/dotnet exec $RUNNER_TEMP/artifacts/bin/app.dll --minimum 3',
     'build:50 . WORKFLOW_WIDE=yes | node --disallow-code-generation-from-strings tools/hello.mjs --from-root',
+    // Review L1 and L2: after && or ||, in the background, in a subshell, group or if: none of these is listed.
+    'guarded:59 . WORKFLOW_WIDE=yes | true',
+    'guarded:60 . WORKFLOW_WIDE=yes | false',
+    'guarded:65 . WORKFLOW_WIDE=yes | node tools/format.mjs --check',
+    'guarded:66 . WORKFLOW_WIDE=yes | /usr/local/bin/dotnet test app.csproj',
   ])
   // A one-line run stays the only kind a generated reference's --check may be (liveRunSteps).
   assert.ok(!liveRunSteps(readFileSync(path.join(guides, '.github/workflows/ci.yml'), 'utf8')).some(run => run.includes('--test')))
@@ -635,6 +651,13 @@ test('slice 3d: the shell reader keeps quotes, substitutions and expressions who
     '2: echo | ${{ github.sha }}',
     '2: x=1 | y=a b | node | b.mjs',
     '3: node | c.mjs | --flag',
+  ])
+  // Review L1 and L2: which commands may not run, or may fail without failing the step.
+  assert.deepEqual(shellCommands([
+    'a && b | c || d', 'e & f', '(cd x && g)', 'h', 'n() { i; }', 'while read -r x; do j; done', 'k',
+  ].join('\n')).map(command => `${command.words.join(' ')}${command.guarded ? ' (guarded)' : ''}`), [
+    'a', 'b (guarded)', 'c (guarded)', 'd (guarded)', 'e (guarded)', 'f', '(cd x (guarded)', 'g) (guarded)', 'h',
+    'n() { i (guarded)', '} (guarded)', 'while read -r x (guarded)', 'do j (guarded)', 'done (guarded)', 'k',
   ])
 })
 
