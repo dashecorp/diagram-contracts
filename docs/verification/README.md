@@ -49,6 +49,8 @@ When investigating a failure, `node tools/verify/all.ts --without worker` shows 
 
 ## Docs Standard
 
+These rules are a pilot in this repository, not a published standard; they will change.
+
 Every page under `docs/` starts with front matter (issue #239). The root `README.md` and `PRINCIPLES.md` are held to
 the same rules, but GitHub renders front matter as a table at the top of a page, so their keys live in
 [docs-standard.json](../../tools/verify/config/docs-standard.json) and the pages themselves must have none. `AGENTS.md`
