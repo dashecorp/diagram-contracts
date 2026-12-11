@@ -94,11 +94,10 @@ test('the standalone G5 command compares emitted files in the requested modes wi
     writeFileSync(path.join(logs, 'dotnet', flow + '.jsonl'), [call(1, 'actor', 'story', 'ReleaseEdition'), delivery(2)].join('\n'))
     const matched = 'design vs tests: node flows 1/1\ndesign vs tests: dotnet flows 1/1\n'
     assert.equal(run(0), matched)
-    // --report writes each app's per-flow results and verdict; the printed lines stay the same.
-    const report = path.join(root, 'flows.txt')
-    assert.equal(run(0, ['--logs', logs, '--app', 'node=full', '--app', 'dotnet=from-use-case', '--report', report]), matched)
-    assert.deepEqual(readFileSync(report, 'utf8').split('\n'), ['G5 node release-edition: matches the diagram', 'G5 node: passed',
-      'G5 dotnet release-edition: matches the diagram', 'G5 dotnet: passed', ''])
+    // --report prints each app's per-flow results and verdict after the usual lines, which stay the same.
+    assert.equal(run(0, ['--logs', logs, '--app', 'node=full', '--app', 'dotnet=from-use-case', '--report']), matched +
+      ['G5 node release-edition: matches the diagram', 'G5 node: passed',
+        'G5 dotnet release-edition: matches the diagram', 'G5 dotnet: passed', ''].join('\n'))
 
     // Model a reviewed policy update in this isolated repository. The new projection must supply
     // both the app-facing API's finding and the CLI's printed result for these unchanged logs.
@@ -114,7 +113,7 @@ test('the standalone G5 command compares emitted files in the requested modes wi
     const contract = path.join(contracts, 'release-edition.md')
     const valid = readFileSync(contract, 'utf8')
     writeFileSync(contract, valid.replace('pilot: yes', 'pilot: invalid'))
-    assert.equal(run(1, []), 'flows: usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report <file>]\n')
+    assert.equal(run(1, []), 'flows: usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report]\n')
     assert.equal(run(1), 'flows: build configuration differs from its reviewed snapshot: library.json\n')
     writeFileSync(policyFile, original)
     assert.match(run(1), /the front matter must say/)

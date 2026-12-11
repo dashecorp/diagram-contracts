@@ -373,21 +373,19 @@ test('G5: the web participants are those of the web row in layers.md', () => {
   assert.deepEqual([...WEB_PARTICIPANTS], ['patronprofile'])
 })
 
-test('G5: the command line takes --logs once, each app once with a mode, and --report at most once', () => {
+test('G5: the command line takes --logs once, each app once with a mode, and the --report switch at most once', () => {
   assert.deepEqual(parseFlowArgs(['--logs', 'out', '--app', 'node=full', '--app', 'dotnet=from-use-case']), {
     logs: 'out',
     apps: [{ app: 'node', mode: 'full' }, { app: 'dotnet', mode: 'from-use-case' }],
   })
-  assert.deepEqual(parseFlowArgs(['--logs', 'out', '--report', 'flows.txt', '--app', 'node=full']), {
-    logs: 'out',
-    apps: [{ app: 'node', mode: 'full' }],
-    report: 'flows.txt',
-  })
-  const usage = 'usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report <file>]'
+  for (const args of [['--logs', 'out', '--report', '--app', 'node=full'], ['--report', '--logs', 'out', '--app', 'node=full'],
+    ['--logs', 'out', '--app', 'node=full', '--report']]) {
+    assert.deepEqual(parseFlowArgs(args), { logs: 'out', apps: [{ app: 'node', mode: 'full' }], report: true }, args.join(' '))
+  }
+  const usage = 'usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report]'
   for (const args of [
-    ['--logs', 'out', '--app', 'node=full', '--report'],
-    ['--logs', 'out', '--app', 'node=full', '--report', ''],
-    ['--logs', 'out', '--app', 'node=full', '--report', 'a', '--report', 'b'],
+    ['--logs', 'out', '--app', 'node=full', '--report', '--report'],
+    ['--logs', 'out', '--app', 'node=full', '--report', 'file.txt'],
     ['--app', 'node=full'],
     ['--logs', 'out'],
     ['--logs', 'out', '--app', 'node=partial'],

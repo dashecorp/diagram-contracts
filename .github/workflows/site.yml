@@ -76,9 +76,9 @@ jobs:
       - name: Gates G1-G4, G6, G8, DOTNET and PARITY, with the design vs code counts and the edges not built
         run: mkdir "$RUNNER_TEMP/verify" && node --disallow-code-generation-from-strings tools/verify/all.ts | tee "$RUNNER_TEMP/verify/verify.txt" && node --disallow-code-generation-from-strings tools/verify/not-built.ts | tee -a "$RUNNER_TEMP/verify/verify.txt"
 
-      # Each Node log against its diagram; --report writes one result per flow and the verdict for the flow pages.
+      # Each Node log against its diagram; --report adds one result line per flow and the verdict for the flow pages.
       - name: Flows (G5, Node), with the per-flow report
-        run: node --disallow-code-generation-from-strings tools/verify/flows.ts --logs "$RUNNER_TEMP/library-flow-logs" --app node=full --report "$RUNNER_TEMP/verify/flows.txt"
+        run: node --disallow-code-generation-from-strings tools/verify/flows.ts --logs "$RUNNER_TEMP/library-flow-logs" --app node=full --report | tee "$RUNNER_TEMP/verify/flows.txt"
 
       - name: Upload the verify and G5 reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

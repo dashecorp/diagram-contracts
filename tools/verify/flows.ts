@@ -2,11 +2,12 @@
 // neutral format (D21), and the shared comparison holds every language to
 // the same rules (docs/verification/README.md, "G5: how a flow is compared"; D10, D12, D45).
 //
-//   node tools/verify/flows.ts --logs <dir> --app node=full --app dotnet=from-use-case [--report <file>]
+//   node tools/verify/flows.ts --logs <dir> --app node=full --app dotnet=from-use-case [--report]
 //
-// reads <dir>/<app>/<flow-name>.jsonl for each app named, after all of that app's tests have run. With --report,
-// it also writes one result line per app and designed flow, and one per app (reportLines), for the site's flow pages.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+// reads <dir>/<app>/<flow-name>.jsonl for each app named, after all of that app's tests have run. With --report, it
+// also prints one result line per app and designed flow, and one verdict per app (reportLines), after its usual lines,
+// for the site's flow pages. It only reads files: app tests import this module (production-dependencies.test.ts).
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { group } from './checked.ts'
@@ -24,23 +25,26 @@ export let compareFlow: RepositoryFlows['compareFlow']
 export let checkAppFlows: RepositoryFlows['checkAppFlows']
 
 const APP_MODE = /^([a-z]+)=(full|from-use-case)$/
-const USAGE = 'usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report <file>]'
+const USAGE = 'usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report]'
 
-export type FlowOptions = { logs: string; apps: Array<{ app: string; mode: FlowMode }>; report?: string }
+export type FlowOptions = { logs: string; apps: Array<{ app: string; mode: FlowMode }>; report?: true }
 
-/** The command line: --logs once, --app <app>=<mode> once per app, and --report at most once. */
+/** The command line: --logs once, --app <app>=<mode> once per app, and the --report switch at most once. */
 export function parseFlowArgs(args: string[]): FlowOptions {
   let logs: string | null = null
-  let report: string | null = null
+  let report = false
   const apps: FlowOptions['apps'] = []
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index]
+    if (flag === '--report' && !report) {
+      report = true
+      index -= 1
+      continue
+    }
     const value = args[index + 1]
     const app = flag === '--app' && value !== undefined ? APP_MODE.exec(value) : null
     if (flag === '--logs' && value !== undefined && logs === null) {
       logs = value
-    } else if (flag === '--report' && value !== undefined && value !== '' && report === null) {
-      report = value
     } else if (app !== null && !apps.some((named) => named.app === group(app, 1))) {
       apps.push({ app: group(app, 1), mode: group(app, 2) === 'full' ? 'full' : 'from-use-case' })
     } else {
@@ -48,7 +52,7 @@ export function parseFlowArgs(args: string[]): FlowOptions {
     }
   }
   if (logs === null || apps.length === 0) throw new Error(USAGE)
-  return report === null ? { logs, apps } : { logs, apps, report }
+  return report ? { logs, apps, report } : { logs, apps }
 }
 
 /**
@@ -83,7 +87,7 @@ function checkRecordings(repo: string, flows: RepositoryFlows, options: FlowOpti
     report.push(...reportLines(app, result))
     if (result.failed) failed = true
   }
-  if (options.report !== undefined) writeFileSync(options.report, report.map((line) => `${line}\n`).join(''))
+  if (options.report) for (const line of report) console.log(line)
   return failed ? 1 : 0
 }
 

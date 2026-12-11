@@ -272,6 +272,7 @@ const VERIFY = [
 ].join('\n');
 // tools/verify/flows.ts --report for the Node app: the three pilots recorded and matching.
 const FLOWS = [
+  'design vs tests: node flows 3/7',
   'G5 node add-book-instance: matches the diagram',
   'G5 node cancel-hold: no log',
   'G5 node checkout-and-return: no log',
@@ -554,7 +555,8 @@ test('a failing gate and a missing C# result show in the trust facts', (t) => {
 
 test('a failing G5 report shows on the flow pages and the index; a C# G5 report shows as a second port', (t) => {
   const failing = FLOWS.replace('place-on-hold: matches the diagram', 'place-on-hold: does not match the diagram')
-    .replace('duplicate-hold: matches the diagram', 'duplicate-hold: no log').replace('G5 node: passed', 'G5 node: failed');
+    .replace('duplicate-hold: matches the diagram', 'duplicate-hold: no log').replace('G5 node: passed', 'G5 node: failed')
+    .replace('design vs tests: node flows 3/7', 'FLOWS node duplicate-hold: a pilot flow has no log\nFLOWS node place-on-hold: record 1: [x](https://evil.example/) | y\ndesign vs tests: node flows 2/7');
   const f = contractsFixture(t, VERIFY, failing);
   f.generate();
   assert.ok(f.page('contracts/flows/place-on-hold.md').includes('| Status | Node: G5 failed in this run (the recorded log does not match the diagram);'));
@@ -563,7 +565,9 @@ test('a failing G5 report shows on the flow pages and the index; a C# G5 report 
   assert.match(index, /\(flows\/place-on-hold\.md\) \(failing\) \| Pilot \(`pilot: yes`\) \| Node, C# \| failed \|/);
   assert.match(index, /\(flows\/duplicate-hold\.md\) \(failing\) \| Pilot \(`pilot: yes`\) \| Node, C# \| failed \(no log\) \|/);
   assert.ok(index.includes('Node G5 failed, 2 of 7 flows recorded'));
-  const both = `${FLOWS}${FLOWS.replaceAll('G5 node', 'G5 dotnet')}`;
+  // A finding's text never reaches a page.
+  for (const page of ['contracts/index.md', 'contracts/flows/place-on-hold.md']) assert.doesNotMatch(f.page(page), /evil|record 1/, page);
+  const both = `${FLOWS}${FLOWS.replaceAll('G5 node', 'G5 dotnet').replace('node flows', 'dotnet flows')}`;
   const g = contractsFixture(t, VERIFY, both);
   g.generate();
   const page = g.page('contracts/flows/place-on-hold.md');
@@ -886,7 +890,11 @@ for (const [name, contracts, error] of [
   ['a passed verdict with a pilot flow that has no log', { verify: VERIFY, flows: FLOWS.replace('place-on-hold: matches the diagram', 'place-on-hold: no log'), runUrl: RUN }, /node passed, but place-on-hold failed/],
   ['a passed verdict with a differing non-pilot log', { verify: VERIFY, flows: FLOWS.replace('cancel-hold: no log', 'cancel-hold: does not match the diagram'), runUrl: RUN }, /node passed, but cancel-hold failed/],
   ['C# G5 results without a C# verdict', { verify: VERIFY, flows: `${FLOWS}G5 dotnet cancel-hold: no log\n`, runUrl: RUN }, /dotnet results without a dotnet verdict/],
-  ['another line in the G5 report', { verify: VERIFY, flows: `${FLOWS}FLOWS node place-on-hold: record 1: differs\n`, runUrl: RUN }, /G5 report is not a complete run: a line the report does not have/],
+  ['a G5 report without its count line', { verify: VERIFY, flows: FLOWS.replace('design vs tests: node flows 3/7\n', ''), runUrl: RUN }, /no "design vs tests: node flows" line/],
+  ['a G5 count that disagrees with the results', { verify: VERIFY, flows: FLOWS.replace('node flows 3/7', 'node flows 4/7'), runUrl: RUN }, /"design vs tests: node flows 4\/7", but 3 of 7 flows have a log/],
+  ['a passed verdict with a FLOWS finding', { verify: VERIFY, flows: `FLOWS node notes.txt: not a flow log\n${FLOWS}`, runUrl: RUN }, /node passed, but the report has 1 FLOWS finding/],
+  ['a failed verdict with no FLOWS finding', { verify: VERIFY, flows: FLOWS.replace('G5 node: passed', 'G5 node: failed'), runUrl: RUN }, /node failed, but the report has no FLOWS finding/],
+  ['another line in the G5 report', { verify: VERIFY, flows: `${FLOWS}flows: usage\n`, runUrl: RUN }, /G5 report is not a complete run: a line the report does not have/],
   ['Node gates that did not run', { verify: VERIFY.replace(/^G1: .*$/m, 'G1, G2, G3, G4: src/ does not exist yet; nothing to check'), runUrl: RUN }, /the Node gates did not run/],
 ]) {
   test(`the Contracts section with ${name} fails before any page is written`, (t) => {

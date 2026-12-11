@@ -536,22 +536,36 @@ export function parseVerify(text, { contracts } = {}) {
   return { contracts: count, violations, edges, dotnetNamed, containers, docs };
 }
 
-// The G5 report of this run (tools/verify/flows.ts --report): for each app it ran, one `G5 <app> <flow>: <outcome>`
-// line per designed flow and one `G5 <app>: passed|failed` verdict. Read strictly against the flow files: every app
-// with a verdict has exactly one line for each flow and none for any other; a verdict of passed needs every pilot flow
-// to match and no flow to differ. Blank lines aside, any other line refuses the report.
+// The G5 output of this run (tools/verify/flows.ts --report): for each app, its usual lines (any `FLOWS <app> …`
+// finding, whose text never reaches a page, then `design vs tests: <app> flows N/M`), and after them one
+// `G5 <app> <flow>: <outcome>` line per designed flow and one `G5 <app>: passed|failed` verdict. Read strictly against
+// the flow files: every app with a verdict has exactly one line for each flow and none for any other, and one count
+// line whose M is the number of flows and N the flows with a log; a verdict of passed needs no finding, every pilot
+// flow to match and no flow to differ, and a verdict of failed needs a finding. Blank lines aside, any other line
+// refuses the report.
 const G5_APPS = { node: 'Node', dotnet: 'C#' };
 const G5_RESULT = /^G5 (node|dotnet) ([a-z][a-z0-9-]*): (matches the diagram|does not match the diagram|no log)$/;
 const G5_VERDICT = /^G5 (node|dotnet): (passed|failed)$/;
+const G5_TESTED = /^design vs tests: (node|dotnet) flows ([0-9]+)\/([0-9]+)$/;
+const G5_FINDING = /^FLOWS (node|dotnet)[ :]/;
 export function parseFlows(text, flows) {
   const fail = (why) => { throw new Error(`the G5 report is not a complete run: ${why}`); };
   const results = new Map();
   const verdicts = new Map();
+  const tested = new Map();
+  const findings = new Map();
   for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
     if (line === '') continue;
     const result = G5_RESULT.exec(line);
     const verdict = G5_VERDICT.exec(line);
-    if (result) {
+    const count = G5_TESTED.exec(line);
+    const finding = G5_FINDING.exec(line);
+    if (count) {
+      if (tested.has(count[1])) fail(`two ${count[1]} "design vs tests" lines`);
+      tested.set(count[1], { tested: Number(count[2]), designed: Number(count[3]) });
+    } else if (finding) {
+      findings.set(finding[1], (findings.get(finding[1]) ?? 0) + 1);
+    } else if (result) {
       const [, app, flow, outcome] = result;
       if (!flows.some(({ name }) => name === flow)) fail(`a result for ${flow}, which no flow file names`);
       const own = results.get(app) ?? new Map();
@@ -565,13 +579,24 @@ export function parseFlows(text, flows) {
     }
   }
   if (!verdicts.has('node')) fail('no node verdict (the Node flow tests and G5 did not run)');
-  for (const app of results.keys()) if (!verdicts.has(app)) fail(`${app} results without a ${app} verdict`);
+  for (const app of new Set([...results.keys(), ...tested.keys(), ...findings.keys()])) {
+    if (!verdicts.has(app)) fail(`${app} results without a ${app} verdict`);
+  }
   for (const [app, passed] of verdicts) {
     const own = results.get(app) ?? new Map();
     const missing = flows.filter(({ name }) => !own.has(name));
     if (missing.length) fail(`no ${app} result for ${missing.map(({ name }) => name).join(', ')}`);
     const wrong = flows.filter(({ name, pilot }) => own.get(name) === 'does not match the diagram' || (pilot && own.get(name) === 'no log'));
     if (passed && wrong.length) fail(`${app} passed, but ${wrong.map(({ name }) => name).join(', ')} failed`);
+    const count = tested.get(app);
+    if (!count) fail(`no "design vs tests: ${app} flows" line`);
+    const logged = flows.filter(({ name }) => own.get(name) !== 'no log').length;
+    if (count.designed !== flows.length || count.tested !== logged) {
+      fail(`"design vs tests: ${app} flows ${count.tested}/${count.designed}", but ${logged} of ${flows.length} flows have a log`);
+    }
+    const found = findings.get(app) ?? 0;
+    if (passed && found) fail(`${app} passed, but the report has ${found} FLOWS finding(s)`);
+    if (!passed && !found) fail(`${app} failed, but the report has no FLOWS finding`);
   }
   return { results, verdicts };
 }
