@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
+// The verifier's own contract reader: plain TypeScript with no dependencies (node:fs, node:path, checked.ts), which
+// Node 24 runs directly, as the site workflow runs tools/verify/all.ts.
+import { loadContracts } from '../tools/verify/contracts.ts';
 
 const REPO_SLUG = 'dashecorp/diagram-contracts';
 const REPO = `https://github.com/${REPO_SLUG}`;
@@ -16,7 +19,8 @@ const NAV = [
 const COMMIT = /^[a-f0-9]{40}$/;
 const PATH_ID = /^[a-z0-9_-]+(?:\/[a-z0-9_.-]+)*$/;
 export const cell = (value) => value.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&').trim();
-const label = (value) => value.replace(/[\\[\]`*_~]/g, '\\$&');
+// A link label: Markdown's marks and `|` (labels also go into table cells) are escaped.
+const label = (value) => value.replace(/[\\[\]`*_~|]/g, '\\$&');
 const encodePath = (path) => path.split('/').map((part) =>
   encodeURIComponent(part).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
 const relativeLink = (from, to) => encodePath(posix.relative(posix.dirname(from), to));
@@ -348,7 +352,11 @@ const PARITY_SKIPPED = /^PARITY skipped [0-9]+ Node tests with computed names$/;
 // A C# violation that names its diagram (engine/dotnet-extraction.ts `judge`): "<kind> edge not in <diagram>: <edge>"
 // or "table not in <diagram>: <edge>", one for each edge the code has and the diagram does not. Any other C#
 // violation names no contract.
-const DOTNET_NAMED = /^(?:(?:module|component|event) edge|table) not in ([a-z0-9-]+): /;
+const DOTNET_EDGE = /^(?:(?:module|component|event) edge|table) not in ([a-z0-9-]+): /;
+// Other C# violations that name a diagram, and so count against its contract, but are not an edge row's
+// "not designed" edge: a layer reference (engine/dotnet-extraction.ts, CS-layer-edge) and a table list entry
+// (CS-table-list).
+const DOTNET_NAMED = [DOTNET_EDGE, /^layer reference not in ([a-z0-9-]+): /, / lists a table not in ([a-z0-9-]+): /];
 
 // The verifier's report (`npm run verify`, tools/verify/all.ts), read strictly. It must have: one inventory line first
 // (with `contracts`, the number of contract diagrams in docs/architecture/); one Node summary with G1-G4, G6 and G8;
@@ -379,9 +387,14 @@ export function parseVerify(text, { contracts } = {}) {
   const details = new Map();
   const add = (gate) => details.set(gate, (details.get(gate) ?? 0) + 1);
   const dotnetNamed = new Map();
+  const dotnetEdges = new Map();
+  const bump = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
   const edges = new Map();
   let skippedLines = 0;
+  // Every line must be one of the report's forms: blank, the inventory, a summary, a violation line, a PARITY line or
+  // an edge row. Anything else (a `G1-container …` finding, a `--without …` note, an error) refuses the report.
   for (const line of lines) {
+    if (line === '' || line === inventory[0]) continue;
     if (/^G1, G2, G3, G4:/.test(line)) fail('the Node gates did not run (no source)');
     if (SUMMARY_PREFIX.test(line)) {
       const node = NODE_SUMMARY.exec(line);
@@ -400,8 +413,12 @@ export function parseVerify(text, { contracts } = {}) {
     if (!detail && DETAIL_PREFIX.test(line)) fail(`a malformed violation line: ${JSON.stringify(line.slice(0, 80))}`);
     if (detail) {
       add(detail[1]);
-      const named = detail[1] === 'DOTNET' ? DOTNET_NAMED.exec(detail[4])?.[1] : undefined;
-      if (named) dotnetNamed.set(named, (dotnetNamed.get(named) ?? 0) + 1);
+      if (detail[1] === 'DOTNET') {
+        const named = DOTNET_NAMED.map((re) => re.exec(detail[4])?.[1]).find(Boolean);
+        if (named) bump(dotnetNamed, named);
+        const edge = DOTNET_EDGE.exec(detail[4])?.[1];
+        if (edge) bump(dotnetEdges, edge);
+      }
       continue;
     }
     if (line.startsWith('PARITY ')) {
@@ -409,7 +426,7 @@ export function parseVerify(text, { contracts } = {}) {
       else add('PARITY');
       continue;
     }
-    if (!line.startsWith('design vs code:')) continue;
+    if (!line.startsWith('design vs code:')) fail(`a line the report does not have: ${JSON.stringify(line.slice(0, 80))}`);
     const m = EDGE_ROW.exec(line);
     if (!m) fail(`a malformed edge row: ${JSON.stringify(line.slice(0, 80))}`);
     const port = m[1] ? 'C#' : 'Node';
@@ -442,8 +459,8 @@ export function parseVerify(text, { contracts } = {}) {
   }
   for (const name of csharp ? REPORTED_EDGES['C#'] : []) {
     const { notDesigned } = edges.get(`C#:${name}`);
-    const named = dotnetNamed.get(name) ?? 0;
-    if (notDesigned !== named) fail(`C#:${name}: ${notDesigned} not designed, but ${named} DOTNET violation(s) name it`);
+    const named = dotnetEdges.get(name) ?? 0;
+    if (notDesigned !== named) fail(`C#:${name}: ${notDesigned} not designed, but ${named} DOTNET edge violation(s) name it`);
   }
   return { contracts: count, violations, edges, dotnetNamed };
 }
@@ -565,11 +582,28 @@ function expectMarked(file, marked, expected) {
   }
 }
 
-// The number of contract diagrams in docs/architecture/, from the same block list the pages use (contractBlocks). The
-// verifier's "contracts: N parsed" must equal it.
+// The contract diagrams of docs/architecture/, checked by identity: the blocks the pages show as contracts
+// (contractBlocks, the CommonMark fence grammar) must be exactly the ones the verifier's own reader
+// (tools/verify/contracts.ts loadContracts) parses, as (file, fence line, name). A fence one grammar sees and the
+// other does not cannot then put a diagram the gates never read on a page as enforced, even if the counts match.
+// Returns their number, which the verify report's "contracts: N parsed" must equal.
 function countContracts(root) {
-  return markdownFiles(root, ARCHITECTURE)
-    .reduce((n, file) => n + contractBlocks(readPage(root, file).split('\n'), file).filter(({ name }) => name).length, 0);
+  const key = (file, line, name) => `${file}#L${line} ${name}`;
+  const shown = markdownFiles(root, ARCHITECTURE).flatMap((file) => contractBlocks(readPage(root, file).split('\n'), file)
+    .filter(({ name }) => name).map(({ start, name }) => key(file, start + 1, name)));
+  let parsed;
+  try {
+    parsed = loadContracts(join(root, ARCHITECTURE));
+  } catch (error) {
+    throw new Error(`the verifier's contract reader refuses docs/architecture/: ${error.message}`, { cause: error });
+  }
+  const read = parsed.map(({ file, line, name }) => key(relative(root, file).split(sep).join('/'), line, name));
+  const missing = read.filter((k) => !shown.includes(k));
+  const extra = shown.filter((k) => !read.includes(k));
+  if (missing.length || extra.length || shown.length !== read.length) {
+    throw new Error(`the site's contract diagrams differ from the verifier's: ${[...extra.map((k) => `only the site: ${k}`), ...missing.map((k) => `only the verifier: ${k}`)].join('; ') || 'a repeated diagram'}`);
+  }
+  return shown.length;
 }
 
 function citedBy(contractFile, citations, pageFile) {
@@ -587,7 +621,9 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
   // The pages link this repository's files and commit, so the run must be this repository's too.
   if (repository !== REPO_SLUG) throw new Error(`the Contracts section is built for ${REPO_SLUG}, not ${repository}`);
   if (!runUrl.startsWith(`https://github.com/${REPO_SLUG}/actions/runs/`)) throw new Error(`the run URL is not a run of ${REPO_SLUG}: ${runUrl}`);
-  const result = parseVerify(verify, { contracts: countContracts(root) });
+  // The report is read first; its inventory is checked against the contract diagrams after the pages are built (in
+  // memory: nothing is written before this function returns), so the page checks give their own, plainer errors.
+  const result = parseVerify(verify);
   const read = (file) => readPage(root, file);
   for (const gate of Object.values(GATES)) {
     if (!existsSync(join(root, gate.checker))) throw new Error(`the checker ${gate.checker} is missing`);
@@ -740,6 +776,10 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
       ? `No brain record links to \`${ARCHITECTURE}/\` as a whole; each contract page lists the records that link to it.`
       : citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX),
   ].join('\n'));
+  const inventory = countContracts(root);
+  if (result.contracts !== inventory) {
+    throw new Error(`the verify result is not a complete run: it parsed ${result.contracts} contracts; docs/architecture/ has ${inventory}`);
+  }
   return out;
 }
 
