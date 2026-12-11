@@ -8,9 +8,10 @@
 // changes, since its front matter lives there. On any other event it does nothing.
 //
 // Issue #269: an empty confirmation does not count. A `docs-confirmed:` line naming no doc, or a doc the change does
-// not require, confirms nothing (the log counts such lines). A change to the doc counts only when it changes more than
-// whitespace and the front matter's `status:` line: a whitespace-only edit, or one that only demotes (or otherwise
-// changes) the status, leaves the doc required. For a root page the same holds for its entry in the docs config.
+// not require, confirms nothing (the log counts such lines). A change to the doc counts only when it changes the text
+// beyond spacing, the front matter's `status:` line, HTML comments and invisible format characters: an edit of only
+// those (a demotion such as current to draft included) leaves the doc required. For a root page the same holds for its
+// entry in the docs config.
 //
 // The pull request body is untrusted input. It is read here from the event file GitHub writes ($GITHUB_EVENT_PATH),
 // never through a shell or a `${{ }}` expression, and only matched line by line against one fixed pattern; nothing in
@@ -47,18 +48,22 @@ export function confirmationLines(body: string): number {
   return body.split(/\r?\n/).filter(line => CONFIRMATION_LINE.test(line)).length
 }
 
-/** A page's text without what does not change its content: the `status:` line of its front matter, then every
- * whitespace character. Two texts equal here differ only in whitespace or status (issue #269). */
+/** A page's text without what does not change what a reader sees: invisible format characters (`\p{Cf}`, such as
+ * U+200B, U+2060 and the byte order mark), the `status:` line of its front matter, HTML comments, then every whitespace
+ * character. Two texts equal here differ only in spacing, status, comments or invisible characters (issue #269). */
 export function contentOf(text: string): string {
-  const lines = text.split(/\r?\n/)
+  const lines = text.replace(/\p{Cf}/gu, '').split(/\r?\n/)
   if (lines[0] === '---') {
     const end = lines.indexOf('---', 1)
     for (let index = 1; index < end; index++) {
       if (/^status:/.test(lines[index] ?? '')) lines[index] = ''
     }
   }
-  return lines.join('\n').replace(/\s+/g, '')
+  return lines.join('\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\s+/g, '')
 }
+
+/** What a doc changed only cosmetically is told, in the problem message and the log. */
+const COSMETIC = 'no change in the text beyond spacing, status or invisible characters'
 
 /** Whether `described` (a file, or a directory meaning everything under it) covers the changed path. */
 function covers(described: string, changed: string): boolean {
@@ -66,10 +71,12 @@ function covers(described: string, changed: string): boolean {
 }
 
 /** What the merge base adds to the head's view: the root pages whose entry in the docs config the pull request changes
- * beyond its status (their front matter lives there, so changing the entry changes the page), each doc's status at the
- * base, and whether a changed doc's file changed in content, not only in whitespace or status (issue #269). */
+ * beyond its status (their front matter lives there, so changing the entry changes the page), the root pages whose
+ * entry changes only in its status, each doc's status at the base, and whether a changed doc's file changed in content,
+ * not only in spacing, status, comments or invisible characters (issue #269). */
 export type BaseView = {
   edited: readonly string[]
+  statusOnly: readonly string[]
   status: (doc: string) => string | undefined
   changedContent: (doc: string) => boolean
 }
@@ -109,9 +116,12 @@ export function baseView(changed: readonly string[], before: (file: string) => s
   head: (file: string) => string): BaseView {
   const old = rootEntries(before(DOCS_CONFIG))
   const current = rootEntries(now)
-  const edited = !changed.includes(DOCS_CONFIG) ? [] : ROOT_PAGES.filter(page =>
+  const configChanged = changed.includes(DOCS_CONFIG)
+  const edited = !configChanged ? [] : ROOT_PAGES.filter(page =>
     entryContent(old[page]) !== entryContent(current[page]))
-  return { edited, changedContent: doc => contentOf(before(doc)) !== contentOf(head(doc)), status: doc => {
+  const statusOnly = !configChanged ? [] : ROOT_PAGES.filter(page => !edited.includes(page) &&
+    JSON.stringify(old[page] ?? null) !== JSON.stringify(current[page] ?? null))
+  return { edited, statusOnly, changedContent: doc => contentOf(before(doc)) !== contentOf(head(doc)), status: doc => {
     if (!ROOT_PAGES.includes(doc)) return statusIn(before(doc))
     const entry = old[doc]
     const status = entry !== null && typeof entry === 'object' ? (entry as { status?: unknown }).status : undefined
@@ -122,10 +132,11 @@ export function baseView(changed: readonly string[], before: (file: string) => s
 /** Each doc current at the head or at the merge base (the stricter of the two) whose described paths the change
  * touches, when the change neither changes the doc's content (for a root page, its config entry beyond the status)
  * nor the body confirms it by name. `confirmed` lists what the body re-confirmed, `drafts` the draft docs the change
- * touches but does not require, `cosmetic` the docs the change touches only in whitespace or status, and `unused`
- * counts the body's `docs-confirmed:` lines that confirmed nothing (no doc, or a doc not required), all for the log. */
+ * touches but does not require, `cosmetic` the required docs the change touches only in spacing, status, comments or
+ * invisible characters (for a root page, also an entry changed only in its status), and `unused` counts the body's
+ * `docs-confirmed:` lines that confirmed nothing (no doc, or a doc not required), all for the log. */
 export function scopeProblems(changed: readonly string[], docs: readonly ScopedDoc[], body: string,
-  base: BaseView = { edited: [], status: () => undefined, changedContent: () => true }):
+  base: BaseView = { edited: [], statusOnly: [], status: () => undefined, changedContent: () => true }):
   { problems: DocsViolation[]; confirmed: string[]; drafts: string[]; cosmetic: string[]; unused: number } {
   const confirmations = confirmedDocs(body)
   const problems: DocsViolation[] = []
@@ -134,8 +145,8 @@ export function scopeProblems(changed: readonly string[], docs: readonly ScopedD
   const cosmetic: string[] = []
   for (const { doc, line, describes, status } of docs) {
     if (base.edited.includes(doc)) continue
-    const edited = changed.includes(doc)
-    if (edited && base.changedContent(doc)) continue
+    const edited = changed.includes(doc) || base.statusOnly.includes(doc)
+    if (changed.includes(doc) && base.changedContent(doc)) continue
     const touched = changed.filter(file => describes.some(described => covers(described, file)))
     if (!touched.length) continue
     if (confirmations.has(doc)) {
@@ -150,7 +161,7 @@ export function scopeProblems(changed: readonly string[], docs: readonly ScopedD
     // log line (and with it a workflow command).
     const shown = touched.slice(0, 3).map(file => file.replace(/[\u0000-\u001f\u007f]/g, '?')).join(', ') +(touched.length > 3 ? ` and ${touched.length - 3} more` : '')
     if (edited) cosmetic.push(doc)
-    const not = edited ? 'changes the doc only in whitespace or its status, which does not count' : 'not the doc'
+    const not = edited ? `the doc has ${COSMETIC}, which does not count` : 'not the doc'
     problems.push({ rule: 'DOCS-scope', file: doc, line,
       message: `this pull request changes what the doc describes (${shown}) but ${not}: update it, or add the line "docs-confirmed: ${doc}" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)` })
   }
@@ -273,7 +284,7 @@ if (import.meta.main) {
     const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
     for (const doc of confirmed) console.log(`DOCS scope: ${doc} re-confirmed in the pull request body`)
     for (const doc of drafts) console.log(`DOCS scope: ${doc} describes a changed path; draft, not required`)
-    for (const doc of cosmetic) console.log(`DOCS scope: ${doc} changed only in whitespace or status; that does not count as updating it`)
+    for (const doc of cosmetic) console.log(`DOCS scope: ${doc} has ${COSMETIC}; that does not count as updating it`)
     if (unused > 0) console.log(`DOCS scope: ${unused} docs-confirmed: line(s) in the body confirmed nothing (no doc named, or not a doc this pull request requires)`)
     for (const { file, line, message } of problems) console.log(`DOCS ${file}:${line}: ${message}`)
     console.log(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)

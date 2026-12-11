@@ -3,7 +3,7 @@ title: "ADR 0008: The .NET port has one project per module"
 kind: decision
 status: current
 owner: lead
-describes: [apps/dotnet/src/Library/Library.csproj, apps/dotnet/src/Library.Commons/Library.Commons.csproj, apps/dotnet/src/Library.Catalogue/Library.Catalogue.csproj, apps/dotnet/src/Library.Lending/Library.Lending.csproj, apps/dotnet/tests/Library.Tests/Library.Tests.csproj, apps/dotnet/src/Library.Catalogue/TestAccess.cs, apps/dotnet/src/Library.Lending/TestAccess.cs, tools/verify/config/parity-exceptions.json]
+describes: [apps/dotnet/src/Library/Library.csproj, apps/dotnet/src/Library.Commons/Library.Commons.csproj, apps/dotnet/src/Library.Catalogue/Library.Catalogue.csproj, apps/dotnet/src/Library.Lending/Library.Lending.csproj, apps/dotnet/tests/Library.Tests/Library.Tests.csproj, apps/dotnet/src/Library.Catalogue/TestAccess.cs, apps/dotnet/src/Library.Lending/TestAccess.cs, tools/verify/config/parity-exceptions.json, tools/verify/dotnet-extract.ts, tools/verify/engine/dotnet-extraction.ts, tools/verify/engine/dotnet-layout.ts, tools/verify/config/dotnet-build.json]
 enforced_by: [CS-layout, CS-module-edge, CS-component-edge, CS-internals, NET-project, NET-pin, NET-lock, PARITY-missing]
 decided: accepted (owner, 2026-11-29: "One project per module (Recommended)"; tests: "Lead writes scenarios first (Recommended)")
 date: 2026-11-29

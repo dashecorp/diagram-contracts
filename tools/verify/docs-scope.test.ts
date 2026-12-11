@@ -134,27 +134,36 @@ test('issue #269: a confirmation line naming no doc, or a doc not in scope, conf
   assert.deepEqual([mixed.problems, mixed.confirmed, mixed.unused], [[], ['docs/runtime.md'], 2])
 })
 
-test('issue #269: only a content change counts as updating a doc; whitespace-only and status-only edits do not', () => {
+test('issue #269: only a text change counts as updating a doc; spacing, status, comment and invisible-character edits do not', () => {
   const page = (status: string, body: string) => `---\ntitle: Runtime\nkind: reference\nstatus: ${status}\nowner: lead\ndescribes: [apps/node/src/commons]\n---\n\n# Runtime\n\n${body}\n`
   const base = page('current', 'The outbox is written in one transaction.')
   const changed = ['apps/node/src/commons/clock.ts', 'docs/runtime.md']
-  const run = (head: string, body = '', status: ScopedDoc['status'] = 'current') => {
+  const run = (head: string, body = '', status: ScopedDoc['status'] = 'current', from = base) => {
     const scoped: ScopedDoc[] = [{ doc: 'docs/runtime.md', line: 6, describes: ['apps/node/src/commons'], status }]
-    const before = (file: string) => file === 'docs/runtime.md' ? base : ''
+    const before = (file: string) => file === 'docs/runtime.md' ? from : ''
     const after = (file: string) => file === 'docs/runtime.md' ? head : ''
     return scopeProblems(changed, scoped, body, baseView(changed, before, '', after))
   }
   const cosmeticProblem = 'DOCS-scope docs/runtime.md:6: this pull request changes what the doc describes ' +
-    '(apps/node/src/commons/clock.ts) but changes the doc only in whitespace or its status, which does not count: update it, or add the line "docs-confirmed: docs/runtime.md" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)'
+    '(apps/node/src/commons/clock.ts) but the doc has no change in the text beyond spacing, status or invisible characters, which does not count: update it, or add the line "docs-confirmed: docs/runtime.md" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)'
   const shown = (result: ReturnType<typeof run>) => result.problems.map(({ rule, file, line, message }) => `${rule} ${file}:${line}: ${message}`)
-  // Negative: trailing spaces, a blank line, CRLF line ends, a re-wrapped paragraph.
-  for (const head of [
-    base.replace('transaction.', 'transaction.   '),
-    base.replace('# Runtime\n', '# Runtime\n\n\n'),
-    base.replace(/\n/g, '\r\n'),
-    base.replace('in one transaction', 'in one\ntransaction'),
-  ]) {
-    const result = run(head)
+  // Negative: trailing spaces, a blank line, CRLF line ends, a re-wrapped paragraph; invisible format characters (a
+  // zero-width space, a word joiner, a byte order mark, a soft hyphen); an HTML comment added, or one removed.
+  const commented = base.replace('# Runtime\n', '# Runtime\n<!-- reviewed 2026-12-11 -->\n')
+  for (const [head, from] of [
+    [base.replace('transaction.', 'transaction.   '), base],
+    [base.replace('# Runtime\n', '# Runtime\n\n\n'), base],
+    [base.replace(/\n/g, '\r\n'), base],
+    [base.replace('in one transaction', 'in one\ntransaction'), base],
+    [base.replace('outbox', 'out​box'), base],
+    [base.replace('one', 'one⁠'), base],
+    ['﻿' + base, base],
+    [base.replace('transaction', 'trans­action'), base],
+    [commented, base],
+    [base.replace('# Runtime\n', '# Runtime\n<!-- a comment\nover two lines -->\n'), base],
+    [base, commented],
+  ] as const) {
+    const result = run(head, '', 'current', from)
     assert.deepEqual(shown(result), [cosmeticProblem], JSON.stringify(head))
     assert.deepEqual(result.cosmetic, ['docs/runtime.md'])
   }
@@ -174,7 +183,11 @@ test('issue #269: only a content change counts as updating a doc; whitespace-onl
   // A doc the pull request adds (nothing at the base) changes in content.
   const added = baseView(changed, () => '', '', () => base)
   assert.equal(added.changedContent('docs/runtime.md'), true)
-  // contentOf drops only the front matter's status line and whitespace.
+  // Positive: visible text added next to an invisible character, or text moved out of a comment, still counts.
+  assert.deepEqual(run(base.replace('outbox', 'out​box row')).problems, [])
+  assert.deepEqual(run(base.replace('# Runtime\n', '# Runtime\nreviewed 2026-12-11\n'), '', 'current', commented).problems, [])
+  // contentOf drops only the front matter's status line, comments, format characters and whitespace.
+  assert.equal(contentOf('﻿---\nstatus: current\ntitle: A​\n---\n<!-- x -->B⁠C\n'), '---title:A---BC')
   assert.equal(contentOf('---\nstatus: current\ntitle: A\n---\n\nstatus: kept in the body\n'), '---title:A---status:keptinthebody')
   assert.equal(contentOf('no front matter\nstatus: x\n'), 'nofrontmatterstatus:x')
 })
@@ -188,8 +201,13 @@ test('issue #269: a root page entry changed only in its status does not count as
   const before = (file: string) => file === 'tools/verify/config/docs-standard.json' ? old : ''
   // Negative: current to draft only (and a re-indented config) leaves README required, since it was current at the base.
   const demoted = baseView(changed, before, JSON.stringify(JSON.parse(entry('draft', ['package.json']))), () => '')
-  assert.deepEqual(demoted.edited, [])
-  assert.deepEqual(scopeProblems(changed, scoped, '', demoted).problems.map(problem => problem.file), ['README.md'])
+  assert.deepEqual([demoted.edited, demoted.statusOnly], [[], ['README.md']])
+  const result = scopeProblems(changed, scoped, '', demoted)
+  assert.deepEqual(result.cosmetic, ['README.md'])
+  assert.deepEqual(result.problems.map(({ file, message }) => `${file}: ${message.split(':')[0]}`), ['README.md: this pull request ' +
+    'changes what the doc describes (package.json) but the doc has no change in the text beyond spacing, status or invisible characters, which does not count'])
+  // An untouched entry is neither edited nor status-only.
+  assert.deepEqual([baseView(changed, before, old, () => '').edited, baseView(changed, before, old, () => '').statusOnly], [[], []])
   // Positive: a change to the entry beyond its status counts.
   const real = baseView(changed, before, entry('draft', ['package.json', 'tools/verify/all.ts']), () => '')
   assert.deepEqual(real.edited, ['README.md'])

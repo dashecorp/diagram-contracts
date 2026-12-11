@@ -108,10 +108,12 @@ only `$GITHUB_EVENT_PATH` to the script, which reads the body from that JSON fil
 the one pattern; it is never placed in a shell command or a `${{ }}` expression, and the check prints only page paths
 it read from the repository, never text from the body. The check reads the body of the event that started the run:
 after adding a `docs-confirmed:` line, push a commit. Editing the body does not re-run CI, and "Re-run jobs" reads the
-old body. An empty confirmation does not count (issue #269): a change to the page counts only when it changes more
-than whitespace and the front matter's `status:` line, so a whitespace-only edit, or one that only demotes the status
-(for example `current` to `draft`), leaves the page asked for, and the log says so; for a root page the same holds for
-its entry in the docs config. A `docs-confirmed:` line that names no page, or a page the pull request does not ask for,
+old body. An empty confirmation does not count (issue #269): a change to the page counts only when it changes the
+text beyond spacing, the front matter's `status:` line, HTML comments and invisible format characters (Unicode
+category Cf, such as a zero-width space, a word joiner or a byte order mark). An edit of only those, a demotion such as
+`current` to `draft` included, leaves the page asked for, and the message and the log say the page has no change in
+the text beyond spacing, status or invisible characters; for a root page the same holds for its entry in the docs
+config, where a change to `status` alone does not count. A `docs-confirmed:` line that names no page, or a page the pull request does not ask for,
 confirms nothing, and the log counts such lines without printing them. A real change is still the author's word that
 the page was checked, the same as a body line, and review judges it. A path in `describes` or `enforced_by` is written
 in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`; `DOCS-scope`), so a directory is compared
