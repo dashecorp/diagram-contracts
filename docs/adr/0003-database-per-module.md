@@ -3,6 +3,7 @@ title: "ADR 0003: One database per module"
 kind: decision
 status: current
 owner: lead
+describes: [apps/node/src/commons/owner-sql.ts, apps/node/src/catalogue/database.ts, apps/node/src/lending/database.ts, apps/dotnet/src/Library.Commons/OwnerSql.cs, apps/dotnet/src/Library.Commons/SqliteDatabase.cs, apps/dotnet/src/Library.Catalogue/CatalogueDatabase.cs, apps/dotnet/src/Library.Lending/LendingDatabase.cs]
 enforced_by: [G4-table-owner, G4-factory-call, G4-sql-unreadable, G1-database-import, CS-factory-sql, CS-data-edge, CS-module-edge, "apps/node/test/commons/owner-sql.test.ts > the capability refuses ATTACH", "apps/node/test/commons/owner-sql.test.ts > the capability refuses another owner's table"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26

@@ -3,6 +3,7 @@ title: "ADR 0004: Diagrams are the contract"
 kind: decision
 status: current
 owner: lead
+describes: [tools/verify/contracts.ts, tools/verify/g1-modules.ts, tools/verify/g2-layers.ts, tools/verify/g3-events.ts, tools/verify/g4-data.ts, tools/verify/flows.ts, tools/verify/engine/containers.ts]
 enforced_by: [G1-module-edge, G1-component-edge, G2-layer-edge, G3-event-edge, G4-table-owner, G1-container, DOCS-current, "tools/verify/flows.test.ts > G5: a pilot flow without a log fails", "tools/verify/flows.test.ts > G5: an empty log, an unknown flow, a malformed log, a difference and a stray file each fail", "tools/verify/contracts.test.ts > B: every broken fixture is rejected at the expected line"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26

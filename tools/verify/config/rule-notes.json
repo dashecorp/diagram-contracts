@@ -373,8 +373,8 @@
     },
     {
       "id": "DOCS-scope",
-      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules, tests that run (by file and exact title, not skipped) or existing checker, test and workflow files. Fails all.ts. On a pull request, a current doc whose describes paths the pull request changes is changed too, or re-confirmed by a body line holding docs-confirmed: and the doc path; a draft doc is only listed in the log as not required (docs-scope.ts, a ci.yml step)",
-      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #250 (slice 2b: declared scope on pull request diffs)"
+      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules, tests that run (by file and exact title, not skipped) or existing checker, test and workflow files. Fails all.ts. On a pull request, a current doc whose describes paths the pull request changes is changed in content too (not only in whitespace or its status), or re-confirmed by a body line holding docs-confirmed: and the doc path; a draft doc is only listed in the log as not required (docs-scope.ts, a ci.yml step)",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #250 (slice 2b: declared scope on pull request diffs); issue #269 (no empty confirmations)"
     },
     {
       "id": "DOCS-current",
