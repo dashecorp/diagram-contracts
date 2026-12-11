@@ -110,6 +110,26 @@ test('slice 3c: event-envelope fails a missing field, a wrong type, an unknown f
   assert.equal(await runGuideStep(copy, right), 'refused: the runner was given no app code; docs-guides.test.ts passes newEvent() from apps/node/src/commons/event.ts')
 })
 
+test('slice 3c review L2: the payload may abbreviate the publisher\'s payload type, never add or misspell a key', async () => {
+  assert.equal(await run('docs/checks/envelope.md step 7 (check)'), [
+    'line 89: the payload key "patronID" is not a field of BookPlacedOnHold (apps/node/src/lending/patron/domain/events.ts: patronId, bookId, libraryBranchId, till)',
+    'line 89: the payload key "colour" is not a field of BookPlacedOnHold (apps/node/src/lending/patron/domain/events.ts: patronId, bookId, libraryBranchId, till)',
+  ].join('\n'))
+  // An event whose publisher declares no payload type in a domain/events.ts cannot be the example.
+  assert.equal(await run('docs/checks/envelope.md step 8 (check)'),
+    'line 102: no apps/node/src/**/domain/events.ts declares the payload type BookDuplicateHoldFound, so its payload cannot be checked')
+})
+
+test('slice 3c review L1: the guide\'s example is a root BookPlacedOnHold, as the use case publishes it (causationId null)', () => {
+  const page = readFileSync(path.join(repo, 'docs/contract-format.md'), 'utf8')
+  const block = /```json doc:check=event-envelope\n([\s\S]*?)\n```/.exec(page)?.[1]
+  assert.ok(block)
+  const example = JSON.parse(block) as { type: string; causationId: unknown }
+  assert.deepEqual([example.type, example.causationId], ['BookPlacedOnHold', null])
+  const useCase = readFileSync(path.join(repo, 'apps/node/src/lending/patron/application/place-on-hold.ts'), 'utf8')
+  assert.match(useCase, /publishPatronEvent\(\s*ports,\s*'BookPlacedOnHold',[^()]*,\s*null,\s*\)/)
+})
+
 test('slice 3c: contract-markers fails a marker the contract reader refuses or no linked page holds', async () => {
   assert.equal(await run('docs/checks/markers.md step 1 (check)'),
     'line 12: the contract reader refuses "%% contract modules" in a flowchart diagram: malformed contract marker')

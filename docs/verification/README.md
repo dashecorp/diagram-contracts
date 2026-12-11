@@ -166,7 +166,9 @@ The tagged blocks of draft guides are checked and run too (Q2), so a guide is pr
 `event-envelope` takes a `json` block: the object has exactly the fields `newEvent()` returns (the same fields the
 `DomainEvent` type declares and the C# `OutboxJson` writer writes, or the check fails first), each of the declared
 type (`string`, a whole `number`, `string | null`, an object for `payload`), `schemaVersion` equal to the version
-`newEvent()` publishes, and a `type` some module manifest publishes (read by the G3 manifest reader).
+`newEvent()` publishes, a `type` some module manifest publishes (read by the G3 manifest reader), and payload keys
+that are a subset of the publisher's payload type (`export type <event>` in a module's `domain/events.ts`): the page
+may abbreviate the payload, never add or misspell a key, and an event with no such type cannot be the example.
 `contract-markers` takes the paragraph after its marker: each `%% ...` inline code span is read by the contract
 reader (`extractContracts()`) in a minimal diagram (`%% contract:` then `%% test:` as a sequence diagram, otherwise a
 flowchart), and a page the paragraph links to must hold a contract with that name (and flow). all.ts refuses an

@@ -7,7 +7,7 @@
 // takes; the checks run in the Tests step through docs-guides.ts. A verifier module never imports app code
 // (production-dependencies.test.ts), so the test file that runs the steps hands newEvent() in as AppCode.
 // Plain Node, no package (ADR 0002).
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts, type Contract } from './contracts.ts'
@@ -35,11 +35,12 @@ const NODE_SOURCE = 'apps/node/src'
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The fields of `export type DomainEvent = { ... }` in event.ts with their declared types, in order. */
-function declaredFields(source: string): Map<string, string> {
+/** The fields of `export type <name> = { ... }` in a source file with their declared types, in order; empty when the
+ * file declares no such type. */
+function declaredFields(source: string, name = 'DomainEvent'): Map<string, string> {
   const fields = new Map<string, string>()
   const lines = source.split('\n')
-  const start = lines.findIndex(line => line.trim() === 'export type DomainEvent = {')
+  const start = lines.findIndex(line => line.trim() === `export type ${name} = {`)
   for (const line of start < 0 ? [] : lines.slice(start + 1)) {
     if (line.trim() === '}') break
     const field = /^\s+([A-Za-z_]\w*):\s*(.+?)\s*$/.exec(line)
@@ -84,7 +85,20 @@ async function publishedTypes(): Promise<Set<string>> {
   return types
 }
 
-/** C3: the JSON block is one event envelope exactly as newEvent() builds it. */
+/** The payload type a publisher declares for an event: `export type <event> = { ... }` in a module's
+ * `domain/events.ts` under apps/node/src (the type the publishing use case hands to newEvent()), and its file. */
+function payloadType(event: string): { file: string; fields: Map<string, string> } | undefined {
+  const files = readdirSync(path.join(SOURCE, NODE_SOURCE), { recursive: true, encoding: 'utf8' })
+    .map(file => file.split(path.sep).join('/')).filter(file => file.endsWith('/domain/events.ts')).sort()
+  for (const file of files) {
+    const fields = declaredFields(readFileSync(path.join(SOURCE, NODE_SOURCE, file), 'utf8'), event)
+    if (fields.size) return { file: `${NODE_SOURCE}/${file}`, fields }
+  }
+  return undefined
+}
+
+/** C3: the JSON block is one event envelope exactly as newEvent() builds it. Its payload holds a subset of the keys of
+ * the event's payload type: the page may abbreviate the payload, never add a key or misspell one. */
 async function eventEnvelope({ line, lines, code }: CheckInput): Promise<string | undefined> {
   if (!code) return 'refused: the runner was given no app code; docs-guides.test.ts passes newEvent() from ' + EVENT_MODULE
   let example: unknown
@@ -121,6 +135,16 @@ async function eventEnvelope({ line, lines, code }: CheckInput): Promise<string 
   }
   if (typeof example.type === 'string' && !(await publishedTypes()).has(example.type)) {
     problems.push(`line ${at('type')}: "type" is "${example.type}", which no module manifest in ${NODE_SOURCE} publishes (read by the G3 manifest reader)`)
+  } else if (typeof example.type === 'string' && isRecord(example.payload)) {
+    const declaredPayload = payloadType(example.type)
+    if (!declaredPayload) {
+      problems.push(`line ${at('payload')}: no ${NODE_SOURCE}/**/domain/events.ts declares the payload type ${example.type}, so its payload cannot be checked`)
+    } else {
+      const known = [...declaredPayload.fields.keys()]
+      for (const key of Object.keys(example.payload).filter(key => !known.includes(key))) {
+        problems.push(`line ${at(key)}: the payload key "${key}" is not a field of ${example.type} (${declaredPayload.file}: ${known.join(', ')})`)
+      }
+    }
   }
   return problems.length ? problems.join('\n') : undefined
 }

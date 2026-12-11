@@ -3,7 +3,7 @@ title: Writing a contract
 kind: guide
 status: current
 owner: lead
-describes: [tools/verify/contracts.ts, tools/verify/flows.ts, apps/node/src/commons/event.ts, apps/dotnet/src/Library.Commons/Event.cs, apps/dotnet/src/Library.Commons/OutboxJson.cs, apps/node/src/lending/patronprofile/web/holds.ts]
+describes: [tools/verify/contracts.ts, tools/verify/flows.ts, apps/node/src/commons/event.ts, apps/dotnet/src/Library.Commons/Event.cs, apps/dotnet/src/Library.Commons/OutboxJson.cs]
 ---
 
 # Writing a contract
@@ -28,14 +28,14 @@ An event names its type and wire version separately. `BookPlacedOnHold/v1` on pa
   "schemaVersion": 1,
   "occurredAt": 1850000000000,
   "aggregateId": "patron-7",
-  "causationId": "evt-1",
+  "causationId": null,
   "correlationId": "request-9",
-  "payload": { "bookId": "copy-4" }
+  "payload": { "patronId": "patron-7", "bookId": "copy-4" }
 }
 ```
 
-The example shows the envelope and an abbreviated payload. Give each publication its own `eventId`. Carry the operation's `correlationId` through the whole chain. `causationId` identifies the triggering message, or is null at the root. A consumer validates each payload field it reads before applying effects. Every event is published at `schemaVersion` 1 today and no consumer checks the version yet, so a second version starts by adding that check. [Envelope type](../apps/node/src/commons/event.ts) · [Publishers and handlers](architecture/events.md)
+The example shows the whole envelope and an abbreviated payload: some of the event's payload fields, never one it does not have. Give each publication its own `eventId`. Carry the operation's `correlationId` through the whole chain. Set `causationId` to the `eventId` of the message that triggered the publication, or to null at the root, as in the example. A consumer must validate each payload field it reads before applying effects. Once a second version of an event exists, a consumer must check `schemaVersion` before it applies effects. [Envelope type](../apps/node/src/commons/event.ts) · [Publishers and handlers](architecture/events.md)
 
 ## Unknown fields
 
-At an external trust boundary, reject an unrecognized input field or option and tell the caller where it failed. Within a module, readers of supported versions accept extra fields and validate the ones they consume. A new required field or a changed meaning needs a migration. Exercise both cases in tests. [Runtime safety](adr/0006-runtime-safety.md) · [HTTP boundary tests](../apps/node/test/lending/patronprofile.test.ts)
+At an external trust boundary, reject an unrecognized input field or option and tell the caller where it failed. Within a module, a reader of a supported version must accept extra fields and validate the ones it consumes. A new required field or a changed meaning needs a migration. Exercise both cases in tests. [Runtime safety](adr/0006-runtime-safety.md) · [HTTP boundary tests](../apps/node/test/lending/patronprofile.test.ts)
