@@ -96,8 +96,8 @@ test('the standalone G5 command compares emitted files in the requested modes wi
     assert.equal(run(0), matched)
     // --report prints each app's per-flow results and verdict after the usual lines, which stay the same.
     assert.equal(run(0, ['--logs', logs, '--app', 'node=full', '--app', 'dotnet=from-use-case', '--report']), matched +
-      ['G5 node release-edition: matches the diagram', 'G5 node: passed',
-        'G5 dotnet release-edition: matches the diagram', 'G5 dotnet: passed', ''].join('\n'))
+      ['G5 node release-edition: matches the diagram', 'G5 node (full): passed',
+        'G5 dotnet release-edition: matches the diagram', 'G5 dotnet (from-use-case): passed', ''].join('\n'))
 
     // Model a reviewed policy update in this isolated repository. The new projection must supply
     // both the app-facing API's finding and the CLI's printed result for these unchanged logs.

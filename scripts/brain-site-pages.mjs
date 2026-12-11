@@ -538,14 +538,16 @@ export function parseVerify(text, { contracts } = {}) {
 
 // The G5 output of this run (tools/verify/flows.ts --report): for each app, its usual lines (any `FLOWS <app> …`
 // finding, whose text never reaches a page, then `design vs tests: <app> flows N/M`), and after them one
-// `G5 <app> <flow>: <outcome>` line per designed flow and one `G5 <app>: passed|failed` verdict. Read strictly against
+// `G5 <app> <flow>: <outcome>` line per designed flow and one `G5 <app> (full): passed|failed` verdict. The verdict must
+// name the mode `full` (the whole flow from the HTTP request on, as ci.yml compares both apps). Read strictly against
 // the flow files: every app with a verdict has exactly one line for each flow and none for any other, and one count
 // line whose M is the number of flows and N the flows with a log; a verdict of passed needs no finding, every pilot
 // flow to match and no flow to differ, and a verdict of failed needs a finding. Blank lines aside, any other line
 // refuses the report.
 const G5_APPS = { node: 'Node', dotnet: 'C#' };
 const G5_RESULT = /^G5 (node|dotnet) ([a-z][a-z0-9-]*): (matches the diagram|does not match the diagram|no log)$/;
-const G5_VERDICT = /^G5 (node|dotnet): (passed|failed)$/;
+// Any mode, or none, is matched here, so a verdict in another mode is refused by name rather than as an unknown line.
+const G5_VERDICT = /^G5 (node|dotnet)(?: \(([^()]*)\))?: (passed|failed)$/;
 const G5_TESTED = /^design vs tests: (node|dotnet) flows ([0-9]+)\/([0-9]+)$/;
 const G5_FINDING = /^FLOWS (node|dotnet)[ :]/;
 export function parseFlows(text, flows) {
@@ -573,7 +575,8 @@ export function parseFlows(text, flows) {
       results.set(app, own.set(flow, outcome));
     } else if (verdict) {
       if (verdicts.has(verdict[1])) fail(`two ${verdict[1]} verdicts`);
-      verdicts.set(verdict[1], verdict[2] === 'passed');
+      if (verdict[2] !== 'full') fail(`the ${verdict[1]} verdict ${verdict[2] === undefined ? 'names no comparison mode' : `is in mode ${verdict[2]}`}, not full`);
+      verdicts.set(verdict[1], verdict[3] === 'passed');
     } else {
       fail(`a line the report does not have: ${JSON.stringify(line.slice(0, 80))}`);
     }

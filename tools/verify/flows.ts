@@ -5,7 +5,7 @@
 //   node tools/verify/flows.ts --logs <dir> --app node=full --app dotnet=from-use-case [--report]
 //
 // reads <dir>/<app>/<flow-name>.jsonl for each app named, after all of that app's tests have run. With --report, it
-// also prints one result line per app and designed flow, and one verdict per app (reportLines), after its usual lines,
+// also prints one result line per app and designed flow, and one verdict per app with its mode (reportLines), after its usual lines,
 // for the site's flow pages. It only reads files: app tests import this module (production-dependencies.test.ts).
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -57,13 +57,14 @@ export function parseFlowArgs(args: string[]): FlowOptions {
 
 /**
  * The --report lines of one app: `G5 <app> <flow>: <outcome>` for each designed flow, in the diagrams' order, then
- * `G5 <app>: passed` or `G5 <app>: failed`, the same verdict as the exit code. A failure that names no designed flow
- * (a stray file, a missing log directory) shows only in the verdict.
+ * `G5 <app> (<mode>): passed` or `G5 <app> (<mode>): failed`, the same verdict as the exit code, with the comparison
+ * mode it was reached in. A failure that names no designed flow (a stray file, a missing log directory) shows only in
+ * the verdict.
  */
-export function reportLines(app: string, result: { failed: boolean; results: FlowResult[] }): string[] {
+export function reportLines(app: string, mode: FlowMode, result: { failed: boolean; results: FlowResult[] }): string[] {
   return [
     ...result.results.map(({ flow, outcome }) => `G5 ${app} ${flow}: ${outcome}`),
-    `G5 ${app}: ${result.failed ? 'failed' : 'passed'}`,
+    `G5 ${app} (${mode}): ${result.failed ? 'failed' : 'passed'}`,
   ]
 }
 
@@ -84,7 +85,7 @@ function checkRecordings(repo: string, flows: RepositoryFlows, options: FlowOpti
     const entries = readLogEntries(dir)
     const result = flows.checkAppFlows(designed, app, mode, dir, entries)
     for (const line of result.lines) console.log(line)
-    report.push(...reportLines(app, result))
+    report.push(...reportLines(app, mode, result))
     if (result.failed) failed = true
   }
   if (options.report) for (const line of report) console.log(line)

@@ -280,7 +280,7 @@ const FLOWS = [
   'G5 node expire-holds: no log',
   'G5 node place-on-hold: matches the diagram',
   'G5 node register-overdue: no log',
-  'G5 node: passed',
+  'G5 node (full): passed',
   '',
 ].join('\n');
 const CONTRACT_FILES = ['modules', 'layers', 'events', 'data'];
@@ -555,7 +555,7 @@ test('a failing gate and a missing C# result show in the trust facts', (t) => {
 
 test('a failing G5 report shows on the flow pages and the index; a C# G5 report shows as a second port', (t) => {
   const failing = FLOWS.replace('place-on-hold: matches the diagram', 'place-on-hold: does not match the diagram')
-    .replace('duplicate-hold: matches the diagram', 'duplicate-hold: no log').replace('G5 node: passed', 'G5 node: failed')
+    .replace('duplicate-hold: matches the diagram', 'duplicate-hold: no log').replace('G5 node (full): passed', 'G5 node (full): failed')
     .replace('design vs tests: node flows 3/7', 'FLOWS node duplicate-hold: a pilot flow has no log\nFLOWS node place-on-hold: record 1: [x](https://evil.example/) | y\ndesign vs tests: node flows 2/7');
   const f = contractsFixture(t, VERIFY, failing);
   f.generate();
@@ -883,17 +883,19 @@ for (const [name, contracts, error] of [
   ['an unbuilt edge named twice', { verify: `${VERIFY.replace('2 designed edge(s)', '3 designed edge(s)')}\ndesign vs code: lending-components not built: patron --> dailysheet`, runUrl: RUN }, /Node:lending-components: the edge patron --> dailysheet is named twice/],
   ['an unbuilt edge of a diagram with no edge row', { verify: `${VERIFY.replace('2 designed edge(s)', '3 designed edge(s)')}\ndesign vs code: layers not built: domain --> web`, runUrl: RUN }, /edges named as not built for Node:layers, which has no edge row/],
   ['a malformed unbuilt edge line', { verify: VERIFY.replace('not built: patron --> dailysheet', 'not built: patron'), runUrl: RUN }, /a malformed edge row/],
-  ['a G5 report without the Node verdict', { verify: VERIFY, flows: FLOWS.replace('G5 node: passed\n', ''), runUrl: RUN }, /G5 report is not a complete run: no node verdict/],
+  ['a G5 report without the Node verdict', { verify: VERIFY, flows: FLOWS.replace('G5 node (full): passed\n', ''), runUrl: RUN }, /G5 report is not a complete run: no node verdict/],
   ['a G5 report without a flow', { verify: VERIFY, flows: FLOWS.replace('G5 node cancel-hold: no log\n', ''), runUrl: RUN }, /no node result for cancel-hold/],
   ['a G5 result for a flow no file names', { verify: VERIFY, flows: `${FLOWS}G5 node lend-a-unicorn: matches the diagram\n`, runUrl: RUN }, /a result for lend-a-unicorn, which no flow file names/],
   ['two G5 results for one flow', { verify: VERIFY, flows: `${FLOWS}G5 node cancel-hold: no log\n`, runUrl: RUN }, /two node results for cancel-hold/],
   ['a passed verdict with a pilot flow that has no log', { verify: VERIFY, flows: FLOWS.replace('place-on-hold: matches the diagram', 'place-on-hold: no log'), runUrl: RUN }, /node passed, but place-on-hold failed/],
   ['a passed verdict with a differing non-pilot log', { verify: VERIFY, flows: FLOWS.replace('cancel-hold: no log', 'cancel-hold: does not match the diagram'), runUrl: RUN }, /node passed, but cancel-hold failed/],
   ['C# G5 results without a C# verdict', { verify: VERIFY, flows: `${FLOWS}G5 dotnet cancel-hold: no log\n`, runUrl: RUN }, /dotnet results without a dotnet verdict/],
+  ['a G5 verdict in another comparison mode', { verify: VERIFY, flows: FLOWS.replace('G5 node (full): passed', 'G5 node (from-use-case): passed'), runUrl: RUN }, /the node verdict is in mode from-use-case, not full/],
+  ['a G5 verdict that names no comparison mode', { verify: VERIFY, flows: FLOWS.replace('G5 node (full): passed', 'G5 node: passed'), runUrl: RUN }, /the node verdict names no comparison mode, not full/],
   ['a G5 report without its count line', { verify: VERIFY, flows: FLOWS.replace('design vs tests: node flows 3/7\n', ''), runUrl: RUN }, /no "design vs tests: node flows" line/],
   ['a G5 count that disagrees with the results', { verify: VERIFY, flows: FLOWS.replace('node flows 3/7', 'node flows 4/7'), runUrl: RUN }, /"design vs tests: node flows 4\/7", but 3 of 7 flows have a log/],
   ['a passed verdict with a FLOWS finding', { verify: VERIFY, flows: `FLOWS node notes.txt: not a flow log\n${FLOWS}`, runUrl: RUN }, /node passed, but the report has 1 FLOWS finding/],
-  ['a failed verdict with no FLOWS finding', { verify: VERIFY, flows: FLOWS.replace('G5 node: passed', 'G5 node: failed'), runUrl: RUN }, /node failed, but the report has no FLOWS finding/],
+  ['a failed verdict with no FLOWS finding', { verify: VERIFY, flows: FLOWS.replace('G5 node (full): passed', 'G5 node (full): failed'), runUrl: RUN }, /node failed, but the report has no FLOWS finding/],
   ['another line in the G5 report', { verify: VERIFY, flows: `${FLOWS}flows: usage\n`, runUrl: RUN }, /G5 report is not a complete run: a line the report does not have/],
   ['Node gates that did not run', { verify: VERIFY.replace(/^G1: .*$/m, 'G1, G2, G3, G4: src/ does not exist yet; nothing to check'), runUrl: RUN }, /the Node gates did not run/],
 ]) {

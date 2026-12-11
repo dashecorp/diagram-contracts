@@ -257,7 +257,7 @@ test('G5: every pilot log matching its diagram passes, and a missing non-pilot l
     failed: false,
     results: results({ 'add-book-instance': matches, 'duplicate-hold': matches, 'place-on-hold': matches }),
   })
-  assert.deepEqual(reportLines('node', result), [
+  assert.deepEqual(reportLines('node', 'full', result), [
     'G5 node add-book-instance: matches the diagram',
     'G5 node cancel-hold: no log',
     'G5 node checkout-and-return: no log',
@@ -265,8 +265,10 @@ test('G5: every pilot log matching its diagram passes, and a missing non-pilot l
     'G5 node expire-holds: no log',
     'G5 node place-on-hold: matches the diagram',
     'G5 node register-overdue: no log',
-    'G5 node: passed',
+    'G5 node (full): passed',
   ])
+  // The verdict names the comparison mode it was reached in.
+  assert.equal(reportLines('dotnet', 'from-use-case', result).at(-1), 'G5 dotnet (from-use-case): passed')
 })
 
 test('G5: a pilot flow without a log fails', () => {
@@ -282,7 +284,7 @@ test('G5: a pilot flow without a log fails', () => {
     failed: true,
     results: results({ 'place-on-hold': 'matches the diagram' }),
   })
-  assert.equal(reportLines('node', result).at(-1), 'G5 node: failed')
+  assert.equal(reportLines('node', 'full', result).at(-1), 'G5 node (full): failed')
 })
 
 test('G5: an empty log, an unknown flow, a malformed log, a difference and a stray file each fail', () => {
