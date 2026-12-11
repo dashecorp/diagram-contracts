@@ -22,8 +22,9 @@ Architecture diagrams usually go stale, because nothing connects them to the cod
 - The C4 context presents the people who use the system. The container diagram names the shipped apps and their entry files. V-11 checks its app boxes against the committed tree under `apps/` and the configured composition roots.
 - **Changing the architecture means changing the diagram first**, in the same pull request. The
   diff of the diagram is the architecture review.
-- **Ownership at scale:** each module's contract file is owned by that module's team (CODEOWNERS);
-  the platform team owns the gates. An architecture change needs both.
+- **Ownership at scale (planned, not in force):** once there is more than one owner, each module's
+  contract file gets a CODEOWNERS entry for that module's team, the platform team owns the gates, and an
+  architecture change needs both. Today CODEOWNERS has a single owner and nothing checks this.
 
 ## Consequences
 
