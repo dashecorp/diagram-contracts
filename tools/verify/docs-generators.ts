@@ -159,6 +159,8 @@ export const generators = new Map<string, (repo: string) => string>([
     if (commons instanceof Error) throw commons
     return commons.exportsTable(commons.commonsExports(repo))
   }],
+  // Slice 4f (issue #283): docs/verification/source-rules.md's table of the rules the Node source gates fail on.
+  ['source-rules', sourceRulesTable],
 ])
 
 function ruleKinds(): string {
@@ -237,6 +239,21 @@ function typecheckOptions(repo: string): string[] {
   return enabled
 }
 
+/** Every registered rule with its id, gate and kind from the register and its rule and motivation from the notes. */
+function registeredRules(repo: string) {
+  return configuredRules(validateRuleNotes(readConfigFile(repo, RULE_NOTES), ruleIds))
+}
+
+/** The gates that read Node source as docs/verification/source-rules.md explains it. */
+const SOURCE_GATES = ['G1', 'G2', 'G3', 'G4']
+
+/** One row per rule of the Node source gates, in register order: its id, gate and rule, as docs/code-standards.md
+ * states them. */
+function sourceRulesTable(repo: string): string {
+  return ['| Rule id | Gate | Rule |', '|---|---|---|', ...registeredRules(repo).filter(rule => SOURCE_GATES.includes(rule.gate))
+    .map(rule => `| \`${rule.id}\` | ${rule.gate} | ${tableCell(rule.summary)} |`)].join('\n')
+}
+
 /** The whole of docs/code-standards.md: one row per registered rule, its id, gate and kind from the engine's register
  * and its rule and motivation from the repository's rule notes, and the type check's options, under a stamp of the
  * sha256 of its input files (line endings as LF, as the comparison reads them). */
@@ -245,7 +262,7 @@ export function codeStandardsPage(repo: string): string {
   for (const file of [RULE_REGISTER, RULE_NOTES, PACKAGE, TSCONFIG]) {
     hash.update(file + '\0' + readFileSync(path.join(repo, file), 'utf8').replace(/\r\n/g, '\n') + '\0')
   }
-  const rules = configuredRules(validateRuleNotes(readConfigFile(repo, RULE_NOTES), ruleIds))
+  const rules = registeredRules(repo)
   const options = typecheckOptions(repo).map(name => `\`${name}\``)
   return ['---', 'title: Code standards', 'kind: reference', 'status: current', 'owner: lead',
     'generated_by: tools/verify/docs-standard.ts', `describes: [${RULE_REGISTER}, ${RULE_NOTES}, ${PACKAGE}, ${TSCONFIG}]`,

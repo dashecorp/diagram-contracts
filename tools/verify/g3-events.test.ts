@@ -93,6 +93,12 @@ test('B: each broken fixture reports exactly one violation', () => {
       expected: { gate: 'G3', file: 'lending/book/index.ts', line: 2, rule: 'G3-publisher-owner',
         message: 'requested publisher lending/patron; this file may request lending/book' },
     },
+    // Issue #283: a granted file must still name its publisher with two literals.
+    {
+      name: 'non-literal-publisher',
+      expected: { gate: 'G3', file: 'lending/book/index.ts', line: 3, rule: 'G3-publisher-owner',
+        message: 'publisher requires a direct call with two literal names; this file may request lending/book' },
+    },
     // Review additions: a template anywhere, a repeated component, and a missing manifest.
     {
       name: 'template-event',

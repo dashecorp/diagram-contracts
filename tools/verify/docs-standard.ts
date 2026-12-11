@@ -383,16 +383,38 @@ function fieldProblems(repo: string, page: Page, report: Report): void {
   }
 }
 
+/** The single-backtick code spans in the prose of `text`, trimmed, with their lines. */
+function codeSpans(text: string): { line: number; target: string }[] {
+  return markdownBody(text).flatMap((line, index) =>
+    [...line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)].map(span => ({ line: index + 1, target: (span[1] ?? '').trim() })))
+}
+
 /** Backticked repository paths in the prose of `text` that do not exist, with their lines. */
 function missingPaths(repo: string, text: string): { line: number; target: string }[] {
-  const missing: { line: number; target: string }[] = []
-  for (const [index, line] of markdownBody(text).entries()) {
-    for (const span of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
-      const target = (span[1] ?? '').trim().replace(/\/$/, '')
-      if (REPO_PATH.test(target) && !exists(repo, target)) missing.push({ line: index + 1, target })
-    }
-  }
-  return missing
+  return codeSpans(text).map(({ line, target }) => ({ line, target: target.replace(/\/$/, '') }))
+    .filter(({ target }) => REPO_PATH.test(target) && !exists(repo, target))
+}
+
+/** Slice 4f (issue #283): the gate prefixes the register spells its ids with (`G1`, `CS`, `DOCS` ...). */
+const RULE_PREFIXES = new Set(ruleIds.map(id => id.slice(0, id.indexOf('-'))))
+
+/** Whether a code span claims to be a rule id: it starts with a prefix the register uses (case as the register writes
+ * it), or G and a digit, then `-` and at least one more character. Whatever follows counts, so a wrong case
+ * (`G1-Scan`) or trailing punctuation inside the span (`G1-scan.`) is refused as an unknown id, not passed over. A
+ * span whose prefix is in another case (`g1-scan`) does not claim to be one. Nor does a span with a space or `*` (a
+ * finding's template, `G1-container <file>:<line>`, or a glob, `PARITY-*`), or one whose tail after the dash starts
+ * with another rule prefix (a range, `G1-G4`). */
+function ruleLike(span: string): boolean {
+  const dash = span.indexOf('-')
+  const isPrefix = (word: string) => RULE_PREFIXES.has(word) || /^G\d$/.test(word)
+  const tail = span.slice(dash + 1)
+  if (dash <= 0 || !tail || span.includes(' ') || span.includes('*') || isPrefix(tail.split('-')[0] ?? '')) return false
+  return isPrefix(span.slice(0, dash))
+}
+
+/** The code spans of a page written as a rule id (`G1-scan`) that the register does not hold, with their lines. */
+export function unknownRuleIds(text: string): { line: number; target: string }[] {
+  return codeSpans(text).filter(({ target }) => ruleLike(target) && !ruleIds.includes(target))
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -1280,6 +1302,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
       ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
     for (const { line, target } of missingPaths(repo, text)) report('DOCS-exists', line, `names a missing path: ${target}`)
+    for (const { line, target } of unknownRuleIds(text)) report('DOCS-exists', line, `names a rule the register does not hold: ${target}`)
   }
   for (const { page, line, target, problem } of linkProblems(repo, current)) {
     violations.push({ rule: 'DOCS-exists', file: page, line, message: `links to ${target}: ${problem}` })

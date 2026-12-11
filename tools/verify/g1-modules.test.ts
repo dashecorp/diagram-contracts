@@ -514,6 +514,28 @@ test('D: a missing src directory returns no violations', () => {
   assert.deepEqual(checkModules(srcDir, contractsDir), [])
 })
 
+// Issue #283: what main.ts may read of process, and a directory that only looks like a file.
+test('F: main.ts may read process.env and process.argv, nothing else of process, and a directory named *.ts is outside the layout', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'g1-main-'))
+  try {
+    const srcDir = path.join(root, 'src')
+    mkdirSync(srcDir)
+    const main = (text: string) => {
+      writeFileSync(path.join(srcDir, 'main.ts'), text)
+      return checkModules(srcDir, contractsDir).map(violation => `${violation.rule} ${violation.line}: ${violation.message}`)
+    }
+    assert.deepEqual(main('export const port = process.env.PORT\nexport const args = process.argv\n'), [])
+    assert.deepEqual(main("export const b = process.binding('fs')\n"), ['G1-loading 1: dynamic loading not allowed: process'])
+    assert.deepEqual(main("export const e = process['env']\n"), ['G1-loading 1: dynamic loading not allowed: process'])
+    writeFileSync(path.join(srcDir, 'main.ts'), 'export const x = 1\n')
+    mkdirSync(path.join(srcDir, 'commons', 'odd.ts'), { recursive: true })
+    assert.deepEqual(checkModules(srcDir, contractsDir).map(violation => `${violation.rule} ${violation.file}`),
+      ['G1-source-layout commons/odd.ts'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('E: a symlink under src is outside the source layout', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'g1-symlink-'))
   try {

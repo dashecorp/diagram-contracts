@@ -12,11 +12,15 @@
 // both apps' entry points and dispatchers use.
 // Issue #282 adds `gate-finding`: a `text` block of gate findings, held to what the gates print for the fixture its
 // `fixture=` option names.
+// Slice 4f (issue #283) adds `g3-manifest`: the manifest example of docs/verification/source-rules.md, read by G3's own
+// manifest reader and held to the modules' real manifests.
 // Plain Node, no package (ADR 0002).
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts, type Contract } from './contracts.ts'
+import type { Manifest } from './engine/manifest-grammar.ts'
 
 /** The app code a checker runs: newEvent() from apps/node/src/commons/event.ts, passed in by docs-guides.test.ts. */
 export type AppCode = {
@@ -28,9 +32,9 @@ export type AppCode = {
 export type CheckInput = { repo: string; doc: string; line: number; lines: { line: number; text: string }[]; code?: AppCode | undefined
   options?: Readonly<Record<string, string>> | undefined }
 type Checker = {
-  /** `json` or `text`: a ```json doc:check=<name>``` (or `text`) block; `prose`: the paragraph or table after a
-   * comment marker. */
-  takes: 'json' | 'text' | 'prose'
+  /** `json`, `text` or `ts`: a ```json doc:check=<name>``` (or `text`, `ts`) block; `prose`: the paragraph or table
+   * after a comment marker. */
+  takes: 'json' | 'text' | 'ts' | 'prose'
   /** The options its block must give (`fixture=<directory>`); a block takes no other option. */
   options?: readonly string[]
   /** Why the snippet is wrong, one problem per line, or undefined when it holds. */
@@ -83,15 +87,21 @@ function hasType(declared: string, value: unknown): boolean | undefined {
   }
 }
 
-/** Every event type a Node module's manifest publishes, read by G3's own manifest reader. */
-async function publishedTypes(): Promise<Set<string>> {
+/** Each Node module's manifest under `root` that exists, with its module id, read by G3's own manifest reader. */
+async function moduleManifests(root: string): Promise<{ module: string; file: string; manifest: Manifest }[]> {
   const { readManifest } = await import('./g3-events.ts')
   const { repositoryPolicy } = await import('./repository-config.ts')
+  return repositoryPolicy().library.modules.domains.flatMap(domain => {
+    const file = posix.join(NODE_SOURCE, domain.nodeDirectory, domain.nodeManifest)
+    return existsSync(path.join(root, file)) ? [{ module: domain.id, file, manifest: readManifest(path.join(root, file)) }] : []
+  })
+}
+
+/** Every event type a Node module's manifest publishes, read by G3's own manifest reader. */
+async function publishedTypes(): Promise<Set<string>> {
   const types = new Set<string>()
-  for (const domain of repositoryPolicy().library.modules.domains) {
-    const file = path.join(SOURCE, NODE_SOURCE, domain.nodeDirectory, domain.nodeManifest)
-    if (!existsSync(file)) continue
-    for (const { events } of readManifest(file).publishes) for (const { name } of events) types.add(name)
+  for (const { manifest } of await moduleManifests(SOURCE)) {
+    for (const { events } of manifest.publishes) for (const { name } of events) types.add(name)
   }
   return types
 }
@@ -364,6 +374,72 @@ async function deliveryAttempts({ repo, line, lines }: CheckInput): Promise<stri
   return problems.length ? problems.join('\n') : undefined
 }
 
+/** One event a manifest lists: its section, component and event, and the line it is on. */
+type ManifestEntry = { direction: keyof Manifest; component: string; event: string; line: number }
+
+/** The entries of a manifest in order, and why it is not one G3 accepts: a component or an event listed twice in a
+ * section (G3's own comparison refuses both, after the reader). Lines are the manifest's own, 1-based. */
+function manifestEntries(manifest: Manifest): { entries: ManifestEntry[]; twice: { line: number; text: string }[] } {
+  const entries: ManifestEntry[] = []
+  const twice: { line: number; text: string }[] = []
+  for (const direction of ['publishes', 'handles'] as const) {
+    const components = new Set<string>()
+    for (const { component, line, events } of manifest[direction]) {
+      if (components.has(component)) twice.push({ line, text: `component listed twice: ${direction} ${component}` })
+      components.add(component)
+      const names = new Set<string>()
+      for (const { name, line: at } of events) {
+        if (names.has(name)) twice.push({ line: at, text: `event listed twice: ${component} ${direction} ${name}` })
+        names.add(name)
+        entries.push({ direction, component, event: name, line: at })
+      }
+    }
+  }
+  return { entries, twice }
+}
+
+/** Slice 4f (issue #283): the block is a module.ts as G3 reads it. G3's own manifest reader (readManifest, which
+ * checkEvents runs on each module.ts) reads the block from a file of its own in a fresh temporary directory, so the
+ * page holds no copy of the grammar; a shape the reader refuses, a template literal or a component or event listed
+ * twice fails. Then the example is no fiction: one Node module's real manifest under `repo`, read by the same reader,
+ * lists every component and event the example lists, in the same section. */
+async function g3Manifest({ repo, line, lines }: CheckInput): Promise<string | undefined> {
+  const { ManifestShapeError } = await import('./engine/manifest-grammar.ts')
+  const { ImportError } = await import('./scanned.ts')
+  const { readManifest } = await import('./g3-events.ts')
+  const first = lines[0]?.line ?? line + 1
+  const at = (manifestLine: number) => first + manifestLine - 1
+  const directory = mkdtempSync(path.join(tmpdir(), 'g3-manifest-'))
+  const file = path.join(directory, 'module.ts')
+  let example: Manifest
+  try {
+    writeFileSync(file, lines.map(({ text }) => text).join('\n') + '\n')
+    example = readManifest(file)
+  } catch (error) {
+    if (!(error instanceof ManifestShapeError || error instanceof ImportError)) throw error
+    const reason = error.message.startsWith(`${file}:`) ? error.message.slice(`${file}:${error.line}: `.length) : error.message
+    return `line ${at(error.line)}: G3's manifest reader refuses the example (G3-manifest-shape): ${reason}`
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+  const { entries, twice } = manifestEntries(example)
+  const problems = twice.map(({ line: manifestLine, text }) => `line ${at(manifestLine)}: G3 refuses the example (G3-manifest-shape): ${text}`)
+  if (!entries.length) problems.push(`line ${line}: the example lists no event, so no module's manifest can back it`)
+  if (problems.length) return problems.join('\n')
+  const modules = await moduleManifests(repo)
+  const lists = (manifest: Manifest, { direction, component, event }: ManifestEntry) =>
+    manifest[direction].some(entry => entry.component === component && entry.events.some(listed => listed.name === event))
+  if (modules.some(({ manifest }) => entries.every(entry => lists(manifest, entry)))) return undefined
+  for (const entry of entries) {
+    if (!modules.some(({ manifest }) => lists(manifest, entry))) {
+      problems.push(`line ${at(entry.line)}: no module's manifest (${modules.map(({ file }) => file).join(', ') || 'none found'}) lists ` +
+        `${entry.event} under ${entry.direction} ${entry.component}`)
+    }
+  }
+  if (!problems.length) problems.push(`line ${line}: no one module's manifest lists every entry of the example; it mixes modules`)
+  return problems.join('\n')
+}
+
 /** Where a gate-finding block's fixture lives: a directory under tools/verify/fixtures, named by plain segments. */
 const GATE_FIXTURES = 'tools/verify/fixtures'
 /** A fixture name: segments of lower-case letters, digits and `-`, joined by `/` (read segment by segment). */
@@ -422,6 +498,7 @@ export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
   'delivery-attempts': { takes: 'prose', check: deliveryAttempts },
   'event-envelope': { takes: 'json', check: eventEnvelope },
+  'g3-manifest': { takes: 'ts', check: g3Manifest },
   'gate-finding': { takes: 'text', options: ['fixture'], check: gateFinding },
   'scenario-table': { takes: 'prose', check: scenarioTable },
 }

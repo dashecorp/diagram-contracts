@@ -124,6 +124,7 @@ test('V-7: each configured Node path matches the role and owner reported by the 
     } else {
       check(at(module.nodeFace), module.id, binding.root, 'root')
       assert.deepEqual(binding.components.map(c => c.id), ['patron', 'book', 'dailysheet', 'patronprofile'])
+      assert.deepEqual(config.layers.map(layer => layer.id), ['domain', 'application', 'infrastructure', 'web'])
       assert.deepEqual(binding.dotnetComponentOrder, ['book', 'patron', 'dailysheet', 'patronprofile'])
       for (const part of binding.components) {
         check(at(part.nodeDirectory + '/' + binding.nodeComponentFace), module.id, part.id, 'face')
