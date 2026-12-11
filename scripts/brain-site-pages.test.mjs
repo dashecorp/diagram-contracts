@@ -272,7 +272,7 @@ const PILOTS = ['add-book-instance', 'duplicate-hold', 'place-on-hold'];
 function contractsFixture(t, verify = VERIFY) {
   const f = fixture(t);
   for (const path of ['docs/architecture', 'tools/verify/g1-modules.ts', 'tools/verify/g2-layers.ts', 'tools/verify/g3-events.ts',
-    'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts',
+    'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts', 'tools/verify/engine/containers.ts',
     'apps/node/test/flows', 'apps/dotnet/tests/Library.Tests/Flows']) {
     cpSync(join(ROOT, path), join(f.root, path), { recursive: true });
   }
@@ -286,7 +286,7 @@ test('the Contracts section has an index, four flowchart contracts and one page 
   const f = contractsFixture(t);
   const files = f.generate();
   const pages = files.filter((file) => file.startsWith('contracts/')).sort();
-  assert.deepEqual(pages, ['contracts/index.md', ...CONTRACT_FILES.map((n) => `contracts/${n}.md`),
+  assert.deepEqual(pages, ['contracts/index.md', 'contracts/containers.md', ...CONTRACT_FILES.map((n) => `contracts/${n}.md`),
     ...FLOW_NAMES.map((n) => `contracts/flows/${n}.md`)].sort());
   const index = f.page('contracts/index.md');
   assert.match(index, /^# Contracts$/m);
@@ -549,6 +549,108 @@ test('backlinks list the records whose body or cited source links to the contrac
   assert.ok(f.page('contracts/modules.md').includes('| Cited by | No brain record links to this contract yet |'));
 });
 
+// The container contract: one section of docs/architecture/README.md, checked by G1's container check, which prints
+// findings only (`G1-container <file>:<line>: <message>`), no count.
+const README_FILE = 'docs/architecture/README.md';
+const readmeFile = (f) => join(f.root, README_FILE);
+const readmeText = (f) => readFileSync(readmeFile(f), 'utf8').replace(/\r\n/g, '\n');
+const containerFinding = (line, message) => `G1-container ${README_FILE}:${line}: ${message}`;
+
+test('the containers page shows only the containers section of the README, its diagram and its trust facts', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const page = f.page('contracts/containers.md');
+  const [context, containers] = fenceLine(README_FILE);
+  assert.match(page, /^# C4 level 2: containers$/m);
+  assert.equal([...page.matchAll(/^# /gm)].length, 1);
+  assert.ok(page.includes(`| Source | [\`${README_FILE}\`](${BLOB}/${README_FILE}) at \`${COMMIT}\` |`));
+  assert.ok(page.includes(`| Gates | [G1 container check](${BLOB}/tools/verify/engine/containers.ts) |`));
+  assert.ok(page.includes(`[\`tools/verify/config/library.json\`](${BLOB}/tools/verify/config/library.json)`));
+  assert.ok(page.includes('| Status | Checked by G1 (container check); this run\'s report has no G1-container line. The check prints findings only, with no count and no line when it passes, so this is the absence of findings, not a recorded pass. In CI a finding fails the verify step and stops this build |'));
+  assert.doesNotMatch(page, /Enforced|failing|Ports checked/i);
+  assert.ok(page.includes(`| CI run | [123](${RUN}) |`));
+  assert.ok(page.includes('| Cited by | No brain record links to this contract yet |'));
+  // Exactly the containers diagram, as written, with the marker naming its README line; not the system context.
+  const readme = readmeText(f);
+  assert.deepEqual(mermaidBlocks(page), mermaidBlocks(readme).filter((block) => block.includes('%% contract: containers')));
+  assert.deepEqual([...page.matchAll(/^<!-- diagram-source: (.*) -->\n```mermaid$/gm)].map((m) => m[1]), [`${README_FILE}#L${containers}`]);
+  assert.ok(context < containers);
+  for (const block of mermaidBlocks(page)) assert.deepEqual(diagramProblems(block), []);
+  assert.doesNotMatch(page, /system context|Regular patron|C4 level 3|Changing the architecture|Source layout/);
+  // The section's prose comes along, with its links rewritten to the files at the build commit.
+  assert.ok(page.includes('Run either implementation.'));
+  assert.ok(page.includes(`[\`createLibrary\`](${BLOB}/apps/node/src/main.ts)`));
+  assert.ok(page.includes(`[\`LibraryMain.CreateLibrary\`](${BLOB}/apps/dotnet/src/Library/Main.cs)`));
+});
+
+test('the index lists the container contract with its check and this run\'s result', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const index = f.page('contracts/index.md');
+  assert.ok(index.includes('| [C4 level 2: containers](containers.md) | G1-container | No G1-container line in the report (the check prints findings only, no count) |'));
+  assert.match(index, /^\| G1-container \(Node and C#\) \| \[`tools\/verify\/engine\/containers\.ts`\]\([^)]*\) \| no finding line \(it prints findings only, no count\) \|$/m);
+  assert.match(index, /^Status: all four enforced, with no violations in this run\. /m);
+});
+
+test('container findings are counted and fail the containers page, the index row and the summary', (t) => {
+  const verify = `${VERIFY}\n${containerFinding(27, 'diagram shows ghost but no app ships in apps/ghost/')}\n${containerFinding(1, 'shipped app missing from diagram: apps/node')}`;
+  assert.deepEqual(parseVerify(verify).containers, [
+    { line: 27, message: 'diagram shows ghost but no app ships in apps/ghost/' },
+    { line: 1, message: 'shipped app missing from diagram: apps/node' },
+  ]);
+  assert.deepEqual(parseVerify(VERIFY).containers, []);
+  const f = contractsFixture(t, verify);
+  f.generate();
+  assert.ok(f.page('contracts/containers.md').includes(`| Status | Failing in this run: 2 G1-container findings (${README_FILE} lines 27, 1) |`));
+  const index = f.page('contracts/index.md');
+  assert.ok(index.includes(`| [C4 level 2: containers](containers.md) (failing) | G1-container | 2 G1-container findings (${README_FILE} lines 27, 1) |`));
+  assert.match(index, /^\| G1-container \(Node and C#\) \| [^\n]* \| 2 findings \|$/m);
+  assert.match(index, /^Status: all four enforced, none with a violation naming it in this run; other gates with violations in this run: G1-container 2 findings \(see Gates\)\. /m);
+  assert.doesNotMatch(index, /with no violations in this run/);
+  // A finding is not a G1 violation: the G1 count and the flowchart pages are unchanged.
+  assert.ok(f.page('contracts/modules.md').includes('| Status | Enforced: G1 0 violations, DOTNET 0 violations in this run |'));
+  const one = contractsFixture(t, `${VERIFY}\n${containerFinding(29, 'duplicate container node')}`);
+  one.generate();
+  assert.ok(one.page('contracts/containers.md').includes(`| Status | Failing in this run: 1 G1-container finding (${README_FILE} line 29) |`));
+});
+
+test('a malformed G1-container line refuses the report; a finding\'s message carries nothing onto the page', (t) => {
+  for (const line of [`G1-container ${README_FILE}:0: zero`, `G1-container ${README_FILE}:x: no number`, 'G1-container: no file', `G1-container  ${README_FILE}:3: two spaces`, `G1-containers ${README_FILE}:3: other rule`]) {
+    assert.throws(() => parseVerify(`${VERIFY}\n${line}`), /a malformed container finding|a container finding in/, line);
+  }
+  const f = contractsFixture(t, `${VERIFY}\n${containerFinding(27, '[click](https://evil.example/) | broken')}`);
+  f.generate();
+  for (const page of ['contracts/containers.md', 'contracts/index.md']) assert.doesNotMatch(f.page(page), /evil\.example/, page);
+});
+
+test('the containers section must hold its diagram alone; the README must hold exactly one containers contract', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(readmeFile(f), readmeText(f).replace('Open [`createLibrary`]', '```mermaid\nflowchart LR\n  %% contract: modules\n  a --> b\n```\n\nOpen [`createLibrary`]'));
+  f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 14 parsed');
+  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /docs\/architecture\/README\.md: the containers section also holds the diagram at line \d+/);
+  assert.equal(existsSync(f.out), false);
+  const g = contractsFixture(t);
+  writeFileSync(readmeFile(g), readmeText(g).replace('  %% contract: containers\n', ''));
+  g.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 12 parsed');
+  assert.throws(() => writePages(g.root, g.out, COMMIT, g.options), /docs\/architecture\/README\.md: expected one containers contract diagram, found 0/);
+  assert.equal(existsSync(g.out), false);
+  // A heading inside a fence does not end the section.
+  const h = contractsFixture(t);
+  writeFileSync(readmeFile(h), readmeText(h).replace('Open [`createLibrary`]', '```text\n## not a heading\n```\n\nOpen [`createLibrary`]'));
+  h.generate();
+  assert.ok(h.page('contracts/containers.md').includes('## not a heading\n```\n\nOpen'));
+});
+
+test('a record that links to docs/architecture/README.md is listed as citing the container contract', (t) => {
+  const f = contractsFixture(t);
+  const record = join(f.root, 'brain/records/diagrams-are-the-contract.md');
+  writeFileSync(record, `${readFileSync(record, 'utf8')}\nThe [container view](../../docs/architecture/README.md#c4-level-2-containers).\n`);
+  f.generate();
+  assert.ok(f.page('contracts/containers.md').includes('| Cited by | [Mermaid diagrams are the architecture contracts](../records/diagrams-are-the-contract.md) |'));
+  // The link itself still leads to the file at the build commit: the page shows only one section of it.
+  assert.ok(f.page('records/diagrams-are-the-contract.md').includes(`(${BLOB}/docs/architecture/README.md#c4-level-2-containers)`));
+});
+
 test('the section stays out of the map: the home page gains one link, every other brain page is unchanged', (t) => {
   const plain = fixture(t);
   const withContracts = contractsFixture(t);
@@ -691,7 +793,10 @@ for (const [name, contracts, error] of [
   ['a C# summary without the PARITY skipped line', { verify: VERIFY.replace(/^PARITY skipped.*$/m, ''), runUrl: RUN }, /0 PARITY "skipped" lines/],
   ['ports that disagree on a diagram\'s design', { verify: VERIFY.replace('dotnet modules 6/6', 'dotnet modules 6/9'), runUrl: RUN }, /modules: Node counts 6 designed edges, C# 9/],
   ['a C# undesigned edge with no DOTNET violation naming it', { verify: VERIFY.replace('dotnet events 26/26 edges built', 'dotnet events 26/26 edges built (1 not designed)'), runUrl: RUN }, /C#:events: 1 not designed, but 0 DOTNET edge violation\(s\) name it/],
-  ['a container finding', { verify: `${VERIFY}\nG1-container docs/architecture/README.md:27: two configured entry points for node`, runUrl: RUN }, /a line the report does not have: "G1-container/],
+  ['a container finding without a line number', { verify: `${VERIFY}\nG1-container docs/architecture/README.md: two configured entry points for node`, runUrl: RUN }, /a malformed container finding: "G1-container/],
+  ['a container finding with no message', { verify: `${VERIFY}\nG1-container docs/architecture/README.md:27: `, runUrl: RUN }, /a malformed container finding/],
+  ['a container finding in another file', { verify: `${VERIFY}\nG1-container docs/architecture/modules.md:3: duplicate container node`, runUrl: RUN }, /a container finding in docs\/architecture\/modules\.md, not docs\/architecture\/README\.md/],
+  ['another rule ID line', { verify: `${VERIFY}\nG1-cycle apps/node/src/a.ts:1: a cycle`, runUrl: RUN }, /a malformed container finding: "G1-cycle/],
   ['a --without note', { verify: `${VERIFY}\n--without worker: dropped 0 violation(s) of worker rules`, runUrl: RUN }, /a line the report does not have: "--without/],
   ['an error line', { verify: `${VERIFY}\nError: something broke`, runUrl: RUN }, /a line the report does not have: "Error: something broke"/],
   ['a whitespace-only line', { verify: `${VERIFY}\n   `, runUrl: RUN }, /a line the report does not have/],
@@ -747,8 +852,11 @@ test('through the site kit content gate, the contract pages carry their own tag 
   assert.ok(modules.includes(`Diagram source: \`docs/architecture/modules.md\`, line ${second} at revision \`${COMMIT}\``));
   assert.match(readFileSync(join(out, 'records/sqlite-pins.md'), 'utf8'), /^---\ntitle: .*\ntags: \["records"\]\n---\n/);
   const list = Object.values(JSON.parse(readFileSync(join(diagrams, 'diagrams.json'), 'utf8')).diagrams);
-  assert.equal(list.filter(({ file }) => file.startsWith('docs/architecture/')).length, 12);
-  assert.equal(files.length, 36);
+  assert.equal(list.filter(({ file }) => file.startsWith('docs/architecture/')).length, 13);
+  assert.equal(files.length, 37);
+  const containers = readFileSync(join(out, 'contracts/containers.md'), 'utf8');
+  assert.match(containers, /^---\ntitle: "C4 level 2: containers"\ntags: \["contracts"\]\n---\n/);
+  assert.ok(containers.includes(`Diagram source: \`docs/architecture/README.md\`, line ${fenceLine('docs/architecture/README.md')[1]} at revision \`${COMMIT}\``));
 });
 
 test('every Contracts page has the public navigation and every link is local or absolute HTTPS', (t) => {

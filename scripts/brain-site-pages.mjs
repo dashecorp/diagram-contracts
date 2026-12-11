@@ -311,6 +311,7 @@ const RUN_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actio
 // Each gate, the file that does its check, and what it compares.
 export const GATES = {
   G1: { name: 'G1 modules', checker: 'tools/verify/g1-modules.ts', port: 'Node' },
+  'G1-container': { name: 'G1 container check', checker: 'tools/verify/engine/containers.ts', port: 'Node and C#' },
   G2: { name: 'G2 layers', checker: 'tools/verify/g2-layers.ts', port: 'Node' },
   G3: { name: 'G3 events', checker: 'tools/verify/g3-events.ts', port: 'Node' },
   G4: { name: 'G4 data', checker: 'tools/verify/g4-data.ts', port: 'Node' },
@@ -357,11 +358,20 @@ const DOTNET_EDGE = /^(?:(?:module|component|event) edge|table) not in ([a-z0-9-
 // "not designed" edge: a layer reference (engine/dotnet-extraction.ts, CS-layer-edge) and a table list entry
 // (CS-table-list).
 const DOTNET_NAMED = [DOTNET_EDGE, /^layer reference not in ([a-z0-9-]+): /, / lists a table not in ([a-z0-9-]+): /];
+// G1's container check (tools/verify/engine/containers.ts, printed by tools/verify/configured-verification.ts after
+// the Node and C# lines): one `G1-container <file>:<line>: <message>` line per finding, always in the README that
+// holds the containers diagram. It prints no summary and no count, and nothing when it finds nothing. Any line that
+// starts like a rule ID (`G1-…`) must be one such finding, so a finding is counted against the containers contract,
+// never ignored, and a line of another shape or another file refuses the report.
+const CONTAINERS_FILE = `${ARCHITECTURE}/README.md`;
+const CONTAINER_FINDING = /^G1-container (.+?):([1-9][0-9]*): (\S.*)$/;
+const RULE_PREFIX = /^G[0-9]+-/;
 
 // The verifier's report (`npm run verify`, tools/verify/all.ts), read strictly. It must have: one inventory line first
 // (with `contracts`, the number of contract diagrams in docs/architecture/); one Node summary with G1-G4, G6 and G8;
 // at most one C# summary (DOTNET and PARITY), with exactly one PARITY "skipped" line; as many violation lines per gate
-// as its count (PARITY: discrepancy records); exactly one edge row for each diagram and port in REPORTED_EDGES (C#
+// as its count (PARITY: discrepancy records); any number of well-formed G1-container findings in
+// docs/architecture/README.md, each counted against the containers contract; exactly one edge row for each diagram and port in REPORTED_EDGES (C#
 // only with the C# summary). The rows must agree with each other and with the counts: both ports give a shared
 // diagram the same number of designed edges, and every "not designed" edge is a violation of the diagram's gate (Node:
 // at least that many in G1 or G3; C#: exactly that many DOTNET lines naming the diagram). Fewer edges built than
@@ -391,11 +401,19 @@ export function parseVerify(text, { contracts } = {}) {
   const bump = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
   const edges = new Map();
   let skippedLines = 0;
-  // Every line must be one of the report's forms: blank, the inventory, a summary, a violation line, a PARITY line or
-  // an edge row. Anything else (a `G1-container …` finding, a `--without …` note, an error) refuses the report.
+  const containers = [];
+  // Every line must be one of the report's forms: blank, the inventory, a summary, a violation line, a container
+  // finding, a PARITY line or an edge row. Anything else (a `--without …` note, an error) refuses the report.
   for (const line of lines) {
     if (line === '' || line === inventory[0]) continue;
     if (/^G1, G2, G3, G4:/.test(line)) fail('the Node gates did not run (no source)');
+    if (RULE_PREFIX.test(line)) {
+      const finding = CONTAINER_FINDING.exec(line);
+      if (!finding) fail(`a malformed container finding: ${JSON.stringify(line.slice(0, 80))}`);
+      if (finding[1] !== CONTAINERS_FILE) fail(`a container finding in ${finding[1]}, not ${CONTAINERS_FILE}: ${JSON.stringify(line.slice(0, 80))}`);
+      containers.push({ line: Number(finding[2]), message: finding[3] });
+      continue;
+    }
     if (SUMMARY_PREFIX.test(line)) {
       const node = NODE_SUMMARY.exec(line);
       const dotnet = DOTNET_SUMMARY.exec(line);
@@ -462,7 +480,7 @@ export function parseVerify(text, { contracts } = {}) {
     const named = dotnetEdges.get(name) ?? 0;
     if (notDesigned !== named) fail(`C#:${name}: ${notDesigned} not designed, but ${named} DOTNET edge violation(s) name it`);
   }
-  return { contracts: count, violations, edges, dotnetNamed };
+  return { contracts: count, violations, edges, dotnetNamed, containers };
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -538,20 +556,43 @@ function contractBlocks(lines, file) {
 // is not drawn, and a fixed line links to it on GitHub instead. `after(name)` gives the line to put under a drawn
 // diagram whose contract name is `name`; an illustration gets a line that no gate checks it. `marked` lists every
 // contract diagram, drawn or not, for the caller to compare with the expected ones.
-function contractBody(file, text, page, facts, { commit, pageOf, after }) {
+// The lines a contract page shows: a whole contract file from its H1 (no diagram may be above it), or, with `section`,
+// only the section of the file that holds the contract diagram of that name: from the `## ` heading above it (which
+// becomes the page's H1) to the next `# ` or `## ` heading outside a fence. No other contract diagram may be in that
+// section, so the page's facts cannot be read as covering a diagram they do not describe.
+function pageRange(file, lines, fmEnd, all, section) {
+  const fenced = new Set(fences(lines).flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, i) => start + i)));
+  const heading = (pattern) => (line, index) => index > fmEnd && !fenced.has(index) && pattern.test(line);
+  if (!section) {
+    const h1 = lines.findIndex(heading(/^# /));
+    if (h1 < 0) throw new Error(`${file}: no "# " heading`);
+    // The page starts at the H1, so a diagram above it would be counted but not shown.
+    const above = all.find(({ start }) => start < h1);
+    if (above) throw new Error(`${file}: the diagram at line ${above.start + 1} is above the page heading, so the page would not show it`);
+    return { head: lines[h1], from: h1 + 1, to: lines.length };
+  }
+  const own = all.filter(({ name }) => name === section);
+  if (own.length !== 1) throw new Error(`${file}: expected one ${section} contract diagram, found ${own.length}`);
+  const [block] = own;
+  const start = lines.slice(0, block.start).findLastIndex(heading(/^## /));
+  if (start < 0) throw new Error(`${file}: the ${section} diagram at line ${block.start + 1} has no "## " heading above it`);
+  const next = lines.findIndex((line, index) => index > block.end && heading(/^##? /)(line, index));
+  const to = next < 0 ? lines.length : next;
+  const other = all.find((b) => b !== block && b.start > start && b.start < to);
+  if (other) throw new Error(`${file}: the ${section} section also holds the diagram at line ${other.start + 1}`);
+  return { head: `# ${lines[start].slice(3)}`, from: start + 1, to };
+}
+
+function contractBody(file, text, page, facts, { commit, pageOf, after, section }) {
   const lines = text.split('\n');
   const { end: fmEnd } = frontmatterOf(text, file);
-  const h1 = lines.findIndex((line, index) => index > fmEnd && /^# /.test(line));
-  if (h1 < 0) throw new Error(`${file}: no "# " heading`);
   const all = contractBlocks(lines, file);
-  // The page starts at the H1, so a diagram above it would be counted but not shown.
-  const above = all.find(({ start }) => start < h1);
-  if (above) throw new Error(`${file}: the diagram at line ${above.start + 1} is above the page heading, so the page would not show it`);
+  const { head, from, to } = pageRange(file, lines, fmEnd, all, section);
   const blocks = new Map(all.map((block) => [block.start, block]));
   const out = [''];
   const marked = all.flatMap(({ name }) => (name ? [name] : []));
   const skipped = [];
-  for (let index = h1 + 1; index < lines.length; index++) {
+  for (let index = from; index < to; index++) {
     const block = blocks.get(index);
     if (!block) { out.push(lines[index]); continue; }
     const { inner, name } = block;
@@ -572,7 +613,7 @@ function contractBody(file, text, page, facts, { commit, pageOf, after }) {
   }
   const rewrite = (target) => repositoryTarget(target, file, page, pageOf, commit);
   const rest = rewriteLinks(out.join('\n'), rewrite);
-  const heading = rewriteLinks(lines[h1], rewrite);
+  const heading = rewriteLinks(head, rewrite);
   const body = [heading, '', ...facts, rest].join('\n');
   return { body, marked, skipped, title: heading.slice(2).replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1').trim() };
 }
@@ -617,6 +658,19 @@ function citedBy(contractFile, citations, pageFile) {
 }
 
 const gateLink = (gate, commit) => `[${GATES[gate].name}](${REPO}/blob/${commit}/${GATES[gate].checker})`;
+// The container contract: the C4 level 2 diagram in docs/architecture/README.md (`%% contract: containers`), checked
+// by G1's container check against the apps committed under apps/ and their configured entry files.
+const CONTAINERS = { file: CONTAINERS_FILE, page: `${CONTRACTS_DIR}/containers.md`, name: 'containers', gate: 'G1-container' };
+const CONFIG = 'tools/verify/config/library.json';
+const findingsText = (findings) => `${plural(findings.length, 'G1-container finding')} (${CONTAINERS_FILE} line${findings.length === 1 ? '' : 's'} ${findings.map(({ line }) => line).join(', ')})`;
+// The check prints findings only (no count, no line when it passes), so a run without findings shows only their
+// absence; the status says that, not "Enforced". In CI any finding makes the verifier exit 1, and the site
+// workflow's verify step then fails before any page is written.
+function containerStatus(findings) {
+  return findings.length
+    ? `Failing in this run: ${findingsText(findings)}`
+    : 'Checked by G1 (container check); this run\'s report has no G1-container line. The check prints findings only, with no count and no line when it passes, so this is the absence of findings, not a recorded pass. In CI a finding fails the verify step and stops this build';
+}
 const pascal = (name) => name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('');
 
 export function contractPages(root, commit, { verify, runUrl, repository = REPO_SLUG }, records) {
@@ -653,7 +707,10 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
     ...FLOWCHARTS.map(({ file, page }) => [file, page]), ...flows.map(({ file, page }) => [file, page])]);
   const pageOf = (path) => pages.get(path.replace(/\/$/, ''));
 
-  // Backlinks: a record cites a contract when its body, or a source file it lists, links to the contract's file.
+  // Backlinks: a record cites a contract when its body, or a source file it lists, links to the contract's file. The
+  // containers contract's file is docs/architecture/README.md, which has no page of its own (the containers page shows
+  // one section of it), so links to it stay links to the file and still count as citations of the container contract.
+  const citable = new Set([...pages.keys(), CONTAINERS.file]);
   const citations = new Map();
   for (const { file, data, body } of records) {
     const paths = linkedPaths(body, `brain/${file}`);
@@ -664,7 +721,7 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
       }
     }
     for (const p of paths) {
-      if (!pages.has(p)) continue;
+      if (!citable.has(p)) continue;
       const list = citations.get(p) ?? [];
       if (!list.some((r) => r.file === file)) list.push({ title: data.title, file });
       citations.set(p, list);
@@ -719,6 +776,27 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
     portsChecked.add(ports);
   }
 
+  // The container contract: only the section of docs/architecture/README.md that holds its diagram. Its status comes
+  // from the report's G1-container lines; the check prints no count, so no finding is shown as such, never "Enforced".
+  const findings = result.containers;
+  const readmeLink = `[\`${CONTAINERS.file}\`](${REPO}/blob/${commit}/${encodePath(CONTAINERS.file)})`;
+  const containerFacts = [
+    '| Fact | Value |', '|---|---|',
+    sourceRow(CONTAINERS.file),
+    `| Gates | ${gateLink(CONTAINERS.gate, commit)} |`,
+    `| Checks | ${cell(`The diagram's app boxes against the apps committed under \`apps/\` at this commit, each box's entry file against the entry configured in [\`${CONFIG}\`](${REPO}/blob/${commit}/${CONFIG}), and each connection, which must go from a declared app to a database`)} |`,
+    `| Status | ${cell(containerStatus(findings))} |`,
+    `| CI run | ${run} |`,
+    `| Cited by | ${citedBy(CONTAINERS.file, citations, CONTAINERS.page)} |`,
+    '',
+    `This page shows only the section of ${readmeLink} that holds the containers diagram; the rest of that file is on GitHub at this commit.`,
+  ];
+  const containerPage = contractBody(CONTAINERS.file, read(CONTAINERS.file), CONTAINERS.page, containerFacts,
+    { commit, pageOf, after: () => null, section: CONTAINERS.name });
+  expectMarked(CONTAINERS.file, containerPage.marked, [CONTAINERS.name]);
+  out.set(CONTAINERS.page, containerPage.body);
+  const containerRow = `| [${label(containerPage.title)}](${relativeLink(CONTRACTS_INDEX, CONTAINERS.page)})${findings.length ? ' (failing)' : ''} | ${CONTAINERS.gate} | ${findings.length ? findingsText(findings) : 'No G1-container line in the report (the check prints findings only, no count)'}${containerPage.skipped.length ? ` (line ${containerPage.skipped.join(', ')} not drawn)` : ''} |`;
+
   // Flows: the site run does not run G5, so a flow page shows configuration (the pilot flag, the flow test files at
   // this commit) and says where G5 runs, never a G5 result.
   const pilots = flows.filter(({ pilot }) => pilot).length;
@@ -749,11 +827,17 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
     flowRows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, flow.page)}) | ${flow.pilot ? 'Pilot (`pilot: yes`)' : 'Not a pilot (`pilot: no`)'} | ${tests.map(([port]) => port).join(', ') || '—'} |`);
   }
 
-  const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${result.violations.has(gate) ? plural(result.violations.get(gate), 'violation') : (gate === 'G5' ? 'not run here; runs in the `ci` workflow after the app tests' : 'not in this run')} |`);
-  // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, and DOTNET as a whole) still show here when
-  // they count any violation, so the summary never says "no violations" while the report has some.
-  const others = ['G6', 'G8', 'DOTNET', 'PARITY'].filter((g) => result.violations.get(g) > 0)
-    .map((g) => `${g} ${plural(result.violations.get(g), 'violation')}`).join(', ');
+  const thisRun = (gate) => {
+    if (gate === CONTAINERS.gate) return findings.length ? plural(findings.length, 'finding') : 'no finding line (it prints findings only, no count)';
+    if (result.violations.has(gate)) return plural(result.violations.get(gate), 'violation');
+    return gate === 'G5' ? 'not run here; runs in the `ci` workflow after the app tests' : 'not in this run';
+  };
+  const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${thisRun(gate)} |`);
+  // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, DOTNET as a whole, and the container check)
+  // still show here when they count any violation, so the summary never says "no violations" while the report has some.
+  const others = [...['G6', 'G8', 'DOTNET', 'PARITY'].filter((g) => result.violations.get(g) > 0)
+    .map((g) => `${g} ${plural(result.violations.get(g), 'violation')}`),
+  ...(findings.length ? [`${CONTAINERS.gate} ${plural(findings.length, 'finding')}`] : [])].join(', ');
   const elsewhere = others ? `; other gates with violations in this run: ${others} (see Gates)` : '';
   const flowchartStatus = rows.some((r) => r.includes('(failing)'))
     ? `enforced; a contract marked failing has violations naming it in this run${elsewhere}`
@@ -768,6 +852,10 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
     `Status: ${flowchartStatus}. Ports checked: ${[...portsChecked].join('; ')}. Edges built of those designed, Node · C#, from the verify report (— where it gives no count).`, '',
     '| Contract | Gates | Edges built |', '|---|---|---|',
     ...rows, '',
+    '## Container contract', '',
+    `G1's container check compares the C4 level 2 diagram in ${readmeLink} with the apps committed under \`apps/\` and their configured entry files. It prints one \`G1-container\` line per finding and no count, so this run's report shows findings or their absence, not a recorded pass.`, '',
+    '| Contract | Check | This run |', '|---|---|---|',
+    containerRow, '',
     '## Flows', '',
     `${pilots} of ${flows.length} flows are pilots (\`pilot: yes\` in their front matter). The pilot flag and the flow test files are configuration at this commit, not results: G5 runs in the \`ci\` workflow after the app tests, not in this site run, so no page here shows a G5 result.`, '',
     '| Flow | Configuration | Flow test files |', '|---|---|---|',
