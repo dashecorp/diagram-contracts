@@ -145,7 +145,7 @@ in [fixtures/docs-standard-guides](../../tools/verify/fixtures/docs-standard-gui
 | `doc:output` | Directly after a `doc:run` block: the text the run printed, compared exactly, or with `match=lines` each line printed in order |
 | `doc:ci` | A command CI runs in `ci.yml`; matched, never run. The matcher comes in slice 3d: until then a tagged `doc:ci` block fails |
 | `doc:server probe=<name>` | Starts a long-running command and runs a named probe against it; no probe is registered yet (slice 3e) |
-| `doc:check=<name>` | The block is checked by a named checker; also a comment `<!-- doc:check=<name> -->` on its own line before a table or paragraph. No checker is registered yet (slice 3c) |
+| `doc:check=<name>` | The block is checked by a named checker in [docs-guide-checks.ts](../../tools/verify/docs-guide-checks.ts); also a comment `<!-- doc:check=<name> -->` on its own line right before the paragraph or table it checks |
 | `doc:illustrative` | Not run: only on a `mermaid` diagram with its `%% illustrative:` review marker |
 
 A `doc:run` line is one program and its arguments, with no shell: any of ``| & ; < > $ \ ` ( ) { } * ? ~`` (inside
@@ -161,6 +161,21 @@ The tagged blocks of draft guides are checked and run too (Q2), so a guide is pr
 `current` guide also tags every fence, puts no command in inline code (a span starting `node`, `npm`, `npx`,
 `dotnet`, `git`, `bash` or `sh` and a space) and has at least one `doc:run`, `doc:server` or `doc:check=` step
 (`DOCS-current`). Prose facts outside the blocks are held by declared scope (Q10).
+
+**Checkers (issue #256, slice 3c).** A checker holds a snippet to this repository's code, never a copy of it.
+`event-envelope` takes a `json` block: the object has exactly the fields `newEvent()` returns (the same fields the
+`DomainEvent` type declares and the C# `OutboxJson` writer writes, or the check fails first), each of the declared
+type (`string`, a whole `number`, `string | null`, an object for `payload`), `schemaVersion` equal to the version
+`newEvent()` publishes, a `type` some module manifest publishes (read by the G3 manifest reader), and payload keys
+that are a subset of the publisher's payload type (`export type <event>` in a module's `domain/events.ts`): the page
+may abbreviate the payload, never add or misspell a key, and an event with no such type cannot be the example.
+`contract-markers` takes the paragraph after its marker: each `%% ...` inline code span is read by the contract
+reader (`extractContracts()`) in a minimal diagram (`%% contract:` then `%% test:` as a sequence diagram, otherwise a
+flowchart), and a page the paragraph links to must hold a contract with that name (and flow). all.ts refuses an
+unknown name, a checker on the wrong kind of snippet and an empty one; the check itself runs as the guide's step in
+the Tests step, so the evidence step requires it passed. A verifier module never imports app code, so
+docs-guides.test.ts hands `newEvent()` to the runner. [Writing a contract](../contract-format.md) is the first
+current guide: its two steps are these checks.
 
 all.ts only reads the roles; it never runs a block. The steps run in ci.yml's Tests step:
 [docs-guides.test.ts](../../tools/verify/docs-guides.test.ts) defines one test per step, titled

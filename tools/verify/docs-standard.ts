@@ -6,6 +6,7 @@ import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts } from './contracts.ts'
 import { docsPages, entryAt, markdownBody, scanMarkdown } from './docs-check.ts'
+import { GUIDE_CHECKS } from './docs-guide-checks.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
 import { ruleIds } from './engine/rule-register.ts'
@@ -559,8 +560,8 @@ const ROLE_OPTIONS: Record<string, readonly string[]> = {
   run: ['cwd', 'timeout'], output: ['match'], ci: ['subset', 'job', 'cwd'], server: ['probe', 'requires', 'cwd', 'timeout'],
   check: [], illustrative: [],
 }
-/** Named checkers (`doc:check=<name>`, slice 3c) and server probes (`doc:server probe=<name>`, slice 3e): none yet. */
-const GUIDE_CHECKS: readonly string[] = []
+/** Named checkers (`doc:check=<name>`) live in docs-guide-checks.ts (slice 3c); server probes (`doc:server
+ * probe=<name>`, slice 3e): none yet. */
 const GUIDE_PROBES: readonly string[] = []
 /** Fence languages that state commands: such a block is run, matched against CI or started, never illustrative. */
 const COMMAND_LANGUAGES = new Set(['sh', 'bash', 'console', 'shell', 'shell-session', 'zsh', 'powershell', 'pwsh', 'ps1',
@@ -579,10 +580,12 @@ export const GUIDE_RUNNER = 'tools/verify/docs-guides.test.ts'
 const NODE_FLAG = '--disallow-code-generation-from-strings'
 
 /** One step CI runs from a guide: a `doc:run` block (its lines, in order, each must exit 0), a `doc:server` block or a
- * `doc:check=` block or marker. `title` is the name of its test in GUIDE_RUNNER. */
+ * `doc:check=` block or marker (`check`: the checker's name and the snippet it reads, the block's body or the
+ * paragraph after the marker). `title` is the name of its test in GUIDE_RUNNER. */
 export type GuideStep = {
   doc: string; line: number; title: string; role: 'run' | 'server' | 'check'; commands: { line: number; text: string }[]
   cwd: string; timeout: number; output?: { lines: string[]; match: 'exact' | 'lines' }
+  check?: { name: string; lines: { line: number; text: string }[] }
 }
 type GuideFinding = { line: number; message: string }
 
@@ -716,13 +719,33 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     steps.push(step)
     return step
   }
-  const checkName = (line: number, name: string) => {
-    if (!GUIDE_CHECKS.includes(name)) findings.push({ line, message: `no checker named "${name}" is registered (checkers come in slice 3c)` })
-    add(line, 'check')
+  // A checker reads a json block's body, or the paragraph or table right after its comment marker (docs-guide-checks.ts).
+  const checkStep = (line: number, name: string, fence?: (typeof fences)[number]) => {
+    const checker = Object.hasOwn(GUIDE_CHECKS, name) ? GUIDE_CHECKS[name] : undefined
+    const snippet: { line: number; text: string }[] = []
+    if (fence) snippet.push(...fence.body.map((text, index) => ({ line: line + 1 + index, text })))
+    else {
+      let at = line
+      while (at < prose.length && !prose[at]?.trim()) at += 1
+      while (at < prose.length && prose[at]?.trim()) {
+        snippet.push({ line: at + 1, text: prose[at] ?? '' })
+        at += 1
+      }
+    }
+    if (!checker) {
+      findings.push({ line, message: `no checker named "${name}" is registered (docs-guide-checks.ts has ${Object.keys(GUIDE_CHECKS).join(', ')})` })
+    } else if (checker.takes === 'json' && (fence?.info.split(/\s+/)[0] ?? '') !== 'json') {
+      findings.push({ line, message: `doc:check=${name} checks a json block: \`\`\`json doc:check=${name}` })
+    } else if (checker.takes === 'prose' && fence) {
+      findings.push({ line, message: `doc:check=${name} checks the paragraph after a <!-- doc:check=${name} --> marker, not a block` })
+    } else if (!snippet.some(({ text }) => text.trim())) {
+      findings.push({ line, message: fence ? `the doc:check=${name} block is empty` : `the <!-- doc:check=${name} --> marker has no paragraph or table after it` })
+    }
+    add(line, 'check', { check: { name, lines: snippet } })
   }
   for (const { line, fence, marker } of items) {
     if (marker !== undefined) {
-      checkName(line, marker)
+      checkStep(line, marker)
       continue
     }
     if (!fence) continue
@@ -765,7 +788,7 @@ export function readGuide(repo: string, file: string, text: string, status: stri
         : `no probe named "${probe}" is registered (probes come in slice 3e)` })
       previous.step = add(line, 'server')
     } else if (role === 'check') {
-      checkName(line, tag.name)
+      checkStep(line, tag.name, fence)
     } else {
       const cwd = options.get('cwd') ?? '.'
       if (cwd !== '.' && (!normalPath(cwd) || entryInside(repo, cwd)?.isDirectory() !== true)) {

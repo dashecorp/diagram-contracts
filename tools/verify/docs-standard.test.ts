@@ -494,14 +494,16 @@ const guideFindings = [
   'DOCS-guide docs/broken/tags.md:40: a doc:output block directly follows the doc:run block whose output it shows',
   'DOCS-guide docs/broken/tags.md:44: the doc:ci matcher is not built yet (slice 3d); keep CI commands untagged in a draft guide until then',
   'DOCS-guide docs/broken/tags.md:48: no probe named "live-hold" is registered (probes come in slice 3e)',
-  'DOCS-guide docs/broken/tags.md:52: no checker named "event-envelope" is registered (checkers come in slice 3c)',
-  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (checkers come in slice 3c)',
+  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, event-envelope)',
   'DOCS-guide docs/broken/tags.md:58: a doc: comment marker is <!-- doc:check=<name> --> on its own line',
   'DOCS-guide docs/broken/tags.md:60: doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker',
   'DOCS-guide docs/broken/tags.md:68: doc:output takes match=lines or nothing (an exact comparison)',
   'DOCS-guide docs/broken/tags.md:72: a sh block states commands: its role is doc:run, doc:ci or doc:server, not doc:output',
   'DOCS-guide docs/broken/tags.md:76: doc:check names its checker: doc:check=<name>',
   'DOCS-guide docs/broken/tags.md:79: doc:run takes no "=" value',
+  'DOCS-guide docs/broken/tags.md:82: doc:check=event-envelope checks a json block: ```json doc:check=event-envelope',
+  'DOCS-guide docs/broken/tags.md:86: doc:check=contract-markers checks the paragraph after a <!-- doc:check=contract-markers --> marker, not a block',
+  'DOCS-guide docs/broken/tags.md:90: the <!-- doc:check=contract-markers --> marker has no paragraph or table after it',
   'DOCS-guide docs/broken/untagged.md:11: a command in inline code is a step CI never runs: put `npm run hello` in a doc:run or doc:ci block',
   'DOCS-guide docs/broken/untagged.md:13: a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative',
   'DOCS-guide docs/broken/untagged.md:17: a sh block states commands: its role is doc:run, doc:ci or doc:server, not doc:illustrative',
@@ -526,11 +528,12 @@ test('slice 3a: a guide\'s steps are its run, server and check blocks and marker
   assert.deepEqual(steps.filter(step => step.doc === 'docs/broken/tags.md').map(step => `${step.title} ${step.timeout}`), [
     'docs/broken/tags.md step 1 (run) 60', 'docs/broken/tags.md step 2 (run) 60', 'docs/broken/tags.md step 3 (run) 60',
     'docs/broken/tags.md step 4 (server) 60', 'docs/broken/tags.md step 5 (check) 60', 'docs/broken/tags.md step 6 (check) 60',
-    'docs/broken/tags.md step 7 (run) 60',
+    'docs/broken/tags.md step 7 (run) 60', 'docs/broken/tags.md step 8 (check) 60', 'docs/broken/tags.md step 9 (check) 60',
+    'docs/broken/tags.md step 10 (check) 60',
   ])
-  // A page that is not a guide has no steps, and this repository tags no real guide yet.
+  // A page that is not a guide has no steps. This repository's tagged guide steps (slice 3c): contract-format.md's checks.
   assert.ok(!steps.some(step => step.doc === 'docs/broken/not-a-guide.md'))
-  assert.deepEqual(guideSteps(repo), [])
+  assert.deepEqual(guideSteps(repo).map(step => step.title), ['docs/contract-format.md step 1 (check)', 'docs/contract-format.md step 2 (check)'])
 })
 
 test('slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json', () => {

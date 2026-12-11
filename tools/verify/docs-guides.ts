@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { TextDecoder } from 'node:util'
 
+import { GUIDE_CHECKS, type AppCode } from './docs-guide-checks.ts'
 import { packageScripts, runPlan, type GuideStep } from './docs-standard.ts'
 
 /** Output beyond this, on stdout and stderr together, stops the step. */
@@ -113,9 +114,17 @@ function outputProblem(printed: string, output: NonNullable<GuideStep['output']>
 }
 
 /** Runs one guide step; returns why it failed, or undefined when every line exited 0 and the output matched. The
- * plan is made again here, so a line all.ts refuses is refused at run time too. */
-export async function runGuideStep(repo: string, step: GuideStep, signal?: AbortSignal): Promise<string | undefined> {
-  if (step.role !== 'run') return `no ${step.role} runner is built yet (slices 3c and 3e)`
+ * plan is made again here, so a line all.ts refuses is refused at run time too. `code` is the app code a checker runs
+ * (docs-guide-checks.ts), handed in by the test file. */
+export async function runGuideStep(repo: string, step: GuideStep, signal?: AbortSignal, code?: AppCode): Promise<string | undefined> {
+  if (step.role === 'check') {
+    // Slice 3c: the named checker reads the step's snippet and holds it to this repository's code.
+    const name = step.check?.name ?? ''
+    const checker = Object.hasOwn(GUIDE_CHECKS, name) ? GUIDE_CHECKS[name] : undefined
+    if (!checker || !step.check) return `refused: no checker named "${name}" is registered`
+    return checker.check({ repo, doc: step.doc, line: step.line, lines: step.check.lines, code })
+  }
+  if (step.role !== 'run') return `no ${step.role} runner is built yet (slice 3e)`
   if (!step.commands.length) return 'the block holds no command'
   const scripts = packageScripts(repo)
   let printed = ''
@@ -136,9 +145,9 @@ export async function runGuideStep(repo: string, step: GuideStep, signal?: Abort
 /** The test of one guide step, as `test(...)` takes it: its title (what docs-evidence.ts looks for), a timeout above
  * the step's own, and a body that fails with the guide's path, line and reason. The caller makes the `test()` call:
  * node:test records the file of that call in the report, and docs-evidence.ts expects GUIDE_RUNNER there. */
-export function guideTest(repo: string, step: GuideStep): [string, { timeout: number }, (t: { readonly signal: AbortSignal }) => Promise<void>] {
+export function guideTest(repo: string, step: GuideStep, code?: AppCode): [string, { timeout: number }, (t: { readonly signal: AbortSignal }) => Promise<void>] {
   return [step.title, { timeout: (step.timeout * Math.max(step.commands.length, 1) + 30) * 1000 }, async t => {
-    const problem = await runGuideStep(repo, step, t.signal)
+    const problem = await runGuideStep(repo, step, t.signal, code)
     if (problem !== undefined) throw new Error(`${step.doc}:${step.line}: ${problem}`)
   }]
 }

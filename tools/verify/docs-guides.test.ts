@@ -10,6 +10,7 @@ import path from 'node:path'
 import test, { after } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
+import { newEvent } from '../../apps/node/src/commons/event.ts'
 import { evidenceReport } from './docs-evidence.ts'
 import { guideTest, runGuideStep } from './docs-guides.ts'
 import { guideSteps, type GuideStep } from './docs-standard.ts'
@@ -17,8 +18,11 @@ import { guideSteps, type GuideStep } from './docs-standard.ts'
 const repo = path.resolve(import.meta.dirname, '../..')
 const fixture = path.join(import.meta.dirname, 'fixtures/docs-standard-guides')
 
+// The app code the checkers run (slice 3c): a verifier module never imports it, so this test file hands it in.
+const code = { newEvent }
+
 // One top-level test per step, called here so the report names this file (GUIDE_RUNNER) for each.
-for (const step of guideSteps(repo)) test(...guideTest(repo, step))
+for (const step of guideSteps(repo)) test(...guideTest(repo, step, code))
 
 const copy = realpathSync(mkdtempSync(path.join(tmpdir(), 'docs-guides-')))
 cpSync(fixture, copy, { recursive: true })
@@ -28,7 +32,7 @@ after(() => rmSync(copy, { recursive: true, force: true }))
 async function run(title: string): Promise<string | undefined> {
   const step = guideSteps(copy).find(candidate => candidate.title === title)
   assert.ok(step, title)
-  return runGuideStep(copy, step)
+  return runGuideStep(copy, step, undefined, code)
 }
 
 test('slice 3b: a step passes when each line exits 0 and its output is what the doc:output block shows', async () => {
@@ -61,7 +65,7 @@ test('slice 3b review L3: the abort signal of the test stops a running step and 
   assert.equal(await runGuideStep(copy, step, controller.signal), 'line 2, "node tools/sleep.mjs": not started, the test was stopped')
 })
 
-test('slice 3b: the runner refuses at run time every line all.ts refuses, and runs no server or check step yet', async () => {
+test('slice 3b: the runner refuses at run time every line all.ts refuses, and runs no server step yet', async () => {
   assert.match(await run('docs/broken/refused.md step 1 (run)') ?? '', /^line 12, "node tools\/hello\.mjs \| tr a-z A-Z": refused: "\|" is read by a shell/)
   const step = (text: string): GuideStep => ({ doc: 'docs/x.md', line: 1, title: 'x', role: 'run', commands: [{ line: 2, text }], cwd: '.', timeout: 5 })
   for (const [text, reason] of [
@@ -76,9 +80,79 @@ test('slice 3b: the runner refuses at run time every line all.ts refuses, and ru
     ['git status', 'git may appear only in a doc:ci block'],
     ['sh -c true', 'sh may appear only in a doc:ci block'],
   ] as const) assert.equal((await runGuideStep(copy, step(text)))?.startsWith(`line 2, "${text}": refused: ${reason}`), true, text)
-  assert.equal(await run('docs/broken/tags.md step 4 (server)'), 'no server runner is built yet (slices 3c and 3e)')
-  assert.equal(await run('docs/broken/tags.md step 5 (check)'), 'no check runner is built yet (slices 3c and 3e)')
+  assert.equal(await run('docs/broken/tags.md step 4 (server)'), 'no server runner is built yet (slice 3e)')
+  assert.equal(await run('docs/broken/tags.md step 6 (check)'), 'refused: no checker named "nothing" is registered')
   assert.equal(await run('docs/broken/tags.md step 3 (run)'), 'the block holds no command')
+})
+
+// Issue #256 (slice 3c): the named checkers hold a guide's snippets to this repository's code.
+test('slice 3c: event-envelope fails a missing field, a wrong type, an unknown field, a wrong version or type, and bad JSON', async () => {
+  assert.equal(await run('docs/checks/envelope.md step 1 (check)'), 'line 11: the envelope lacks "correlationId"; newEvent() always sets it')
+  assert.equal(await run('docs/checks/envelope.md step 2 (check)'), [
+    'line 28: "occurredAt" is "soon", not a whole number (DomainEvent.occurredAt: number)',
+    'line 30: "causationId" is 7, not a string or null (DomainEvent.causationId: string | null)',
+    'line 32: "payload" is [], not a JSON object (DomainEvent.payload: Readonly<Record<string, unknown>>)',
+  ].join('\n'))
+  assert.equal(await run('docs/checks/envelope.md step 3 (check)'),
+    'line 45: "traceId" is not an envelope field; newEvent() returns eventId, type, schemaVersion, occurredAt, aggregateId, causationId, correlationId, payload')
+  assert.equal(await run('docs/checks/envelope.md step 4 (check)'), [
+    'line 54: "schemaVersion" is 2; newEvent() publishes version 1',
+    'line 53: "type" is "BookTeleported", which no module manifest in apps/node/src publishes (read by the G3 manifest reader)',
+  ].join('\n'))
+  assert.match(await run('docs/checks/envelope.md step 5 (check)') ?? '', /^the example is not JSON: /)
+  assert.equal(await run('docs/broken/tags.md step 5 (check)'),
+    'line 52: the envelope lacks "eventId", "type", "schemaVersion", "occurredAt", "aggregateId", "causationId", "correlationId", "payload"; newEvent() always sets them')
+  // A right envelope passes: the fields, types and version newEvent() builds, and a type a module publishes.
+  assert.equal(await run('docs/checks/envelope.md step 6 (check)'), undefined)
+  // Without the app code handed in, the checker refuses rather than pass.
+  const right = guideSteps(copy).find(step => step.title === 'docs/checks/envelope.md step 6 (check)')
+  assert.ok(right)
+  assert.equal(await runGuideStep(copy, right), 'refused: the runner was given no app code; docs-guides.test.ts passes newEvent() from apps/node/src/commons/event.ts')
+})
+
+test('slice 3c review L2: the payload may abbreviate the publisher\'s payload type, never add or misspell a key', async () => {
+  assert.equal(await run('docs/checks/envelope.md step 7 (check)'), [
+    'line 89: the payload key "patronID" is not a field of BookPlacedOnHold (apps/node/src/lending/patron/domain/events.ts: patronId, bookId, libraryBranchId, till)',
+    'line 89: the payload key "colour" is not a field of BookPlacedOnHold (apps/node/src/lending/patron/domain/events.ts: patronId, bookId, libraryBranchId, till)',
+  ].join('\n'))
+  // An event whose publisher declares no payload type in a domain/events.ts cannot be the example.
+  assert.equal(await run('docs/checks/envelope.md step 8 (check)'),
+    'line 102: no apps/node/src/**/domain/events.ts declares the payload type BookDuplicateHoldFound, so its payload cannot be checked')
+})
+
+test('slice 3c review L1: the guide\'s example is a root BookPlacedOnHold, as the use case publishes it (causationId null)', () => {
+  const page = readFileSync(path.join(repo, 'docs/contract-format.md'), 'utf8')
+  const block = /```json doc:check=event-envelope\n([\s\S]*?)\n```/.exec(page)?.[1]
+  assert.ok(block)
+  const example = JSON.parse(block) as { type: string; causationId: unknown }
+  assert.deepEqual([example.type, example.causationId], ['BookPlacedOnHold', null])
+  const useCase = readFileSync(path.join(repo, 'apps/node/src/lending/patron/application/place-on-hold.ts'), 'utf8')
+  assert.match(useCase, /publishPatronEvent\(\s*ports,\s*'BookPlacedOnHold',[^()]*,\s*null,\s*\)/)
+})
+
+test('slice 3c: contract-markers fails a marker the contract reader refuses or no linked page holds', async () => {
+  assert.equal(await run('docs/checks/markers.md step 1 (check)'),
+    'line 12: the contract reader refuses "%% contract modules" in a flowchart diagram: malformed contract marker')
+  assert.equal(await run('docs/checks/markers.md step 2 (check)'),
+    'line 15: "%% test: place-on-hold" follows no "%% contract: ..." example; a sequence diagram carries "%% contract: flow" then "%% test: <flow>"')
+  assert.equal(await run('docs/checks/markers.md step 3 (check)'),
+    'line 18: the contract reader refuses "%% contract: flow" in a flowchart diagram: flowchart contract must not be named "flow"')
+  assert.equal(await run('docs/checks/markers.md step 4 (check)'),
+    'line 21: the contract reader refuses "%% contract: flow" with "%% test: Place_On_Hold" in a sequence diagram: third line must be "%% test: <flow-name>", the file\'s name (Place_On_Hold)')
+  assert.equal(await run('docs/checks/markers.md step 5 (check)'), [
+    'line 24: no page the paragraph links to (docs/checks/flows/place-on-hold.md) holds a flowchart contract "catalogue"',
+    'line 25: no page the paragraph links to (docs/checks/flows/place-on-hold.md) holds a sequence contract "flow" for flow "return-book"',
+  ].join('\n'))
+  assert.equal(await run('docs/checks/markers.md step 6 (check)'), 'line 27: the paragraph after the marker shows no Mermaid marker (`%% ...`) in inline code')
+  assert.equal(await run('docs/checks/markers.md step 7 (check)'), undefined)
+})
+
+test('slice 3c: docs/contract-format.md is a current guide whose two checks run as its steps', () => {
+  assert.deepEqual(guideSteps(repo).filter(step => step.doc === 'docs/contract-format.md').map(step => [step.title, step.check?.name]), [
+    ['docs/contract-format.md step 1 (check)', 'contract-markers'],
+    ['docs/contract-format.md step 2 (check)', 'event-envelope'],
+  ])
+  assert.match(readFileSync(path.join(repo, 'docs/contract-format.md'), 'utf8'), /^status: current$/m)
 })
 
 test('slice 3b: a step that writes into the checkout is caught by ci.yml\'s clean-checkout proof after the Tests step', async () => {
@@ -105,6 +179,7 @@ test('slice 3b: end to end, every guide step is a test in the JUnit report, and 
   try {
     cpSync(fixture, root, { recursive: true })
     rmSync(path.join(root, 'docs/broken'), { recursive: true })
+    rmSync(path.join(root, 'docs/checks'), { recursive: true })
     for (const page of ['lines', 'fail', 'slow', 'wrong', 'loud', 'second', 'write']) rmSync(path.join(root, `docs/runtime/${page}.md`))
     // The loop at the top of this file, pointed at the copy.
     const runner = pathToFileURL(path.join(import.meta.dirname, 'docs-guides.ts')).href

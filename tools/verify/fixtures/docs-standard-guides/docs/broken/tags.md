@@ -78,3 +78,13 @@ hello from a guide
 
 ```text doc:run=x
 ```
+
+```text doc:check=event-envelope
+{}
+```
+
+```json doc:check=contract-markers
+{}
+```
+
+<!-- doc:check=contract-markers -->
