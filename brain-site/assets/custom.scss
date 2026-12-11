@@ -203,21 +203,38 @@ article .table-container > table {
   font-size: 0.9375rem;
 }
 
+// Every column keeps a minimum width, and words break only between words, so no column falls to one
+// character. A table wider than its card scrolls inside `.table-container`; the page never does.
 article .table-container :is(th, td) {
-  min-width: 0;
+  min-width: min(7rem, 22vw);
   padding: 0.65rem clamp(0.65rem, 2vw, 1.15rem);
   border-bottom: 1px solid var(--site-rule);
   line-height: 1.45;
+  overflow-wrap: break-word;
+  word-break: normal;
   text-align: left;
   vertical-align: top;
 }
 
+// The first column stays as narrow as its content allows and wraps between words and code spans.
 article .table-container :is(th, td):first-child {
   width: 1%;
+  min-width: min(7.5rem, 28vw);
+}
+
+// A two-column fact table keeps each plain label on one line.
+article .table-container :is(th, td):first-child:nth-last-child(2):not(:has(code)) {
+  min-width: 0;
   white-space: nowrap;
 }
 
-article .table-container :is(th, td):not(:first-child) {
+// Inline code and links break like the cell around them (Quartz lets inline code break anywhere).
+article .table-container :is(th, td) :is(code, a) {
+  overflow-wrap: inherit;
+}
+
+// The value column of a two-column table may break anywhere, so a long hash or path wraps in it.
+article .table-container :is(th, td):nth-child(2):last-child {
   overflow-wrap: anywhere;
 }
 

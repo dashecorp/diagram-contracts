@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
+// The verifier's own contract reader: plain TypeScript with no dependencies (node:fs, node:path, checked.ts), which
+// Node 24 runs directly, as the site workflow runs tools/verify/all.ts.
+import { loadContracts } from '../tools/verify/contracts.ts';
 
-const REPO = 'https://github.com/dashecorp/diagram-contracts';
+const REPO_SLUG = 'dashecorp/diagram-contracts';
+const REPO = `https://github.com/${REPO_SLUG}`;
 const ENGINEERING = 'https://brains.dashecorp.com/engineering/';
 const NAV = [
   '[Diagrams as Contract on dashecorp.com](https://www.dashecorp.com/rig/diagrams-as-contract/)',
@@ -14,7 +19,8 @@ const NAV = [
 const COMMIT = /^[a-f0-9]{40}$/;
 const PATH_ID = /^[a-z0-9_-]+(?:\/[a-z0-9_.-]+)*$/;
 export const cell = (value) => value.replace(/\s+/g, ' ').replace(/[\\|]/g, '\\$&').trim();
-const label = (value) => value.replace(/[\\[\]`*_~]/g, '\\$&');
+// A link label: Markdown's marks and `|` (labels also go into table cells) are escaped.
+const label = (value) => value.replace(/[\\[\]`*_~|]/g, '\\$&');
 const encodePath = (path) => path.split('/').map((part) =>
   encodeURIComponent(part).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
 const relativeLink = (from, to) => encodePath(posix.relative(posix.dirname(from), to));
@@ -79,7 +85,10 @@ const autolink = /<(?<auto>[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]+)>/.source;
 const plainHttp = /(?<![\w./])(?<http>http:\/\/[^\s<>]+|www\.[a-zA-Z0-9][^\s<>]*)/.source;
 const linkOrCode = new RegExp([codeSpan, definition, inlineLink, autolink, plainHttp].join('|'), 'gim');
 
-function linkTarget(written, file, siteFiles, commit) {
+// A relative link in a repository file, written from page `pageFile`: to a file that has a site page
+// (`pageOf(path, target)`), a relative link to that page; to any other file, the file at the build commit. Only HTTPS
+// and relative links inside the repository are allowed.
+function repositoryTarget(written, fromFile, pageFile, pageOf, commit) {
   const target = written.replace(/^<(.*)>$/, '$1');
   if (/^https:\/\/[^/\s\\][^\s\\]*$/i.test(target) && URL.canParse(target)) {
     return target.replace(/\(/g, '%28').replace(/\)/g, '%29');
@@ -91,15 +100,34 @@ function linkTarget(written, file, siteFiles, commit) {
     throw new Error(`expected an HTTPS or relative link: ${target}`);
   }
   if (!decoded) return written;
-  const to = posix.normalize(posix.join('brain', posix.dirname(file), decoded));
+  const to = posix.normalize(posix.join(posix.dirname(fromFile), decoded));
   if (to.startsWith('../') || to === '..') throw new Error(`link leaves the repository: ${target}`);
-  if (to === 'brain' || to === 'brain/') return `${relativeLink(file, 'index.md')}${suffix}`;
-  if (to.startsWith('brain/')) {
-    const page = siteFiles.get(to.slice('brain/'.length));
-    if (page) return `${relativeLink(file, page)}${suffix}`;
-    if (to.endsWith('.md')) throw new Error(`link has no site page: ${target}`);
-  }
+  const page = pageOf(to, target);
+  if (page) return `${relativeLink(pageFile, page)}${suffix}`;
   return `${REPO}/blob/${commit}/${encodePath(to)}${suffix}`;
+}
+
+// A brain page's link: to another site page stays relative; to a file elsewhere in the repository, the file at the
+// build commit. A Markdown file under brain/ with no site page fails.
+function linkTarget(written, file, siteFiles, commit) {
+  return repositoryTarget(written, posix.join('brain', file), file, (to, target) => {
+    if (to === 'brain' || to === 'brain/') return 'index.md';
+    if (!to.startsWith('brain/')) return undefined;
+    const page = siteFiles.get(to.slice('brain/'.length));
+    if (!page && to.endsWith('.md')) throw new Error(`link has no site page: ${target}`);
+    return page;
+  }, commit);
+}
+
+// A fence line: its marker and the rest of the line, or null. CommonMark does not open a backtick fence whose info
+// string holds a backtick (the line is prose), but the site kit's content gate (kit 1.4.3) would treat it as a fence
+// and leave the HTML after it unescaped. Outside a fence such a line is ambiguous, so the build refuses it (`opening`).
+function fenceMarker(line, opening) {
+  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  if (marker && opening && marker[1][0] === '`' && marker[2].includes('`')) {
+    throw new Error(`a backtick fence with a backtick in its info string, which CommonMark reads as prose and the site kit as a fence: ${JSON.stringify(line.slice(0, 60))}`);
+  }
+  return marker;
 }
 
 function rewriteLinks(text, rewrite) {
@@ -115,7 +143,7 @@ function rewriteLinks(text, rewrite) {
   let pending = [];
   let fence;
   for (const line of text.split('\n')) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = fenceMarker(line, !fence);
     if (fence) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
         fence = undefined;
@@ -139,7 +167,7 @@ function fences(lines) {
   const blocks = [];
   let open;
   lines.forEach((line, index) => {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = fenceMarker(line, !open);
     if (open) {
       if (marker && marker[1][0] === open.fence[0] && marker[1].length >= open.fence.length && !marker[2].trim()) {
         blocks.push({ ...open, end: index });
@@ -153,17 +181,40 @@ function fences(lines) {
   return blocks;
 }
 
+// Mermaid interaction statements, by their command syntax at the start of a statement (a line, or after `;`): a
+// flowchart `click <node> …`, and a sequence diagram's actor menus `link`, `links`, `properties` and `details`
+// `<actor>: …`. A message such as `Details->>Book: Get title` or `Details ->> Book: …` is not one. The word `click`
+// is also refused anywhere outside a `%%` comment line. The site does not try to strip these from a contract diagram;
+// it refuses the diagram, so the build fails.
+const INTERACTION = /^(?:click\s+[^\s\-=.<>]|(?:links?|properties|details)\s+[^\s\-=.<>:][^:]*:)/i;
+export function interactionLines(lines) {
+  return lines.flatMap((line, index) => {
+    if (/^\s*%%/.test(line)) return [];
+    // A quoted label is text, not a statement: `a["Receipt; details follow: paid"]` holds no command.
+    const statements = line.replace(/"[^"]*"/g, '""').split(';').map((s) => s.trim());
+    return /\bclick\b/i.test(line) || statements.some((s) => INTERACTION.test(s)) ? [index] : [];
+  });
+}
+
 // The site kit's content gate refuses `click` lines in a diagram. GitHub needs them in brain/README.md (its links
-// there), so the site drops them; the reader links under the diagram lead to the same places. With `source`, each
-// mermaid fence gets the kit's diagram-source marker naming that file and the fence's line in it, so the page's
-// caption and the drawn picture name the real source, not the generated page. Lines from..to of the text are kept.
+// there), so the site drops those standalone lines; the reader links under the diagram lead to the same places. Any
+// other interaction statement left in the diagram fails the build. With `source`, each mermaid fence gets the kit's
+// diagram-source marker naming that file and the fence's line in it, so the page's caption and the drawn picture name
+// the real source, not the generated page. Lines from..to of the text are kept.
 function siteLines(lines, source, from = 0, to = lines.length) {
   const drop = new Set();
   const marks = new Map();
   for (const { start, end, mermaid } of fences(lines)) {
     if (!mermaid) continue;
     if (source) marks.set(start, `<!-- diagram-source: ${source}#L${start + 1} -->`);
-    for (let index = start + 1; index < end; index++) if (/^\s*click\s/i.test(lines[index])) drop.add(index);
+    // A standalone click line, with or without a terminating `;`; a `;` with another statement after it is not dropped.
+    for (let index = start + 1; index < end; index++) if (/^\s*click\s[^;]*;?\s*$/i.test(lines[index])) drop.add(index);
+    const kept = [];
+    for (let index = start + 1; index < end; index++) if (!drop.has(index)) kept.push(index);
+    const left = interactionLines(kept.map((index) => lines[index]));
+    if (left.length) {
+      throw new Error(`${source ?? 'a diagram'}: line ${kept[left[0]] + 1}: an interaction statement (click, link, callback or href) the site cannot drop`);
+    }
   }
   return lines.slice(from, to).flatMap((line, offset) => {
     const index = from + offset;
@@ -224,12 +275,13 @@ function recordPage(record, filesById, references, targetFor) {
   ].join('\n');
 }
 
-function homePage(records, commit, evidence) {
+function homePage(records, commit, evidence, contracts = false) {
   const lines = [
     '# Diagram Contracts Brain', '',
     'This project brain records the decisions and findings behind Diagram Contracts, the Node and C# library implementations that share one set of architecture contracts.', '',
     'For people, follow Shared evidence from a project record to the corresponding Engineering Brain page or open the pinned file beside it.', '',
     `For AI agents, \`<alias>:<id>\` resolves to \`records/<id>.md\` in the repository and revision that [references.json](${REPO}/blob/${commit}/brain/references.json) names for the alias.`, '',
+    ...(contracts ? [CONTRACTS_HOME_LINE, ''] : []),
     evidence, '',
     `The diagram is drawn from [\`brain/README.md\`](${REPO}/blob/${commit}/brain/README.md) at this commit, without its \`click\` lines; the links above it lead to the same places.`, '',
   ];
@@ -243,7 +295,499 @@ function homePage(records, commit, evidence) {
   return lines.join('\n');
 }
 
-export function writePages(root, out, commit) {
+// ---------------------------------------------------------------------------------------------------------------
+// The Contracts section (optional; `--contracts`). The architecture contracts stay in docs/architecture/, not in the
+// brain: this section is generated from them at each build, with its own index page and folder (so its own tag),
+// one link from the home page, and nothing in the brain map or the record lists. Every trust fact on a page comes
+// from the repository at the build commit or from the verifier's output in the same CI run, never from prose.
+
+export const CONTRACTS_DIR = 'contracts';
+export const CONTRACTS_INDEX = `${CONTRACTS_DIR}/index.md`;
+const ARCHITECTURE = 'docs/architecture';
+const FLOWS = `${ARCHITECTURE}/flows`;
+const CONTRACTS_HOME_LINE = `The architecture contracts the gates hold both apps to are in the [Contracts](${CONTRACTS_INDEX}) section, generated from \`${ARCHITECTURE}/\` at this commit. They are repository files, not brain records, so the lists below leave them out.`;
+const RUN_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/;
+
+// Each gate, the file that does its check, and what it compares.
+export const GATES = {
+  G1: { name: 'G1 modules', checker: 'tools/verify/g1-modules.ts', port: 'Node' },
+  G2: { name: 'G2 layers', checker: 'tools/verify/g2-layers.ts', port: 'Node' },
+  G3: { name: 'G3 events', checker: 'tools/verify/g3-events.ts', port: 'Node' },
+  G4: { name: 'G4 data', checker: 'tools/verify/g4-data.ts', port: 'Node' },
+  G6: { name: 'G6 clones', checker: 'tools/verify/g6-clones.ts', port: 'Node' },
+  G8: { name: 'G8 standards', checker: 'tools/verify/g8-standards.ts', port: 'Node' },
+  G5: { name: 'G5 flows', checker: 'tools/verify/flows.ts', port: 'Node and C#' },
+  DOTNET: { name: 'DOTNET', checker: 'tools/verify/dotnet-extract.ts', port: 'C#' },
+  PARITY: { name: 'PARITY', checker: 'tools/verify/test-parity.ts', port: 'Node and C#' },
+};
+
+// The four flowchart contracts, in reading order, and the gate each `%% contract: <name>` diagram belongs to.
+const FLOWCHARTS = [
+  { file: `${ARCHITECTURE}/modules.md`, page: `${CONTRACTS_DIR}/modules.md`, gate: 'G1', names: ['modules', 'lending-components'] },
+  { file: `${ARCHITECTURE}/layers.md`, page: `${CONTRACTS_DIR}/layers.md`, gate: 'G2', names: ['layers'] },
+  { file: `${ARCHITECTURE}/events.md`, page: `${CONTRACTS_DIR}/events.md`, gate: 'G3', names: ['events'] },
+  { file: `${ARCHITECTURE}/data.md`, page: `${CONTRACTS_DIR}/data.md`, gate: 'G4', names: ['data'] },
+];
+
+// The diagrams each port of the verifier reports edges for (tools/verify/engine/node-model.ts: the module chart, each
+// component chart, the event chart; engine/dotnet-extraction.ts: the same and the data chart). Other combinations,
+// such as Node data or either port's layers, are left out on purpose and show "not reported".
+export const REPORTED_EDGES = { Node: ['modules', 'lending-components', 'events'], 'C#': ['modules', 'lending-components', 'events', 'data'] };
+// The Node gate whose count must include an edge the code has and the diagram does not ("N not designed": the
+// verifier's own rendering says "the gates fail on these", tools/verify/engine/model-format.ts).
+const NODE_EDGE_GATE = { modules: 'G1', 'lending-components': 'G1', events: 'G3' };
+// The summaries of the repository run (`npm run verify`: the Node gates with G6 and G8, then the C# app).
+const NODE_SUMMARY = /^G1: ([0-9]+) violation\(s\); G2: ([0-9]+) violation\(s\); G3: ([0-9]+) violation\(s\); G4: ([0-9]+) violation\(s\); G6: ([0-9]+) violation\(s\); G8: ([0-9]+) violation\(s\)$/;
+const DOTNET_SUMMARY = /^DOTNET: ([0-9]+) violation\(s\); PARITY: ([0-9]+) violation\(s\)$/;
+// A line that starts with a gate's name and a colon is a summary line and must have the exact form above.
+const SUMMARY_PREFIX = /^(?:G[0-9]+|DOTNET|PARITY)\s*:/;
+const EDGE_ROW = /^design vs code: (?:(dotnet) )?([a-z0-9-]+) ([0-9]+)\/([0-9]+) edges built(?: \(([1-9][0-9]*) not designed\))?$/;
+// A violation line of a gate: `<gate> <file>:<line>: <message>` (tools/verify/engine/report.ts).
+// A file name may hold spaces. Any line that starts with a gate name and a space is a violation line and must have
+// this form, so a line of another gate (G5, G7) or of another shape is refused rather than ignored.
+const DETAIL = /^(G1|G2|G3|G4|G6|G8|DOTNET) (.+?):([0-9]+): (.*)$/;
+const DETAIL_PREFIX = /^(?:G[0-9]+|DOTNET) /;
+// PARITY's one informational line; every other `PARITY ` line is one discrepancy record (engine/report.ts).
+const PARITY_SKIPPED = /^PARITY skipped [0-9]+ Node tests with computed names$/;
+// A C# violation that names its diagram (engine/dotnet-extraction.ts `judge`): "<kind> edge not in <diagram>: <edge>"
+// or "table not in <diagram>: <edge>", one for each edge the code has and the diagram does not. Any other C#
+// violation names no contract.
+const DOTNET_EDGE = /^(?:(?:module|component|event) edge|table) not in ([a-z0-9-]+): /;
+// Other C# violations that name a diagram, and so count against its contract, but are not an edge row's
+// "not designed" edge: a layer reference (engine/dotnet-extraction.ts, CS-layer-edge) and a table list entry
+// (CS-table-list).
+const DOTNET_NAMED = [DOTNET_EDGE, /^layer reference not in ([a-z0-9-]+): /, / lists a table not in ([a-z0-9-]+): /];
+
+// The verifier's report (`npm run verify`, tools/verify/all.ts), read strictly. It must have: one inventory line first
+// (with `contracts`, the number of contract diagrams in docs/architecture/); one Node summary with G1-G4, G6 and G8;
+// at most one C# summary (DOTNET and PARITY), with exactly one PARITY "skipped" line; as many violation lines per gate
+// as its count (PARITY: discrepancy records); exactly one edge row for each diagram and port in REPORTED_EDGES (C#
+// only with the C# summary). The rows must agree with each other and with the counts: both ports give a shared
+// diagram the same number of designed edges, and every "not designed" edge is a violation of the diagram's gate (Node:
+// at least that many in G1 or G3; C#: exactly that many DOTNET lines naming the diagram). Fewer edges built than
+// designed is not a violation: the gates allow a designed edge the code does not have yet. Anything else refuses the
+// whole report, so a truncated, mixed or contradictory report cannot look clean.
+export function parseVerify(text, { contracts } = {}) {
+  const fail = (why) => { throw new Error(`the verify result is not a complete run: ${why}`); };
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const inventory = lines.filter((line) => line.startsWith('contracts:'));
+  if (!inventory.length) fail('no "contracts: N parsed" line');
+  if (inventory.length > 1) fail(`${inventory.length} "contracts:" lines`);
+  const parsed = /^contracts: ([1-9][0-9]*) parsed$/.exec(inventory[0]);
+  if (!parsed) fail('the "contracts:" line does not say "contracts: N parsed" with N above zero');
+  if (lines.find((line) => line.trim()) !== inventory[0]) fail('the "contracts: N parsed" line is not first');
+  const count = Number(parsed[1]);
+  if (contracts !== undefined && count !== contracts) fail(`it parsed ${count} contracts; docs/architecture/ has ${contracts}`);
+
+  const violations = new Map();
+  const set = (gate, n) => {
+    if (violations.has(gate)) fail(`two ${gate} counts`);
+    violations.set(gate, Number(n));
+  };
+  const details = new Map();
+  const add = (gate) => details.set(gate, (details.get(gate) ?? 0) + 1);
+  const dotnetNamed = new Map();
+  const dotnetEdges = new Map();
+  const bump = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
+  const edges = new Map();
+  let skippedLines = 0;
+  // Every line must be one of the report's forms: blank, the inventory, a summary, a violation line, a PARITY line or
+  // an edge row. Anything else (a `G1-container …` finding, a `--without …` note, an error) refuses the report.
+  for (const line of lines) {
+    if (line === '' || line === inventory[0]) continue;
+    if (/^G1, G2, G3, G4:/.test(line)) fail('the Node gates did not run (no source)');
+    if (SUMMARY_PREFIX.test(line)) {
+      const node = NODE_SUMMARY.exec(line);
+      const dotnet = DOTNET_SUMMARY.exec(line);
+      if (node) {
+        ['G1', 'G2', 'G3', 'G4', 'G6', 'G8'].forEach((gate, i) => set(gate, node[i + 1]));
+      } else if (dotnet) {
+        set('DOTNET', dotnet[1]);
+        set('PARITY', dotnet[2]);
+      } else {
+        fail(`a malformed summary line: ${JSON.stringify(line.slice(0, 80))}`);
+      }
+      continue;
+    }
+    const detail = DETAIL.exec(line);
+    if (!detail && DETAIL_PREFIX.test(line)) fail(`a malformed violation line: ${JSON.stringify(line.slice(0, 80))}`);
+    if (detail) {
+      add(detail[1]);
+      if (detail[1] === 'DOTNET') {
+        const named = DOTNET_NAMED.map((re) => re.exec(detail[4])?.[1]).find(Boolean);
+        if (named) bump(dotnetNamed, named);
+        const edge = DOTNET_EDGE.exec(detail[4])?.[1];
+        if (edge) bump(dotnetEdges, edge);
+      }
+      continue;
+    }
+    if (line.startsWith('PARITY ')) {
+      if (PARITY_SKIPPED.test(line)) skippedLines++;
+      else add('PARITY');
+      continue;
+    }
+    if (!line.startsWith('design vs code:')) fail(`a line the report does not have: ${JSON.stringify(line.slice(0, 80))}`);
+    const m = EDGE_ROW.exec(line);
+    if (!m) fail(`a malformed edge row: ${JSON.stringify(line.slice(0, 80))}`);
+    const port = m[1] ? 'C#' : 'Node';
+    const key = `${port}:${m[2]}`;
+    const [built, designed] = [Number(m[3]), Number(m[4])];
+    if (!REPORTED_EDGES[port].includes(m[2])) fail(`an edge row for ${key}, which the verifier does not report`);
+    if (edges.has(key)) fail(`two edge rows for ${key}`);
+    if (built > designed) fail(`${key}: ${built} built of ${designed} designed`);
+    edges.set(key, { built, designed, notDesigned: Number(m[5] ?? 0) });
+  }
+  if (!violations.has('G1')) fail('no G1 count (no Node summary with G1-G4, G6 and G8)');
+  const csharp = violations.has('DOTNET');
+  const csharpRows = skippedLines > 0 || details.has('DOTNET') || details.has('PARITY') || [...edges.keys()].some((k) => k.startsWith('C#:'));
+  if (!csharp && csharpRows) fail('C# rows without the C# summary');
+  if (csharp && skippedLines !== 1) fail(`${skippedLines} PARITY "skipped" lines`);
+  for (const [gate, n] of details) {
+    if (violations.get(gate) !== n) fail(`${n} ${gate} violation line(s), but the summary counts ${violations.get(gate) ?? 'none'}`);
+  }
+  for (const [gate, n] of violations) {
+    if (n !== (details.get(gate) ?? 0)) fail(`the summary counts ${n} ${gate} violation(s), but the report lists ${details.get(gate) ?? 0}`);
+  }
+  for (const port of csharp ? ['Node', 'C#'] : ['Node']) {
+    for (const name of REPORTED_EDGES[port]) if (!edges.has(`${port}:${name}`)) fail(`no edge row for ${port}:${name}`);
+  }
+  for (const name of REPORTED_EDGES.Node) {
+    const [node, cs] = [edges.get(`Node:${name}`), edges.get(`C#:${name}`)];
+    if (cs && node.designed !== cs.designed) fail(`${name}: Node counts ${node.designed} designed edges, C# ${cs.designed}`);
+    const gate = NODE_EDGE_GATE[name];
+    if (node.notDesigned > violations.get(gate)) fail(`Node:${name}: ${node.notDesigned} not designed, but ${gate} counts ${violations.get(gate)} violation(s)`);
+  }
+  for (const name of csharp ? REPORTED_EDGES['C#'] : []) {
+    const { notDesigned } = edges.get(`C#:${name}`);
+    const named = dotnetEdges.get(name) ?? 0;
+    if (notDesigned !== named) fail(`C#:${name}: ${notDesigned} not designed, but ${named} DOTNET edge violation(s) name it`);
+  }
+  return { contracts: count, violations, edges, dotnetNamed };
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const edgeText = (e) => `${e.built} of ${e.designed} edges built${e.notDesigned ? ` (${e.notDesigned} not designed)` : ''}`;
+function edgeLine(verify, name) {
+  const parts = ['Node', 'C#'].map((port) => {
+    const e = verify.edges.get(`${port}:${name}`);
+    return `${port} ${e ? edgeText(e) : 'not reported'}`;
+  });
+  return `${name}: ${parts.join(', ')}`;
+}
+
+
+// The repository paths a Markdown text links to (relative links only), for backlinks.
+function linkedPaths(text, fromFile) {
+  const found = new Set();
+  rewriteLinks(text, (written) => {
+    const target = written.replace(/^<(.*)>$/, '$1');
+    const [, path] = /^([^?#]*)/.exec(target);
+    if (!path || /^[a-z][a-z0-9+.-]*:|^\//i.test(path)) return written;
+    let decoded;
+    try { decoded = decodeURIComponent(path); } catch { return written; }
+    found.add(posix.normalize(posix.join(posix.dirname(fromFile), decoded)).replace(/\/$/, ''));
+    return written;
+  });
+  return found;
+}
+
+function frontmatterOf(text, file) {
+  const lines = text.split('\n');
+  if (lines[0] !== '---') throw new Error(`${file}: expected front matter`);
+  const end = lines.indexOf('---', 1);
+  if (end < 0) throw new Error(`${file}: front matter is not closed`);
+  const fields = new Map();
+  for (const line of lines.slice(1, end)) {
+    const m = /^([a-z_]+):\s*(.*)$/.exec(line);
+    if (m) fields.set(m[1], m[2].trim());
+  }
+  return { fields, end };
+}
+
+// A mermaid block's contract name, as the verifier reads it (tools/verify/contracts.ts): the block's second line is
+// `%% contract: <name>`. No marker (or `%% example`) makes the block an illustration. A marker anywhere else in the
+// block, or a malformed one, is refused, so a page cannot attribute checks to the wrong diagram.
+function contractName(inner, file, at) {
+  const second = inner[1]?.trim() ?? '';
+  const marker = /^%% contract: ([a-z0-9-]+)$/.exec(second);
+  if (!marker && second.startsWith('%%') && /contract/i.test(second)) throw new Error(`${file}:${at + 2}: a malformed contract marker`);
+  if (inner.some((line, i) => i !== 1 && /%%.*contract:/i.test(line))) throw new Error(`${file}: the diagram at line ${at} has a contract marker that is not its second line`);
+  return marker?.[1] ?? null;
+}
+
+// Every mermaid block of a contract file with its contract name and its `%% test:` name (third line, flows), read
+// with the one fence grammar the pages use (CommonMark: up to three spaces in, ``` or ~~~ of three or more, closed by
+// the same character at least as long). The inventory count and the pages both come from this list, so a diagram the
+// site shows as a contract is always one the generator counted; a fence the verifier does not read (it takes only an
+// unindented "```mermaid") then makes the count differ from the verifier's, and the report is refused.
+function contractBlocks(lines, file) {
+  return fences(lines).filter(({ mermaid }) => mermaid).map((block) => {
+    const inner = lines.slice(block.start + 1, block.end);
+    // The verifier closes a fence on any line that is a fence marker after trimming, at any indent; CommonMark only
+    // at up to three spaces. Such a line inside a block would let the page show lines the verifier never read.
+    const inside = inner.findIndex((line) => /^\s*(`{3,}|~{3,})\s*$/.test(line));
+    if (inside >= 0) throw new Error(`${file}:${block.start + 2 + inside}: a fence marker inside the diagram that opens at line ${block.start + 1}; the verifier and the site would end the diagram at different lines`);
+    const test = /^%% test: ([a-z][a-z0-9-]*)$/.exec(inner[2]?.trim() ?? '')?.[1] ?? null;
+    return { ...block, inner, name: contractName(inner, file, block.start + 1), test };
+  });
+}
+
+// A contract file as a site page body: its own H1 first (under the same link policy as the rest), then the given
+// facts, then the rest of the file. Each mermaid fence gets a diagram-source marker with its line in the file. A
+// diagram with an interaction statement fails the build; a diagram the site kit would still refuse (another type, say)
+// is not drawn, and a fixed line links to it on GitHub instead. `after(name)` gives the line to put under a drawn
+// diagram whose contract name is `name`; an illustration gets a line that no gate checks it. `marked` lists every
+// contract diagram, drawn or not, for the caller to compare with the expected ones.
+function contractBody(file, text, page, facts, { commit, pageOf, after }) {
+  const lines = text.split('\n');
+  const { end: fmEnd } = frontmatterOf(text, file);
+  const h1 = lines.findIndex((line, index) => index > fmEnd && /^# /.test(line));
+  if (h1 < 0) throw new Error(`${file}: no "# " heading`);
+  const all = contractBlocks(lines, file);
+  // The page starts at the H1, so a diagram above it would be counted but not shown.
+  const above = all.find(({ start }) => start < h1);
+  if (above) throw new Error(`${file}: the diagram at line ${above.start + 1} is above the page heading, so the page would not show it`);
+  const blocks = new Map(all.map((block) => [block.start, block]));
+  const out = [''];
+  const marked = all.flatMap(({ name }) => (name ? [name] : []));
+  const skipped = [];
+  for (let index = h1 + 1; index < lines.length; index++) {
+    const block = blocks.get(index);
+    if (!block) { out.push(lines[index]); continue; }
+    const { inner, name } = block;
+    const clicks = interactionLines(inner);
+    if (clicks.length) {
+      throw new Error(`${file}:${block.start + 2 + clicks[0]}: an interaction statement (click, link, callback or href) in a diagram; the site refuses the diagram`);
+    }
+    const atGitHub = `${REPO}/blob/${commit}/${encodePath(file)}#L${block.start + 1}`;
+    if (diagramProblems(inner.join('\n')).length) {
+      skipped.push(block.start + 1);
+      out.push(`*This diagram is not drawn on this site, because the site kit refuses it. [Shown on GitHub](${atGitHub}).*`);
+    } else {
+      out.push(`<!-- diagram-source: ${file}#L${block.start + 1} -->`, ...lines.slice(block.start, block.end + 1));
+      const line = name ? after(name) : '*An illustration, not a contract: no gate checks this diagram.*';
+      if (line) out.push('', line);
+    }
+    index = block.end;
+  }
+  const rewrite = (target) => repositoryTarget(target, file, page, pageOf, commit);
+  const rest = rewriteLinks(out.join('\n'), rewrite);
+  const heading = rewriteLinks(lines[h1], rewrite);
+  const body = [heading, '', ...facts, rest].join('\n');
+  return { body, marked, skipped, title: heading.slice(2).replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1').trim() };
+}
+
+// The contract diagrams of a file must be exactly the expected ones: each once, none missing, none extra.
+function expectMarked(file, marked, expected) {
+  const found = [...marked].sort();
+  const want = [...expected].sort();
+  if (found.join(',') !== want.join(',')) {
+    throw new Error(`${file}: expected the contract diagrams ${want.join(', ') || 'none'}, found ${found.join(', ') || 'none'}`);
+  }
+}
+
+// The contract diagrams of docs/architecture/, checked by identity: the blocks the pages show as contracts
+// (contractBlocks, the CommonMark fence grammar) must be exactly the ones the verifier's own reader
+// (tools/verify/contracts.ts loadContracts) parses, as (file, fence line, name). A fence one grammar sees and the
+// other does not cannot then put a diagram the gates never read on a page as enforced, even if the counts match.
+// Returns their number, which the verify report's "contracts: N parsed" must equal.
+function countContracts(root) {
+  const key = (file, line, name) => `${file}#L${line} ${name}`;
+  const shown = markdownFiles(root, ARCHITECTURE).flatMap((file) => contractBlocks(readPage(root, file).split('\n'), file)
+    .filter(({ name }) => name).map(({ start, name }) => key(file, start + 1, name)));
+  let parsed;
+  try {
+    parsed = loadContracts(join(root, ARCHITECTURE));
+  } catch (error) {
+    throw new Error(`the verifier's contract reader refuses docs/architecture/: ${error.message}`, { cause: error });
+  }
+  const read = parsed.map(({ file, line, name }) => key(relative(root, file).split(sep).join('/'), line, name));
+  const missing = read.filter((k) => !shown.includes(k));
+  const extra = shown.filter((k) => !read.includes(k));
+  if (missing.length || extra.length || shown.length !== read.length) {
+    throw new Error(`the site's contract diagrams differ from the verifier's: ${[...extra.map((k) => `only the site: ${k}`), ...missing.map((k) => `only the verifier: ${k}`)].join('; ') || 'a repeated diagram'}`);
+  }
+  return shown.length;
+}
+
+function citedBy(contractFile, citations, pageFile) {
+  const records = citations.get(contractFile) ?? [];
+  if (!records.length) return 'No brain record links to this contract yet';
+  return records.map(({ title, file }) => `[${label(title)}](${relativeLink(pageFile, file)})`).join(' · ');
+}
+
+const gateLink = (gate, commit) => `[${GATES[gate].name}](${REPO}/blob/${commit}/${GATES[gate].checker})`;
+const pascal = (name) => name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('');
+
+export function contractPages(root, commit, { verify, runUrl, repository = REPO_SLUG }, records) {
+  if (typeof verify !== 'string') throw new Error('the Contracts section needs the verify result of this run (--verify)');
+  if (!RUN_URL.test(runUrl ?? '')) throw new Error('the Contracts section needs this run\'s URL (--run-url https://github.com/<owner>/<repo>/actions/runs/<id>)');
+  // The pages link this repository's files and commit, so the run must be this repository's too.
+  if (repository !== REPO_SLUG) throw new Error(`the Contracts section is built for ${REPO_SLUG}, not ${repository}`);
+  if (!runUrl.startsWith(`https://github.com/${REPO_SLUG}/actions/runs/`)) throw new Error(`the run URL is not a run of ${REPO_SLUG}: ${runUrl}`);
+  // The report is read first; its inventory is checked against the contract diagrams after the pages are built (in
+  // memory: nothing is written before this function returns), so the page checks give their own, plainer errors.
+  const result = parseVerify(verify);
+  const read = (file) => readPage(root, file);
+  for (const gate of Object.values(GATES)) {
+    if (!existsSync(join(root, gate.checker))) throw new Error(`the checker ${gate.checker} is missing`);
+  }
+  const flowFiles = markdownFiles(root, FLOWS);
+  const flowNames = new Map();
+  const flows = flowFiles.map((file) => {
+    const name = posix.basename(file, '.md');
+    if (flowNames.has(name.toLowerCase())) throw new Error(`two flows share the page name ${name}: ${flowNames.get(name.toLowerCase())} and ${file}`);
+    flowNames.set(name.toLowerCase(), file);
+    const text = read(file);
+    const pilot = frontmatterOf(text, file).fields.get('pilot');
+    if (pilot !== 'yes' && pilot !== 'no') throw new Error(`${file}: the front matter must say "pilot: yes" or "pilot: no"`);
+    // The flow test files come from the diagram's `%% test:` marker, which names the recorded test; the verifier
+    // requires it to be the file's name, and so does the site.
+    const marked = contractBlocks(text.split('\n'), file).filter(({ name: n }) => n);
+    expectMarked(file, marked.map(({ name: n }) => n), ['flow']);
+    const { test } = marked[0];
+    if (test !== name) throw new Error(`${file}: the flow diagram's third line says "%% test: ${test ?? ''}", not "%% test: ${name}" (the file's name)`);
+    return { file, name, test, page: `${CONTRACTS_DIR}/flows/${name}.md`, pilot: pilot === 'yes' };
+  });
+  const pages = new Map([[ARCHITECTURE, CONTRACTS_INDEX], [FLOWS, CONTRACTS_INDEX],
+    ...FLOWCHARTS.map(({ file, page }) => [file, page]), ...flows.map(({ file, page }) => [file, page])]);
+  const pageOf = (path) => pages.get(path.replace(/\/$/, ''));
+
+  // Backlinks: a record cites a contract when its body, or a source file it lists, links to the contract's file.
+  const citations = new Map();
+  for (const { file, data, body } of records) {
+    const paths = linkedPaths(body, `brain/${file}`);
+    for (const { path } of data.sources ?? []) {
+      const source = posix.normalize(posix.join('brain', posix.dirname(file), path));
+      if (source.startsWith('brain/sources/') && existsSync(join(root, source))) {
+        for (const p of linkedPaths(read(source), source)) paths.add(p);
+      }
+    }
+    for (const p of paths) {
+      if (!pages.has(p)) continue;
+      const list = citations.get(p) ?? [];
+      if (!list.some((r) => r.file === file)) list.push({ title: data.title, file });
+      citations.set(p, list);
+    }
+  }
+
+  const run = `[${runUrl.split('/').at(-1)}](${runUrl})`;
+  const sourceRow = (file) => `| Source | [\`${file}\`](${REPO}/blob/${commit}/${encodePath(file)}) at \`${commit}\` |`;
+  const out = new Map();
+  const rows = [];
+  const portsChecked = new Set();
+
+  for (const contract of FLOWCHARTS) {
+    const gates = [contract.gate, 'DOTNET'];
+    const own = result.violations.get(contract.gate);
+    const csharp = result.violations.has('DOTNET');
+    const dotnetAll = result.violations.get('DOTNET') ?? 0;
+    // A C# violation counts against this contract only when its message names one of this contract's diagrams; the
+    // C# app's total is shown at gate level (the index's Gates table).
+    const dotnetHere = contract.names.reduce((n, name) => n + (result.dotnetNamed.get(name) ?? 0), 0);
+    const failing = [...(own > 0 ? [`${contract.gate} ${plural(own, 'violation')}`] : []),
+      ...(dotnetHere > 0 ? [`DOTNET ${plural(dotnetHere, 'violation')} naming this contract's diagrams`] : [])];
+    const clean = [`${contract.gate} 0 violations`, ...(csharp && !dotnetAll ? ['DOTNET 0 violations'] : [])];
+    const others = dotnetAll - dotnetHere;
+    const elsewhere = csharp && others > 0
+      ? `; the C# app has ${plural(others, 'other DOTNET violation')}, which name${others === 1 ? 's' : ''} no diagram of this contract (see the Gates table on the Contracts index)`
+      : '';
+    const status = failing.length
+      ? `Enforced, failing in this run: ${failing.join(', ')}${elsewhere}`
+      : `Enforced: ${clean.join(', ')} in this run${elsewhere}${csharp ? '' : '; no C# result in this run'}`;
+    const ports = csharp ? 'Node and C#' : 'Node only (no C# result in this run)';
+    const after = (name) => (contract.names.includes(name) ? `Design vs code in this run: ${edgeLine(result, name).replace(/^[^:]+: /, '')}.` : null);
+    const facts = [
+      '| Fact | Value |', '|---|---|',
+      sourceRow(contract.file),
+      `| Gates | ${gates.map((g) => gateLink(g, commit)).join(' · ')} |`,
+      `| Ports checked | ${ports} |`,
+      `| Status | ${cell(status)} |`,
+      `| Design vs code | ${cell(contract.names.map((n) => edgeLine(result, n)).join(' · '))} |`,
+      `| CI run | ${run} |`,
+      `| Cited by | ${citedBy(contract.file, citations, contract.page)} |`,
+    ];
+    const { body, marked, skipped, title } = contractBody(contract.file, read(contract.file), contract.page, facts, { commit, pageOf, after });
+    expectMarked(contract.file, marked, contract.names);
+    out.set(contract.page, body);
+    const short = (name, port) => {
+      const e = result.edges.get(`${port}:${name}`);
+      return e ? `${e.built}/${e.designed}` : '—';
+    };
+    const edges = contract.names.map((n) => `${n} ${short(n, 'Node')} · ${short(n, 'C#')}`).join('; ');
+    rows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, contract.page)})${failing.length ? ' (failing)' : ''} | ${gates.join(', ')} | ${cell(edges)}${skipped.length ? ` (lines ${skipped.join(', ')} not drawn)` : ''} |`);
+    portsChecked.add(ports);
+  }
+
+  // Flows: the site run does not run G5, so a flow page shows configuration (the pilot flag, the flow test files at
+  // this commit) and says where G5 runs, never a G5 result.
+  const pilots = flows.filter(({ pilot }) => pilot).length;
+  const flowRows = [];
+  // The gates this run's report counts, in report order.
+  const reported = [...result.violations.keys()];
+  const runGates = reported.length > 1 ? `${reported.slice(0, -1).join(', ')} and ${reported.at(-1)}` : reported.join('');
+  for (const flow of flows) {
+    const node = `apps/node/test/flows/${flow.test}.test.ts`;
+    const csharp = `apps/dotnet/tests/Library.Tests/Flows/${pascal(flow.test)}Tests.cs`;
+    const tests = [['Node', node], ['C#', csharp]].filter(([, path]) => existsSync(join(root, path)));
+    const configuration = flow.pilot
+      ? 'A pilot flow (`pilot: yes` in its front matter): G5 fails a `ci` run where an app\'s flow test writes no log for it or a log that differs from the diagram'
+      : 'Not a pilot (`pilot: no` in its front matter): G5 does not fail a `ci` run because of this flow';
+    const facts = [
+      '| Fact | Value |', '|---|---|',
+      sourceRow(flow.file),
+      `| Gates | ${gateLink('G5', commit)}${flow.pilot ? ` · ${gateLink('PARITY', commit)}` : ''} |`,
+      `| Configuration | ${cell(configuration)} |`,
+      `| Flow test files | ${tests.map(([port, path]) => `[${port} test file](${REPO}/blob/${commit}/${encodePath(path)})`).join(' · ') || 'None at this commit'} (configuration at this commit, not a result) |`,
+      '| G5 result | Not run in this site workflow: G5 compares each app\'s recorded calls and event deliveries with the diagram after the app tests in the `ci` workflow |',
+      `| CI run | ${run} (${runGates}; not G5) |`,
+      `| Cited by | ${citedBy(flow.file, citations, flow.page)} |`,
+    ];
+    const { body, marked, title } = contractBody(flow.file, read(flow.file), flow.page, facts, { commit, pageOf, after: () => null });
+    expectMarked(flow.file, marked, ['flow']);
+    out.set(flow.page, body);
+    flowRows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, flow.page)}) | ${flow.pilot ? 'Pilot (`pilot: yes`)' : 'Not a pilot (`pilot: no`)'} | ${tests.map(([port]) => port).join(', ') || '—'} |`);
+  }
+
+  const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${result.violations.has(gate) ? plural(result.violations.get(gate), 'violation') : (gate === 'G5' ? 'not run here; runs in the `ci` workflow after the app tests' : 'not in this run')} |`);
+  // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, and DOTNET as a whole) still show here when
+  // they count any violation, so the summary never says "no violations" while the report has some.
+  const others = ['G6', 'G8', 'DOTNET', 'PARITY'].filter((g) => result.violations.get(g) > 0)
+    .map((g) => `${g} ${plural(result.violations.get(g), 'violation')}`).join(', ');
+  const elsewhere = others ? `; other gates with violations in this run: ${others} (see Gates)` : '';
+  const flowchartStatus = rows.some((r) => r.includes('(failing)'))
+    ? `enforced; a contract marked failing has violations naming it in this run${elsewhere}`
+    : others
+      ? `all four enforced, none with a violation naming it in this run${elsewhere}`
+      : 'all four enforced, with no violations in this run';
+  out.set(CONTRACTS_INDEX, [
+    '# Contracts', '',
+    `The architecture contracts of Diagram Contracts are Mermaid diagrams in [\`${ARCHITECTURE}/\`](${REPO}/blob/${commit}/${ARCHITECTURE}/README.md). CI gates hold the Node and C# apps to them. They are repository files, not brain records: this section is generated from them at commit \`${commit}\`, and the brain map does not list it.`, '',
+    `Every fact below is generated. The gates link to their checker at this commit; the gate counts and edge counts come from \`npm run verify\` in CI run ${run}.`, '',
+    '## Flowchart contracts', '',
+    `Status: ${flowchartStatus}. Ports checked: ${[...portsChecked].join('; ')}. Edges built of those designed, Node · C#, from the verify report (— where it gives no count).`, '',
+    '| Contract | Gates | Edges built |', '|---|---|---|',
+    ...rows, '',
+    '## Flows', '',
+    `${pilots} of ${flows.length} flows are pilots (\`pilot: yes\` in their front matter). The pilot flag and the flow test files are configuration at this commit, not results: G5 runs in the \`ci\` workflow after the app tests, not in this site run, so no page here shows a G5 result.`, '',
+    '| Flow | Configuration | Flow test files |', '|---|---|---|',
+    ...flowRows, '',
+    '## Gates', '',
+    '| Gate | Checker | This run |', '|---|---|---|',
+    ...gateRows, '',
+    `## Cited by`, '',
+    citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX) === 'No brain record links to this contract yet'
+      ? `No brain record links to \`${ARCHITECTURE}/\` as a whole; each contract page lists the records that link to it.`
+      : citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX),
+  ].join('\n'));
+  const inventory = countContracts(root);
+  if (result.contracts !== inventory) {
+    throw new Error(`the verify result is not a complete run: it parsed ${result.contracts} contracts; docs/architecture/ has ${inventory}`);
+  }
+  return out;
+}
+
+export function writePages(root, out, commit, options = {}) {
   if (!COMMIT.test(commit)) throw new Error('--commit must be a full lowercase Git commit SHA');
   if (existsSync(out) && (!lstatSync(out).isDirectory() || readdirSync(out).length)) {
     throw new Error(`${out} must be a new or empty directory`);
@@ -262,8 +806,9 @@ export function writePages(root, out, commit) {
   if (filesById.size !== records.length) throw new Error('duplicate record ID');
   const readme = readPage(brain, 'README.md');
   const rewriteRoot = (text) => rewriteLinks(text, (target) => targetFor(target, 'README.md'));
+  const contracts = options.contracts ? contractPages(root, commit, options.contracts, records) : null;
   const pages = new Map([
-    ['MAP.md', homePage(records, commit, rewriteRoot(evidenceSection(readme)))],
+    ['MAP.md', homePage(records, commit, rewriteRoot(evidenceSection(readme)), contracts !== null)],
     ['README.md', rewriteRoot(withoutClicks(readme, README_SOURCE))],
   ]);
   for (const file of sourceFiles) pages.set(file, readAndRewrite(file));
@@ -274,6 +819,7 @@ export function writePages(root, out, commit) {
       throw new Error(`${record.file}: ${error.message}`, { cause: error });
     }
   }
+  for (const [file, content] of contracts ?? []) pages.set(file, content);
   for (const [file, content] of pages) {
     const path = join(out, file);
     mkdirSync(dirname(path), { recursive: true });
@@ -285,11 +831,20 @@ export function writePages(root, out, commit) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { values } = parseArgs({
-      options: { out: { type: 'string' }, root: { type: 'string' }, commit: { type: 'string' } },
+      options: {
+        out: { type: 'string' }, root: { type: 'string' }, commit: { type: 'string' },
+        contracts: { type: 'boolean' }, verify: { type: 'string' }, 'run-url': { type: 'string' },
+        repository: { type: 'string' },
+      },
     });
-    if (!values.out) throw new Error('usage: node scripts/brain-site-pages.mjs --out <folder> --commit <sha> [--root <repository>]');
+    if (!values.out) throw new Error('usage: node scripts/brain-site-pages.mjs --out <folder> --commit <sha> [--root <repository>] [--contracts --verify <verify output> --run-url <CI run URL> [--repository <owner/repo>, default $GITHUB_REPOSITORY]]');
+    if (!values.contracts && (values.verify || values['run-url'] || values.repository)) throw new Error('--verify, --run-url and --repository go with --contracts');
     const root = resolve(values.root ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
-    const pages = writePages(root, resolve(values.out), values.commit);
+    const repository = values.repository ?? process.env.GITHUB_REPOSITORY;
+    const contracts = values.contracts
+      ? { verify: values.verify ? readFileSync(values.verify, 'utf8') : undefined, runUrl: values['run-url'], ...(repository ? { repository } : {}) }
+      : undefined;
+    const pages = writePages(root, resolve(values.out), values.commit, { contracts });
     console.log(`brain-site-pages: ${pages.length} pages written to ${values.out}`);
   } catch (error) {
     console.error(`brain-site-pages: ${error.message}`);

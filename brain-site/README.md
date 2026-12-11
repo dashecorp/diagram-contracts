@@ -14,6 +14,8 @@ Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph
 
 1.4.2: gate messages quote an attribute value with `JSON.stringify` instead of putting it between plain quotes (CodeQL `js/incomplete-html-attribute-sanitization`, raised on a wall's copy). Only the message text changes; what the gates accept and refuse is the same.
 
+1.4.3: table layout for every table. Every column keeps a minimum width (7 rem, less on a phone), and words, inline code and links break only between words, so a first column holding several code spans no longer squeezes the other columns to one character. The first column wraps between words and code spans; a two-column fact table keeps its plain labels on one line, and its value column still wraps a long hash or path anywhere. A table wider than its card scrolls inside its card; the page never scrolls sideways.
+
 ## What is in it
 
 | Part | What it does |

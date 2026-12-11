@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runGate } from '../brain-site/lib/content-gate.mjs';
 import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
-import { cell, evidenceSection, withoutClicks, writePages } from './brain-site-pages.mjs';
+import { cell, evidenceSection, interactionLines, parseVerify, withoutClicks, writePages } from './brain-site-pages.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
@@ -248,4 +248,522 @@ test('table cells escape backslashes and pipes, so a value cannot break its row'
   assert.equal(cell(`ends with ${bs}`), `ends with ${bs}${bs}`);
   assert.equal(cell(`x${bs}|y`), `x${bs}${bs}${bs}|y`);
   assert.equal(cell('  two\n lines  '), 'two lines');
+});
+
+// The Contracts section: generated from docs/architecture/ with the verifier's report of the same CI run.
+const RUN = 'https://github.com/dashecorp/diagram-contracts/actions/runs/123';
+const VERIFY = [
+  'contracts: 13 parsed',
+  'G1: 0 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s); G6: 0 violation(s); G8: 0 violation(s)',
+  'design vs code: modules 6/6 edges built',
+  'design vs code: lending-components 15/16 edges built',
+  'design vs code: events 26/26 edges built',
+  'PARITY skipped 0 Node tests with computed names',
+  'design vs code: dotnet modules 6/6 edges built',
+  'design vs code: dotnet lending-components 15/16 edges built',
+  'design vs code: dotnet events 26/26 edges built',
+  'design vs code: dotnet data 12/12 edges built',
+  'DOTNET: 0 violation(s); PARITY: 0 violation(s)',
+].join('\n');
+const CONTRACT_FILES = ['modules', 'layers', 'events', 'data'];
+const FLOW_NAMES = ['add-book-instance', 'cancel-hold', 'checkout-and-return', 'duplicate-hold', 'expire-holds', 'place-on-hold', 'register-overdue'];
+const PILOTS = ['add-book-instance', 'duplicate-hold', 'place-on-hold'];
+
+function contractsFixture(t, verify = VERIFY) {
+  const f = fixture(t);
+  for (const path of ['docs/architecture', 'tools/verify/g1-modules.ts', 'tools/verify/g2-layers.ts', 'tools/verify/g3-events.ts',
+    'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts',
+    'apps/node/test/flows', 'apps/dotnet/tests/Library.Tests/Flows']) {
+    cpSync(join(ROOT, path), join(f.root, path), { recursive: true });
+  }
+  const options = { contracts: { verify, runUrl: RUN } };
+  return { ...f, options, generate: () => writePages(f.root, f.out, COMMIT, options) };
+}
+const fenceLine = (file) => readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n').split('\n')
+  .flatMap((line, index) => (line === '```mermaid' ? [index + 1] : []));
+
+test('the Contracts section has an index, four flowchart contracts and one page per flow', (t) => {
+  const f = contractsFixture(t);
+  const files = f.generate();
+  const pages = files.filter((file) => file.startsWith('contracts/')).sort();
+  assert.deepEqual(pages, ['contracts/index.md', ...CONTRACT_FILES.map((n) => `contracts/${n}.md`),
+    ...FLOW_NAMES.map((n) => `contracts/flows/${n}.md`)].sort());
+  const index = f.page('contracts/index.md');
+  assert.match(index, /^# Contracts$/m);
+  for (const name of CONTRACT_FILES) assert.ok(index.includes(`](${name}.md) |`), name);
+  assert.ok(index.includes('| [Modules and components](modules.md) | G1, DOTNET | modules 6/6 · 6/6; lending-components 15/16 · 15/16 |'));
+  assert.ok(index.includes('| [Data ownership](data.md) | G4, DOTNET | data — · 12/12 |'));
+  assert.match(index, /^Status: all four enforced, with no violations in this run\. Ports checked: Node and C#\. /m);
+  assert.ok(index.includes('3 of 7 flows are pilots (`pilot: yes` in their front matter). The pilot flag and the flow test files are configuration at this commit, not results: G5 runs in the `ci` workflow after the app tests, not in this site run, so no page here shows a G5 result.'));
+  assert.doesNotMatch(index, /G5 records|flows are recorded/);
+  for (const name of FLOW_NAMES) {
+    const status = PILOTS.includes(name) ? 'Pilot \\(`pilot: yes`\\) \\| Node, C#' : 'Not a pilot \\(`pilot: no`\\) \\| —';
+    assert.match(index, new RegExp(`\\(flows/${name}\\.md\\) \\| ${status} \\|`), name);
+  }
+  assert.ok(index.includes('| G5 (Node and C#) |'));
+  assert.match(index, /\| G5 \(Node and C#\) \| [^\n]* \| not run here; runs in the `ci` workflow after the app tests \|/);
+  assert.ok(index.includes(`CI run [123](${RUN})`));
+  for (const checker of ['g1-modules', 'g2-layers', 'g3-events', 'g4-data', 'flows', 'dotnet-extract', 'test-parity']) {
+    assert.ok(index.includes(`(${BLOB}/tools/verify/${checker}.ts)`), checker);
+  }
+});
+
+test('each contract diagram keeps its exact source and names its file and line, directly before the fence', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const sources = [...CONTRACT_FILES.map((n) => [`docs/architecture/${n}.md`, `contracts/${n}.md`]),
+    ...FLOW_NAMES.map((n) => [`docs/architecture/flows/${n}.md`, `contracts/flows/${n}.md`])];
+  let drawn = 0;
+  for (const [source, page] of sources) {
+    const text = f.page(page);
+    const markers = [...text.matchAll(/^<!-- diagram-source: (.*) -->\n```mermaid$/gm)].map((m) => m[1]);
+    assert.deepEqual(markers, fenceLine(source).map((line) => `${source}#L${line}`), page);
+    const original = mermaidBlocks(readFileSync(join(ROOT, source), 'utf8').replace(/\r\n/g, '\n'));
+    assert.deepEqual(mermaidBlocks(text), original, page);
+    for (const block of mermaidBlocks(text)) assert.deepEqual(diagramProblems(block), [], page);
+    drawn += original.length;
+  }
+  assert.equal(drawn, 12);
+});
+
+test('trust facts: gates linked at the commit, status, ports, edges from the verify report and the CI run', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const modules = f.page('contracts/modules.md');
+  assert.ok(modules.includes(`| Gates | [G1 modules](${BLOB}/tools/verify/g1-modules.ts) · [DOTNET](${BLOB}/tools/verify/dotnet-extract.ts) |`));
+  assert.ok(modules.includes('| Ports checked | Node and C# |'));
+  assert.ok(modules.includes('| Status | Enforced: G1 0 violations, DOTNET 0 violations in this run |'));
+  assert.ok(modules.includes('| Design vs code | modules: Node 6 of 6 edges built, C# 6 of 6 edges built · lending-components: Node 15 of 16 edges built, C# 15 of 16 edges built |'));
+  assert.ok(modules.includes(`| CI run | [123](${RUN}) |`));
+  assert.ok(modules.includes(`| Source | [\`docs/architecture/modules.md\`](${BLOB}/docs/architecture/modules.md) at \`${COMMIT}\` |`));
+  assert.match(modules, /```\n\nDesign vs code in this run: Node 15 of 16 edges built, C# 15 of 16 edges built\./);
+  assert.ok(f.page('contracts/data.md').includes('data: Node not reported, C# 12 of 12 edges built'));
+  const pilot = f.page('contracts/flows/place-on-hold.md');
+  assert.match(pilot, /\| Configuration \| A pilot flow \(`pilot: yes` in its front matter\): G5 fails a `ci` run/);
+  assert.ok(pilot.includes(`| Flow test files | [Node test file](${BLOB}/apps/node/test/flows/place-on-hold.test.ts) · [C# test file](${BLOB}/apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs) (configuration at this commit, not a result) |`));
+  assert.ok(pilot.includes('| G5 result | Not run in this site workflow: G5 compares each app\'s recorded calls and event deliveries with the diagram after the app tests in the `ci` workflow |'));
+  assert.ok(pilot.includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6, G8, DOTNET and PARITY; not G5) |`));
+  assert.doesNotMatch(pilot, /Ports checked|Enforced|Recorded by|flows are recorded/);
+  const open = f.page('contracts/flows/cancel-hold.md');
+  assert.match(open, /\| Configuration \| Not a pilot \(`pilot: no` in its front matter\)/);
+  assert.match(open, /\| Flow test files \| None at this commit \(configuration at this commit, not a result\) \|/);
+  assert.doesNotMatch(open, /Ports checked/);
+  // A link between contracts stays on the site; a link to another file goes to it at the commit.
+  const events = f.page('contracts/events.md');
+  assert.ok(events.includes('[duplicate-hold flow](flows/duplicate-hold.md)'));
+  assert.ok(events.includes(`[publisher grants](${BLOB}/tools/verify/config/library.json)`));
+});
+
+test('a pilot flow with one flow test file missing shows only the file that exists, and still no G5 result', (t) => {
+  const f = contractsFixture(t);
+  rmSync(join(f.root, 'apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs'));
+  f.generate();
+  const pilot = f.page('contracts/flows/place-on-hold.md');
+  assert.ok(pilot.includes(`| Flow test files | [Node test file](${BLOB}/apps/node/test/flows/place-on-hold.test.ts) (configuration at this commit, not a result) |`));
+  assert.match(pilot, /\| G5 result \| Not run in this site workflow/);
+  assert.doesNotMatch(pilot, /C# test|Node and C#/);
+  assert.match(f.page('contracts/index.md'), /\(flows\/place-on-hold\.md\) \| Pilot \(`pilot: yes`\) \| Node \|/);
+});
+
+test('C# layer-reference and table-list violations count against the contract they name', (t) => {
+  const verify = VERIFY.replace('DOTNET: 0 violation(s)', 'DOTNET: 2 violation(s)').replace('PARITY skipped', [
+    'DOTNET apps/dotnet/src/Library.Lending/Infrastructure/X.cs:4: layer reference not in layers: domain -> application (lending)',
+    'DOTNET apps/dotnet/src/Library.Commons/Tables.cs:9: Table list lists a table not in data: ghost',
+    'PARITY skipped'].join('\n'));
+  const f = contractsFixture(t, verify);
+  f.generate();
+  assert.match(f.page('contracts/layers.md'), /\| Status \| Enforced, failing in this run: DOTNET 1 violation naming this contract's diagrams; the C# app has 1 other DOTNET violation/);
+  assert.match(f.page('contracts/data.md'), /\| Status \| Enforced, failing in this run: DOTNET 1 violation naming this contract's diagrams; the C# app has 1 other DOTNET violation/);
+  assert.match(f.page('contracts/events.md'), /\| Status \| Enforced: G3 0 violations in this run; the C# app has 2 other DOTNET violations/);
+});
+
+test('a pipe in a title or citing record does not break its table row', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).replace('# Layers', '# Layers | tiers'));
+  const record = join(f.root, 'brain/records/diagrams-are-the-contract.md');
+  writeFileSync(record, `${readFileSync(record, 'utf8').replace(/^title: (.*)$/m, (m, v) => `title: ${v.replace(/"$/, ' | piped"')}`)}\nThe [layers](../../docs/architecture/layers.md).\n`);
+  f.generate();
+  assert.ok(f.page('contracts/index.md').includes('| [Layers \\| tiers](layers.md) | G2, DOTNET |'));
+  assert.match(f.page('contracts/layers.md'), /^\| Cited by \| \[[^\n]*\\\| piped\]\(\.\.\/records\/diagrams-are-the-contract\.md\) \|$/m);
+});
+
+test('a G8 or G6 violation shows in the index Gates table, and the summary does not say "no violations"', (t) => {
+  const verify = VERIFY.replace('G8: 0 violation(s)', 'G8: 1 violation(s)').replace('G6: 0 violation(s)', 'G6: 2 violation(s)')
+    .replace('contracts: 13 parsed', 'contracts: 13 parsed\nG6 apps/node/src/a.ts:3: a clone\nG6 apps/node/src/b.ts:4: a clone\nG8 apps/node/src/example.ts:2: unused export');
+  const f = contractsFixture(t, verify);
+  f.generate();
+  const index = f.page('contracts/index.md');
+  assert.match(index, /^\| G6 \(Node\) \| \[`tools\/verify\/g6-clones\.ts`\]\([^)]*\) \| 2 violations \|$/m);
+  assert.match(index, /^\| G8 \(Node\) \| \[`tools\/verify\/g8-standards\.ts`\]\([^)]*\) \| 1 violation \|$/m);
+  assert.match(index, /^Status: all four enforced, none with a violation naming it in this run; other gates with violations in this run: G6 2 violations, G8 1 violation \(see Gates\)\. /m);
+  assert.doesNotMatch(index, /with no violations in this run/);
+  const clean = contractsFixture(t);
+  clean.generate();
+  assert.match(clean.page('contracts/index.md'), /^\| G8 \(Node\) \| [^\n]* \| 0 violations \|$/m);
+});
+
+test('a violation line with a space in its file name is counted, not ignored', (t) => {
+  const spaced = 'G3 apps/node/src/late fees.ts:17: event not in events';
+  const f = contractsFixture(t, `${VERIFY}\n${spaced}`);
+  assert.throws(f.generate, /1 G3 violation line\(s\), but the summary counts 0/);
+  const g = contractsFixture(t, `${VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)')}\n${spaced}`);
+  g.generate();
+  assert.ok(g.page('contracts/events.md').includes('| Status | Enforced, failing in this run: G3 1 violation |'));
+  for (const line of ['G3 apps/node/src/a.ts: no line number', 'G5 apps/node/src/a.ts:1: a flow', 'DOTNET something odd']) {
+    assert.throws(() => parseVerify(`${VERIFY}\n${line}`), /a malformed violation line/, line);
+  }
+});
+
+test('a contract diagram above the page heading fails the build, so a page never shows Enforced without its diagram', (t) => {
+  const f = contractsFixture(t);
+  const text = layersText(f);
+  const fence = text.indexOf('```mermaid');
+  const end = text.indexOf('```\n', fence + 3) + 4;
+  writeFileSync(layersFile(f), text.replace('# Layers\n', '').replace(text.slice(fence, end), `${text.slice(fence, end)}\n# Layers\n`));
+  assert.throws(f.generate, /layers\.md: the diagram at line \d+ is above the page heading/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a quoted label with a semicolon and a command word is text, not a statement', (t) => {
+  assert.deepEqual(interactionLines(['  a["Receipt; details follow: paid"] --> b', '  c["x; link y: z"] --> d']), []);
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).concat('\n```mermaid\nflowchart LR\n  a["Receipt; details follow: paid"] --> b\n```\n'));
+  f.generate();
+  assert.match(f.page('contracts/layers.md'), /Receipt; details follow: paid/);
+});
+
+test('a non-pilot flow with flow test files says only what the flag establishes', (t) => {
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/flows/place-on-hold.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('pilot: yes', 'pilot: no'));
+  f.generate();
+  const page = f.page('contracts/flows/place-on-hold.md');
+  assert.ok(page.includes('| Configuration | Not a pilot (`pilot: no` in its front matter): G5 does not fail a `ci` run because of this flow |'));
+  assert.ok(page.includes('[Node test file]') && page.includes('[C# test file]'));
+  assert.doesNotMatch(page, /no app test|records it|nothing fails/);
+});
+
+test('flow test files come from the %% test: marker, which must be the file name', (t) => {
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/flows/place-on-hold.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('%% test: place-on-hold', '%% test: duplicate-hold'));
+  assert.throws(f.generate, /place-on-hold\.md: the flow diagram's third line says "%% test: duplicate-hold", not "%% test: place-on-hold"/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('an indented fence marker inside a contract diagram (the verifier ends the diagram there, the site does not) fails the build', (t) => {
+  // The input of the independent review's probe (review-235/mk2.mjs).
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/modules.md');
+  const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const m = /```mermaid\nflowchart LR\n  %% contract: modules\n[\s\S]*?\n```\n/.exec(text)[0];
+  writeFileSync(file, text.replace(m, m.replace(/\n```\n$/, '\n    ```\n  FAKE --> NEVER_CHECKED\n```\n    ```\n')));
+  assert.throws(f.generate, /docs\/architecture\/modules\.md:\d+: a fence marker inside the diagram that opens at line \d+/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a contract diagram in a tilde fence, which the verifier does not read, fails the build', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).replace('```mermaid\nflowchart LR\n  %% contract: layers', '~~~mermaid\nflowchart LR\n  %% contract: layers').replace('  web --> domain\n```', '  web --> domain\n~~~'));
+  assert.match(layersText(f), /^~~~mermaid$/m);
+  f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 12 parsed');
+  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /the site's contract diagrams differ from the verifier's: only the site: docs\/architecture\/layers\.md#L10 layers/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a compensated fence mismatch (a fake diagram only the site reads, the real one only the verifier reads) fails the build', (t) => {
+  // The input of the independent review's probe (review-235/mk1.mjs): the counts stay equal, the identities do not.
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/modules.md');
+  const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const real = /```mermaid\nflowchart LR\n  %% contract: modules\n[\s\S]*?\n```\n/.exec(text)[0];
+  const fake = '````mermaid\nflowchart LR\n  %% contract: modules\n  main --> catalogue\n  FAKE --> SHOWN_AS_ENFORCED\n````\n\n~~~text\n    ~~~\n' + real + '   ~~~\n';
+  writeFileSync(file, text.replace(real, fake));
+  assert.throws(f.generate, /the site's contract diagrams differ from the verifier's: only the site: docs\/architecture\/modules\.md#L\d+ modules; only the verifier: docs\/architecture\/modules\.md#L\d+ modules/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a sequence message from a participant named like a command is not an interaction statement', (t) => {
+  assert.deepEqual(interactionLines(['  Details->>Book: Get title', '  Details ->> Book: Get title', '  Link-->>Book: ok', '  Properties ->> Book: ok']), []);
+  assert.deepEqual(interactionLines(['  links Book: {"a": "https://example.com"}', '  a-->b; details Book: {"x": "y"}', '  click a "https://x"']), [0, 1, 2]);
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/flows/place-on-hold.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('  actor Member\n', '  actor Member\n  participant Details\n  Details->>patron: Get title\n'));
+  f.generate();
+  assert.match(mermaidBlocks(f.page('contracts/flows/place-on-hold.md'))[0], /Details->>patron: Get title/);
+});
+
+test('a standalone README click line may end with a semicolon and is still dropped', (t) => {
+  const f = fixture(t);
+  const readme = join(f.root, 'brain/README.md');
+  const text = readFileSync(readme, 'utf8').replace(/\r\n/g, '\n');
+  const line = text.split('\n').find((l) => /^\s*click /.test(l));
+  writeFileSync(readme, text.replace(line, `${line};`));
+  f.generate();
+  assert.doesNotMatch(mermaidBlocks(f.page('MAP.md'))[0], /click/);
+});
+
+test('a failing gate and a missing C# result show in the trust facts', (t) => {
+  const verify = VERIFY.replace('G1: 0 violation(s)', 'G1: 2 violation(s)').replace(/^(DOTNET|PARITY).*$/gm, '').replace(/^design vs code: dotnet .*$/gm, '')
+    .replace('contracts: 13 parsed', 'contracts: 13 parsed\nG1 apps/node/src/a.ts:1: one\nG1 apps/node/src/b.ts:2: two');
+  const f = contractsFixture(t, verify);
+  f.generate();
+  const modules = f.page('contracts/modules.md');
+  assert.ok(modules.includes('| Status | Enforced, failing in this run: G1 2 violations |'));
+  const index = f.page('contracts/index.md');
+  assert.ok(index.includes('| [Modules and components](modules.md) (failing) | G1, DOTNET |'));
+  assert.match(index, /^Status: enforced; a contract marked failing has violations naming it in this run\./m);
+  assert.ok(modules.includes('| Ports checked | Node only (no C# result in this run) |'));
+  assert.ok(modules.includes('modules: Node 6 of 6 edges built, C# not reported'));
+  assert.ok(f.page('contracts/layers.md').includes('| Status | Enforced: G2 0 violations in this run; no C# result in this run |'));
+  assert.ok(f.page('contracts/flows/place-on-hold.md').includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6 and G8; not G5) |`));
+});
+
+test('a C# violation fails only the contract whose diagram it names; the total stays at gate level', (t) => {
+  const verify = VERIFY.replace('DOTNET: 0 violation(s)', 'DOTNET: 2 violation(s)').replace('PARITY skipped', [
+    'DOTNET apps/dotnet/src/Library.Lending/Data.cs:7: table not in data: lending --> book',
+    'DOTNET apps/dotnet/src/Library.Catalogue/X.cs:1: type X is declared in two layers (domain, application)',
+    'PARITY skipped'].join('\n')).replace('dotnet data 12/12 edges built', 'dotnet data 12/12 edges built (1 not designed)');
+  const f = contractsFixture(t, verify);
+  f.generate();
+  assert.ok(f.page('contracts/data.md').includes('| Status | Enforced, failing in this run: DOTNET 1 violation naming this contract\'s diagrams; the C# app has 1 other DOTNET violation, which names no diagram of this contract (see the Gates table on the Contracts index) |'));
+  for (const name of ['modules', 'layers', 'events']) {
+    const status = /\| Status \| (.*) \|/.exec(f.page(`contracts/${name}.md`))[1];
+    assert.match(status, /^Enforced: G[1-3] 0 violations in this run; the C# app has 2 other DOTNET violations, which name no diagram of this contract/, name);
+  }
+  const index = f.page('contracts/index.md');
+  assert.ok(index.includes('| [Data ownership](data.md) (failing) |'));
+  assert.ok(index.includes('| [Layers](layers.md) | G2, DOTNET |'));
+  assert.match(index, /\| DOTNET \(C#\) \| [^\n]* \| 2 violations \|/);
+});
+
+test('backlinks list the records whose body or cited source links to the contract', (t) => {
+  const f = contractsFixture(t);
+  const record = join(f.root, 'brain/records/diagrams-are-the-contract.md');
+  writeFileSync(record, `${readFileSync(record, 'utf8')}\nThe [event contract](../../docs/architecture/events.md#event-flow).\n`);
+  const source = join(f.root, 'brain/sources/flow-comparison.md');
+  writeFileSync(source, `${readFileSync(source, 'utf8')}\nThe [pilot flow](../../docs/architecture/flows/place-on-hold.md).\n`);
+  f.generate();
+  assert.ok(f.page('contracts/events.md').includes('| Cited by | [Mermaid diagrams are the architecture contracts](../records/diagrams-are-the-contract.md) |'));
+  assert.ok(f.page('contracts/flows/place-on-hold.md').includes('| Cited by | [Flow checks compare recorded traces with sequence diagrams](../../records/recorded-flow-comparison.md) |'));
+  assert.ok(f.page('contracts/modules.md').includes('| Cited by | No brain record links to this contract yet |'));
+});
+
+test('the section stays out of the map: the home page gains one link, every other brain page is unchanged', (t) => {
+  const plain = fixture(t);
+  const withContracts = contractsFixture(t);
+  const before = plain.generate();
+  const after = withContracts.generate();
+  assert.deepEqual(after.filter((file) => !file.startsWith('contracts/')), before);
+  for (const file of before.filter((p) => p !== 'MAP.md')) assert.equal(withContracts.page(file), plain.page(file), file);
+  const home = withContracts.page('MAP.md');
+  const line = home.split('\n').find((l) => l.includes('](contracts/index.md)'));
+  assert.ok(line);
+  assert.equal(home.replace(`${line}\n\n`, ''), plain.page('MAP.md'));
+  assert.doesNotMatch(home.replace(line, ''), /\]\(contracts\//);
+  assert.equal([...home.matchAll(/^- \[/gm)].length, 11);
+});
+
+const layersFile = (f) => join(f.root, 'docs/architecture/layers.md');
+const layersText = (f) => readFileSync(layersFile(f), 'utf8').replace(/\r\n/g, '\n');
+
+for (const [name, statement] of [
+  ['a click line', '  click web "https://example.com"'],
+  ['a click after a semicolon', '  web --> domain; click web "https://example.com"'],
+  ['a click with a callback after a semicolon', '  web --> domain ;click web call cb()'],
+  ['an actor menu after a semicolon', '  web --> domain; link web: Home @ https://example.com'],
+  ['a click inside a label', '  web["click me"] --> domain'],
+]) {
+  test(`a contract diagram with ${name} fails the build; the site does not strip it`, (t) => {
+    const f = contractsFixture(t);
+    writeFileSync(layersFile(f), layersText(f).replace('  web --> domain\n', `  web --> domain\n${statement}\n`));
+    assert.throws(f.generate, /docs\/architecture\/layers\.md:\d+: an interaction statement/);
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test('a README diagram with a click after a semicolon fails the build; standalone click lines are still dropped', (t) => {
+  const f = fixture(t);
+  const readme = join(f.root, 'brain/README.md');
+  writeFileSync(readme, readFileSync(readme, 'utf8').replace('flowchart TD', 'flowchart TD\n    decision --> review; click decision "https://example.com"'));
+  assert.throws(f.generate, /brain\/README\.md: line \d+: an interaction statement/);
+  assert.throws(() => withoutClicks('```mermaid\nflowchart TD\n  a --> b;click a call x()\n```'), /an interaction statement/);
+});
+
+test('a diagram the kit refuses is linked on GitHub with a fixed line, not drawn, and its text adds no link', (t) => {
+  const f = contractsFixture(t);
+  const text = layersText(f).concat('\n```mermaid\nstateDiagram-v2 [x](https://evil.example/)\n  [*] --> a\n```\n');
+  writeFileSync(layersFile(f), text);
+  const refusedAt = text.split('\n').lastIndexOf('```mermaid') + 1;
+  f.generate();
+  const page = f.page('contracts/layers.md');
+  assert.equal(mermaidBlocks(page).length, 1);
+  const fallback = page.split('\n').find((line) => line.includes('not drawn on this site'));
+  assert.equal(fallback, `*This diagram is not drawn on this site, because the site kit refuses it. [Shown on GitHub](${BLOB}/docs/architecture/layers.md#L${refusedAt}).*`);
+  assert.doesNotMatch(page, /evil\.example|stateDiagram/);
+  assert.match(f.page('contracts/index.md'), new RegExp(`\\(lines ${refusedAt} not drawn\\)`));
+});
+
+test('an unmarked diagram is drawn as an illustration that no gate checks', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).concat('\n```mermaid\nflowchart LR\n  a --> b\n```\n'));
+  f.generate();
+  const page = f.page('contracts/layers.md');
+  assert.equal(mermaidBlocks(page).length, 2);
+  assert.match(page, /```\n\n\*An illustration, not a contract: no gate checks this diagram\.\*\n/);
+});
+
+for (const [name, change, inventory, error] of [
+  ['a removed contract marker', (text) => text.replace('  %% contract: lending-components\n', ''), 12, /modules\.md: expected the contract diagrams lending-components, modules, found modules/],
+  ['a contract marker on another diagram', (text) => text.replace('  %% contract: lending-components\n', '  %% contract: layers\n'), 13, /modules\.md: expected the contract diagrams lending-components, modules, found layers, modules/],
+  ['a repeated contract marker', (text) => text.replace('  %% contract: lending-components\n', '  %% contract: modules\n'), 13, /modules\.md: expected the contract diagrams lending-components, modules, found modules, modules/],
+  ['a marker below the second line', (text) => text.replace('  %% contract: lending-components\n', '').replace(/(%% contract: modules\n[^\n]*\n)/, '$1  %% contract: lending-components\n'), 12, /not its second line/],
+]) {
+  test(`a contract file with ${name} fails the build, even with a valid report`, (t) => {
+    const f = contractsFixture(t);
+    const file = join(f.root, 'docs/architecture/modules.md');
+    writeFileSync(file, change(readFileSync(file, 'utf8').replace(/\r\n/g, '\n')));
+    // The report's inventory follows the files (as the verifier would count them), so only the marker check refuses.
+    f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', `contracts: ${inventory} parsed`);
+    assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), error);
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test('a link in a contract heading follows the link policy, through the content gate too', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).replace('# Layers', '# Layers of the [domain](../../README.md)'));
+  f.generate();
+  const page = f.page('contracts/layers.md');
+  assert.ok(page.includes(`# Layers of the [domain](${BLOB}/README.md)`));
+  assert.ok(f.page('contracts/index.md').includes('| [Layers of the domain](layers.md) |'));
+  const out = join(f.root, 'content');
+  runGate(f.out, out, JSON.parse(readFileSync(join(ROOT, 'brain-site/folders.json'), 'utf8')),
+    { site: JSON.parse(readFileSync(join(ROOT, 'brain-site/site.json'), 'utf8')), diagramsDir: join(f.root, 'diagrams'), revision: COMMIT });
+  assert.ok(readFileSync(join(out, 'contracts/layers.md'), 'utf8').includes(`# Layers of the [domain](${BLOB}/README.md)`));
+
+  const g = contractsFixture(t);
+  writeFileSync(layersFile(g), layersText(g).replace('# Layers', '# Layers of the [domain](http://example.com/)'));
+  assert.throws(g.generate, /expected an HTTPS or relative link: http:\/\/example\.com\//);
+  assert.equal(existsSync(g.out), false);
+});
+
+test('two flows with the same file name in different folders fail the build', (t) => {
+  const f = contractsFixture(t);
+  mkdirSync(join(f.root, 'docs/architecture/flows/more'));
+  cpSync(join(f.root, 'docs/architecture/flows/cancel-hold.md'), join(f.root, 'docs/architecture/flows/more/cancel-hold.md'));
+  f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 14 parsed');
+  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /two flows share the page name cancel-hold/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a backtick fence opener with a backtick in its info string fails the build (CommonMark reads it as prose)', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).concat('\n```x`y\n<b>bold</b>\n```\n'));
+  assert.throws(f.generate, /a backtick fence with a backtick in its info string/);
+  const g = fixture(t);
+  writeFileSync(join(g.root, 'brain/sources/library-commons.md'), '# Source\n\n``` a`b\n<i>x</i>\n');
+  assert.throws(g.generate, /a backtick fence with a backtick in its info string/);
+  // Inside a fence such a line is content, and a tilde fence may have a backtick in its info string.
+  const h = fixture(t);
+  writeFileSync(join(h.root, 'brain/sources/library-commons.md'), '# Source\n\n~~~ a`b\n``` c`d\n~~~\n');
+  h.generate();
+});
+
+for (const [name, contracts, error] of [
+  ['no verify result', { runUrl: RUN }, /needs the verify result/],
+  ['an incomplete verify result', { verify: VERIFY.replace(/^G1.*$/m, ''), runUrl: RUN }, /not a complete run: no G1 count/],
+  ['a verify result of another tool', { verify: 'ok\n', runUrl: RUN }, /not a complete run: no "contracts: N parsed" line/],
+  ['no run URL', { verify: VERIFY }, /needs this run's URL/],
+  ['a run URL that is not a GitHub Actions run', { verify: VERIFY, runUrl: 'https://example.com/runs/1' }, /needs this run's URL/],
+  ['a run URL of another repository', { verify: VERIFY, runUrl: 'https://github.com/someone/else/actions/runs/123' }, /not a run of dashecorp\/diagram-contracts/],
+  ['another expected repository', { verify: VERIFY, runUrl: RUN, repository: 'someone/else' }, /built for dashecorp\/diagram-contracts, not someone\/else/],
+  ['a zero-contract inventory', { verify: 'contracts: 0 parsed\nG1: 0 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s)\n', runUrl: RUN }, /"contracts: N parsed" with N above zero/],
+  ['an inventory that does not match docs/architecture/', { verify: VERIFY.replace('13 parsed', '12 parsed'), runUrl: RUN }, /parsed 12 contracts; docs\/architecture\/ has 13/],
+  ['a report truncated after the Node summary', { verify: VERIFY.split('\n').slice(0, 2).join('\n'), runUrl: RUN }, /no edge row for Node:modules/],
+  ['a report truncated in the C# rows', { verify: VERIFY.split('\n').filter((l) => !l.includes('dotnet data')).join('\n'), runUrl: RUN }, /no edge row for C#:data/],
+  ['C# rows without the C# summary', { verify: VERIFY.replace(/^DOTNET.*$/m, ''), runUrl: RUN }, /C# rows without the C# summary/],
+  ['a second, conflicting G1 count', { verify: `${VERIFY}\nG1: 2 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s); G6: 0 violation(s); G8: 0 violation(s)`, runUrl: RUN }, /two G1 counts/],
+  ['a later zero after a failing count', { verify: VERIFY.replace('G1: 0 violation(s)', 'G1: 1 violation(s)').concat('\nG1: 0 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s); G6: 0 violation(s); G8: 0 violation(s)'), runUrl: RUN }, /two G1 counts/],
+  ['a summary without G6 and G8', { verify: VERIFY.replace('; G6: 0 violation(s); G8: 0 violation(s)', ''), runUrl: RUN }, /a malformed summary line/],
+  ['a second DOTNET line of another form', { verify: `${VERIFY}\nDOTNET: result unavailable`, runUrl: RUN }, /a malformed summary line: "DOTNET: result unavailable"/],
+  ['a PARITY count without its discrepancy records', { verify: VERIFY.replace('PARITY: 0 violation(s)', 'PARITY: 2 violation(s)'), runUrl: RUN }, /the summary counts 2 PARITY violation\(s\), but the report lists 0/],
+  ['a C# summary without the PARITY skipped line', { verify: VERIFY.replace(/^PARITY skipped.*$/m, ''), runUrl: RUN }, /0 PARITY "skipped" lines/],
+  ['ports that disagree on a diagram\'s design', { verify: VERIFY.replace('dotnet modules 6/6', 'dotnet modules 6/9'), runUrl: RUN }, /modules: Node counts 6 designed edges, C# 9/],
+  ['a C# undesigned edge with no DOTNET violation naming it', { verify: VERIFY.replace('dotnet events 26/26 edges built', 'dotnet events 26/26 edges built (1 not designed)'), runUrl: RUN }, /C#:events: 1 not designed, but 0 DOTNET edge violation\(s\) name it/],
+  ['a container finding', { verify: `${VERIFY}\nG1-container docs/architecture/README.md:27: two configured entry points for node`, runUrl: RUN }, /a line the report does not have: "G1-container/],
+  ['a --without note', { verify: `${VERIFY}\n--without worker: dropped 0 violation(s) of worker rules`, runUrl: RUN }, /a line the report does not have: "--without/],
+  ['an error line', { verify: `${VERIFY}\nError: something broke`, runUrl: RUN }, /a line the report does not have: "Error: something broke"/],
+  ['a whitespace-only line', { verify: `${VERIFY}\n   `, runUrl: RUN }, /a line the report does not have/],
+  ['a Node undesigned edge with its gate at zero', { verify: VERIFY.replace('design vs code: events 26/26 edges built', 'design vs code: events 26/26 edges built (1 not designed)'), runUrl: RUN }, /Node:events: 1 not designed, but G3 counts 0/],
+  ['a duplicate edge row', { verify: `${VERIFY}\ndesign vs code: modules 42/6 edges built`, runUrl: RUN }, /two edge rows for Node:modules|42 built of 6/],
+  ['a repeated identical edge row', { verify: `${VERIFY}\ndesign vs code: modules 6/6 edges built`, runUrl: RUN }, /two edge rows for Node:modules/],
+  ['more built than designed', { verify: VERIFY.replace('modules 6/6', 'modules 7/6'), runUrl: RUN }, /Node:modules: 7 built of 6 designed/],
+  ['a malformed edge row', { verify: VERIFY.replace('design vs code: events 26/26 edges built', 'design vs code: events 26 of 26 edges built'), runUrl: RUN }, /a malformed edge row/],
+  ['an edge row the verifier does not report', { verify: `${VERIFY}\ndesign vs code: layers 4/5 edges built`, runUrl: RUN }, /edge row for Node:layers, which the verifier does not report/],
+  ['a malformed summary line', { verify: VERIFY.replace('DOTNET: 0 violation(s); PARITY: 0 violation(s)', 'DOTNET: 0 violation(s)'), runUrl: RUN }, /a malformed summary line/],
+  ['violation lines the summary does not count', { verify: `${VERIFY}\nG2 apps/node/src/a.ts:1: an import`, runUrl: RUN }, /1 G2 violation line\(s\), but the summary counts 0/],
+  ['a summary count without its violation lines', { verify: VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)'), runUrl: RUN }, /the summary counts 1 G3 violation\(s\), but the report lists 0/],
+  ['two inventory lines', { verify: `${VERIFY}\ncontracts: 13 parsed`, runUrl: RUN }, /2 "contracts:" lines/],
+  ['Node gates that did not run', { verify: VERIFY.replace(/^G1: .*$/m, 'G1, G2, G3, G4: src/ does not exist yet; nothing to check'), runUrl: RUN }, /the Node gates did not run/],
+]) {
+  test(`the Contracts section with ${name} fails before any page is written`, (t) => {
+    const f = contractsFixture(t);
+    assert.throws(() => writePages(f.root, f.out, COMMIT, { contracts }), error);
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test('the verify report parser reads gate counts and edges per port, and nothing else', () => {
+  const verify = VERIFY.replace('G1: 0 violation(s)', 'G1: 1 violation(s)')
+    .replace('contracts: 13 parsed', 'contracts: 13 parsed\nG1 apps/node/src/a.ts:1: G2: 9 violation(s) in a message');
+  const { contracts, violations, edges } = parseVerify(`${verify}\n`, { contracts: 13 });
+  assert.throws(() => parseVerify(`${verify}\nsome other tool's line\n`), /a line the report does not have: "some other tool's line"/);
+  assert.equal(contracts, 13);
+  assert.deepEqual(Object.fromEntries(violations), { G1: 1, G2: 0, G3: 0, G4: 0, G6: 0, G8: 0, DOTNET: 0, PARITY: 0 });
+  assert.deepEqual(edges.get('Node:lending-components'), { built: 15, designed: 16, notDesigned: 0 });
+  assert.deepEqual(edges.get('C#:data'), { built: 12, designed: 12, notDesigned: 0 });
+  assert.equal(edges.has('Node:data'), false);
+  // An edge the code has and the diagram does not is a violation of the diagram's gate (Node events: G3).
+  const undesigned = VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)')
+    .replace('design vs code: events 26/26 edges built', 'G3 apps/node/src/a.ts:1: an event not in the diagram\ndesign vs code: events 26/26 edges built (1 not designed)');
+  assert.deepEqual(parseVerify(undesigned).edges.get('Node:events'), { built: 26, designed: 26, notDesigned: 1 });
+  assert.throws(() => parseVerify(VERIFY.replace('events 26/26 edges built', 'events 26/26 edges built (1 not designed)')), /Node:events: 1 not designed, but G3 counts 0/);
+  assert.throws(() => parseVerify(VERIFY.replace('events 26/26 edges built', 'events 26/26 edges built (0 not designed)')), /a malformed edge row/);
+});
+
+test('through the site kit content gate, the contract pages carry their own tag and name docs/architecture in each caption', (t) => {
+  const f = contractsFixture(t);
+  const files = f.generate();
+  const site = JSON.parse(readFileSync(join(ROOT, 'brain-site/site.json'), 'utf8'));
+  const allow = JSON.parse(readFileSync(join(ROOT, 'brain-site/folders.json'), 'utf8'));
+  const out = join(f.root, 'content');
+  const diagrams = join(f.root, 'diagrams');
+  runGate(f.out, out, allow, { site, diagramsDir: diagrams, revision: COMMIT });
+  const modules = readFileSync(join(out, 'contracts/modules.md'), 'utf8');
+  assert.match(modules, /^---\ntitle: "Modules and components"\ntags: \["contracts"\]\n---\n/);
+  const [first, second] = fenceLine('docs/architecture/modules.md');
+  assert.ok(modules.includes(`Diagram source: \`docs/architecture/modules.md\`, line ${first} at revision \`${COMMIT}\``));
+  assert.ok(modules.includes(`Diagram source: \`docs/architecture/modules.md\`, line ${second} at revision \`${COMMIT}\``));
+  assert.match(readFileSync(join(out, 'records/sqlite-pins.md'), 'utf8'), /^---\ntitle: .*\ntags: \["records"\]\n---\n/);
+  const list = Object.values(JSON.parse(readFileSync(join(diagrams, 'diagrams.json'), 'utf8')).diagrams);
+  assert.equal(list.filter(({ file }) => file.startsWith('docs/architecture/')).length, 12);
+  assert.equal(files.length, 36);
+});
+
+test('every Contracts page has the public navigation and every link is local or absolute HTTPS', (t) => {
+  const f = contractsFixture(t);
+  const files = f.generate();
+  const published = new Set([...files.filter((file) => file !== 'MAP.md'), 'index.md']);
+  for (const file of files.filter((p) => p.startsWith('contracts/') || p === 'MAP.md')) {
+    const page = f.page(file);
+    assert.ok(page.startsWith(`${NAV}\n\n`), file);
+    const prose = page.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, '');
+    for (const [, target] of prose.matchAll(/\]\(\s*([^\s)]+)\)/g)) {
+      if (target.startsWith('https://')) continue;
+      assert.doesNotMatch(target, /^(?:\/|[a-z][a-z0-9+.-]*:)/i);
+      const path = target.split(/[?#]/, 1)[0];
+      if (path) assert.ok(published.has(posix.join(posix.dirname(file), path)), `${file} links to ${target}`);
+    }
+  }
 });
