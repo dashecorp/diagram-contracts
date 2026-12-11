@@ -73,8 +73,39 @@ A named test counts when reading its file shows node:test would run it: a `test(
 title as a string literal, outside comments, templates and regular expressions; at the top level or directly in the
 callback of a top-level `describe(`, inside no other block; with no options, or an options object without `skip`
 or `todo` (an options variable cannot be read, so it does not count), and the same for the enclosing `describe(`; in a file with no `.skip(` or `.todo(` call.
-Reading the file cannot see every way a test skips itself. Slice 2b replaces it with evidence from the CI test run
-(its TAP or spec report: the named test passed, not SKIP or TODO), which needs an owner-gated change to `ci.yml`.
+An `expectFailure` option does not count either: node:test reports such a test as passed when it throws.
+
+Reading the file is a fast pre-check that also runs locally; it cannot see every way a test skips itself. In CI the
+evidence is the run itself (issue #250): the Tests step in [ci.yml](../../.github/workflows/ci.yml) also writes
+node:test's built-in JUnit report to `$RUNNER_TEMP/node-tests.junit.xml`, and the step after G5,
+[docs-evidence.ts](../../tools/verify/docs-evidence.ts), fails (`DOCS-current`) unless every test a current decision
+names is in that report, under its file, with no `<skipped>` (skipped or todo) and no `<failure>`. A test that was
+renamed, skipped itself at run time, failed, or has subtests (the report lists those as a suite, not a test case) does
+not count, and an empty report fails the step. Test code runs before the check and could overwrite the report: like
+the other gates, the check catches honest drift, and review catches intent. Only node:test tests can be named: a C# test is proven by the dotnet
+job's exact MTP count and the `PARITY-*` rules, so an `enforced_by` entry naming a `.cs` test is refused
+(`DOCS-scope`). To run the same check locally, add
+`--test-reporter=junit --test-reporter-destination=report.xml` to the test command and run
+`node tools/verify/docs-evidence.ts --junit report.xml`.
+
+**Declared scope on pull requests.** A draft or current page that names paths in `describes` is asked for whenever a
+pull request changes one of them (a directory covers everything under it): the pull request changes the page too,
+or its body holds a line that is exactly `docs-confirmed: <page path>`, for example `docs-confirmed: docs/runtime.md`,
+saying the page was read and is still right (`DOCS-scope`, [docs-scope.ts](../../tools/verify/docs-scope.ts), a
+`ci.yml` step on pull requests; on a push to main it does nothing). Superseded and historical pages are records and
+are never asked for. The changed paths are `git diff --name-only --no-renames` from the merge base of the base and
+head commits, so a rename asks for the pages describing either path. The body is untrusted input: the step passes
+only `$GITHUB_EVENT_PATH` to the script, which reads the body from that JSON file and matches it line by line against
+the one pattern; it is never placed in a shell command or a `${{ }}` expression, and the check prints only page paths
+it read from the repository, never text from the body. The check reads the body of the event that started the run:
+after adding a `docs-confirmed:` line, push a commit. Editing the body does not re-run CI, and "Re-run jobs" reads the
+old body. Any change to the page's file counts as changing it, a whitespace edit included; it is the author's word that
+the page was checked, the same as a body line, and review judges it. A path in `describes` or `enforced_by` is written
+in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`; `DOCS-scope`), so a directory is compared
+as a plain prefix and cannot be written a second way that the comparison misses. The root `README.md` describes only
+what it states facts about (the `package.json` commands, the two apps' entry files, `all.ts`, the .NET build-file gate
+and the expected test count), and `PRINCIPLES.md` the starter README and the ADRs and flow-recording page it links,
+so an ordinary pull request does not have to re-confirm them.
 
 A page may say `current` only when CI keeps it from drifting (owner decision M168, `DOCS-current`):
 

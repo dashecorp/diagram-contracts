@@ -45,6 +45,7 @@ declare module 'node:path' {
   function basename(path: string, suffix?: string): string
   function isAbsolute(path: string): boolean
   const sep: string
+  const posix: { normalize(path: string): string }
   const path: {
     join: typeof join
     resolve: typeof resolve
@@ -53,8 +54,9 @@ declare module 'node:path' {
     basename: typeof basename
     isAbsolute: typeof isAbsolute
     sep: string
+    posix: typeof posix
   }
-  export { join, resolve, relative, dirname, basename, isAbsolute, sep }
+  export { join, resolve, relative, dirname, basename, isAbsolute, sep, posix }
   export default path
 }
 

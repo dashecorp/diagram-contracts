@@ -1,0 +1,151 @@
+// Issue #250 (Docs Standard slice 2b, M168): a pull request that changes what a doc describes changes the doc or
+// re-confirms it with a `docs-confirmed: <doc>` line in its body, which is untrusted input.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import { changedFiles, confirmedDocs, pullRequestOf, scopeProblems } from './docs-scope.ts'
+import { scopedDocs, type ScopedDoc } from './docs-standard.ts'
+
+const docs: ScopedDoc[] = [
+  { doc: 'docs/runtime.md', line: 6, describes: ['apps/node/src/commons'] },
+  { doc: 'docs/brain-site.md', line: 6, describes: ['scripts/brain-site-pages.mjs', '.github/workflows/site.yml'] },
+]
+const findings = (changed: string[], body: string) =>
+  scopeProblems(changed, docs, body).problems.map(({ rule, file, line, message }) => `${rule} ${file}:${line}: ${message}`)
+const runtimeProblem = (shown: string) => 'DOCS-scope docs/runtime.md:6: this pull request changes what the doc describes ' +
+  `(${shown}) but not the doc: update it, or add the line "docs-confirmed: docs/runtime.md" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)`
+
+test('slice 2b: a change under a described path asks for the doc; changing the doc or confirming it answers', () => {
+  const changed = ['apps/node/src/commons/clock.ts', 'README.md']
+  assert.deepEqual(findings(changed, ''), [runtimeProblem('apps/node/src/commons/clock.ts')])
+  assert.deepEqual(findings([...changed, 'docs/runtime.md'], ''), [])
+  assert.deepEqual(scopeProblems(changed, docs, 'Summary.\r\n\r\ndocs-confirmed: docs/runtime.md\r\n'),
+    { problems: [], confirmed: ['docs/runtime.md'] })
+  // A directory covers what is under it, not a sibling that shares its prefix; a file covers itself.
+  assert.deepEqual(findings(['apps/node/src/commons-old/x.ts', 'apps/node/src/common.ts'], ''), [])
+  assert.deepEqual(findings(['.github/workflows/site.yml'], 'docs-confirmed: docs/brain-site.md'), [])
+  // More than three paths are counted, not listed.
+  assert.deepEqual(findings(['a', 'b', 'c', 'd', 'e'].map(name => `apps/node/src/commons/${name}.ts`), ''), [runtimeProblem(
+    'apps/node/src/commons/a.ts, apps/node/src/commons/b.ts, apps/node/src/commons/c.ts and 2 more')])
+})
+
+test('slice 2b: only an exact `docs-confirmed: <doc>` line confirms, and only that doc', () => {
+  const changed = ['apps/node/src/commons/clock.ts']
+  for (const body of [
+    'docs-confirmed: docs/brain-site.md', // another doc
+    'see docs-confirmed: docs/runtime.md', // not at the start of the line
+    '`docs-confirmed: docs/runtime.md`', // in a code span
+    'docs-confirmed: docs/runtime.md trailing words',
+    'docs-confirmed: docs/runtime.md.bak',
+    'Docs-Confirmed: docs/runtime.md', // the key is lower case
+    'docs-confirmed:docs/runtime', // a prefix of the path
+  ]) assert.deepEqual(findings(changed, body), [runtimeProblem('apps/node/src/commons/clock.ts')], body)
+  assert.deepEqual([...confirmedDocs('  docs-confirmed:\tdocs/a.md  \ndocs-confirmed: docs/b.md\r\n')], ['docs/a.md', 'docs/b.md'])
+})
+
+test('slice 2b: a hostile pull request body is only text: no expression, command or extra line gets through', () => {
+  const changed = ['apps/node/src/commons/clock.ts', 'scripts/brain-site-pages.mjs']
+  const body = [
+    '${{ github.token }} ${{ secrets.ANY }}',
+    'docs-confirmed: ${{ github.event.pull_request.head.ref }}',
+    'docs-confirmed: `touch /tmp/pwned`',
+    'docs-confirmed: $(touch /tmp/pwned)',
+    'docs-confirmed: docs/runtime.md; touch /tmp/pwned',
+    'docs-confirmed: docs/runtime.md\u0000docs/brain-site.md',
+    '::error::forged docs-confirmed: docs/brain-site.md',
+    'docs-confirmed: ::stop-commands::x',
+    'x\ndocs-confirmed: docs/brain-site.md\rdocs-confirmed: docs/runtime.md',
+  ].join('\n')
+  // Only two lines have the confirmation's shape, and neither names a doc: one value holds a NUL, the other is a
+  // workflow command. A bare \r is not a line break, so the last line confirms nothing. Neither doc is confirmed, and
+  // nothing from the body reaches a message (the check prints only doc paths it read from the repository).
+  assert.deepEqual([...confirmedDocs(body)], ['docs/runtime.md\u0000docs/brain-site.md', '::stop-commands::x'])
+  const result = scopeProblems(changed, docs, body)
+  assert.deepEqual(result.confirmed, [])
+  assert.deepEqual(result.problems.map(problem => problem.file), ['docs/runtime.md', 'docs/brain-site.md'])
+  for (const { message } of result.problems) assert.ok(!/\$\{\{|`touch|\$\(|::/.test(message), message)
+  // A path the author chose cannot start a log line: control characters are shown as `?`.
+  const [problem] = scopeProblems(['apps/node/src/commons/a\n::error::x.ts'], docs, '').problems
+  assert.ok(problem && !problem.message.includes('\n') && problem.message.includes('a?::error::x.ts'))
+})
+
+test('slice 2b: the event file gives base, head and body; any other event is not a pull request', () => {
+  const sha = (digit: string) => digit.repeat(40)
+  const event = (pr: unknown) => ({ action: 'opened', pull_request: pr })
+  assert.equal(pullRequestOf({ ref: 'refs/heads/main', before: sha('a'), after: sha('b') }), undefined)
+  assert.deepEqual(pullRequestOf(event({ base: { sha: sha('a') }, head: { sha: sha('b') }, body: 'docs-confirmed: x' })),
+    { base: sha('a'), head: sha('b'), body: 'docs-confirmed: x' })
+  assert.deepEqual(pullRequestOf(event({ base: { sha: sha('a') }, head: { sha: sha('b') }, body: null })),
+    { base: sha('a'), head: sha('b'), body: '' })
+  assert.throws(() => pullRequestOf(event({ base: { sha: 'main' }, head: { sha: sha('b') } })), /base\.sha is not a commit id/)
+  assert.throws(() => pullRequestOf(event({ base: { sha: sha('a') }, head: { sha: `${sha('b')};x` } })), /head\.sha/)
+  assert.throws(() => pullRequestOf(event({ base: { sha: sha('a') }, head: { sha: sha('b') }, body: ['x'] })), /body is not text/)
+  assert.throws(() => changedFiles('.', '--output=/tmp/x', sha('b')), /40-digit commit ids/)
+})
+
+/** Run git in `root` with no user or system config. */
+function git(root: string, ...args: string[]): string {
+  const run = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } })
+  assert.equal(run.status, 0, run.stderr)
+  return run.stdout.trim()
+}
+
+test('slice 2b: the changed paths come from git, from the merge base to the head, renames as both paths', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-scope-'))
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), text)
+  }
+  try {
+    git(root, 'init', '-q', '-b', 'main')
+    write('docs/runtime.md', '---\ntitle: Runtime\nkind: reference\nstatus: draft\nowner: lead\ndescribes: [apps/src]\n---\n\n# Runtime\n')
+    write('docs/old.md', '---\ntitle: Old\nkind: reference\nstatus: historical\nowner: lead\ndescribes: [apps/src]\n---\n\n# Old\n')
+    write('apps/src/a.ts', 'export const a = 1\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'base')
+    const base = git(root, 'rev-parse', 'HEAD')
+    git(root, 'switch', '-q', '-c', 'topic')
+    git(root, 'mv', 'apps/src/a.ts', 'apps/lib-a.ts')
+    write('apps/src/new\nline.ts', 'export {}\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'topic')
+    const head = git(root, 'rev-parse', 'HEAD')
+    // main moves on after the branch: its own change is not the pull request's.
+    git(root, 'switch', '-q', 'main')
+    write('apps/src/later.ts', 'export {}\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'later')
+    const later = git(root, 'rev-parse', 'HEAD')
+    assert.deepEqual(changedFiles(root, later, head).sort(), ['apps/lib-a.ts', 'apps/src/a.ts', 'apps/src/new\nline.ts'])
+    assert.notEqual(base, later)
+    // Only the draft is asked for: a historical page is a record.
+    const scoped = scopedDocs(root)
+    assert.deepEqual(scoped, [{ doc: 'docs/runtime.md', line: 6, describes: ['apps/src'] }])
+    assert.deepEqual(scopeProblems(changedFiles(root, later, head), scoped, '').problems.map(problem => problem.file), ['docs/runtime.md'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('docs-scope.ts: exit 2 on misuse, and a push event (no pull request) checks nothing', () => {
+  const script = path.join(import.meta.dirname, 'docs-scope.ts')
+  const env = { PATH: process.env.PATH ?? '' }
+  const misuse = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', script], { cwd: tmpdir(), encoding: 'utf8', env })
+  assert.equal(misuse.status, 2)
+  assert.match(misuse.stdout, /^Usage: node tools\/verify\/docs-scope\.ts --event /)
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-scope-event-'))
+  try {
+    writeFileSync(path.join(root, 'event.json'), JSON.stringify({ ref: 'refs/heads/main', before: 'a'.repeat(40), after: 'b'.repeat(40) }))
+    const push = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', script, '--event', path.join(root, 'event.json')],
+      { cwd: root, encoding: 'utf8', env })
+    assert.equal(push.status, 0, push.stderr)
+    assert.equal(push.stdout, 'DOCS scope: not a pull request, nothing to check\n')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
