@@ -15,12 +15,21 @@ export const DIAGRAM_DIR = 'static/diagrams';
 export const SVG_NAME_RE = /^([0-9a-f]{64})-(light|dark)\.svg$/;
 
 // Fenced code blocks as CommonMark reads them (0.31, section 4.5), the one helper every gate step uses (kit 1.4.4).
-// An opener is at most three spaces in, then three or more backticks or tildes, then the info string. A backtick
+// An opener is three or more backticks or tildes at the start of a line (see below), then the info string. A backtick
 // opener whose info string holds a backtick is not a fence in CommonMark but a paragraph, while a looser reader could
 // take it for one; the kit refuses such a line rather than guess. A closer is the same character, at least as long
 // as the opener, with only spaces or tabs after it. A fence left open runs to the end of the text.
+// The kit models top-level fences only. Inside a list item or a block quote, where a fence opens and closes depends
+// on the container's indentation, and a gate that guessed wrong would leave raw HTML unescaped. So outside a fence,
+// a fence marker after a list marker or ">", or after any indentation (a fence at list depth, or a fence line in an
+// indented code block), fails the build. A fence the kit accepts opens at the start of a line, where CommonMark
+// reads it at the top level, and closes with up to three spaces in, as CommonMark's does.
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const CONTAINER_FENCE_RE = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]?)+(`{3,}|~{3,})/;
+const INDENTED_FENCE_RE = /^[ \t]+(`{3,}|~{3,})/;
 export function fenceOpen(line, where = 'a line') {
+  if (CONTAINER_FENCE_RE.test(line)) throw new Error(`${where}: a code fence in a list item or a block quote is refused (the kit reads fences at the top level only; move the code block out of the list or quote)`);
+  if (INDENTED_FENCE_RE.test(line)) throw new Error(`${where}: an indented code fence line is refused (the kit reads fences at the top level only; start the fence at the beginning of the line)`);
   const m = FENCE_RE.exec(line);
   if (!m) return null;
   if (m[1][0] === '`' && m[2].includes('`')) throw new Error(`${where}: a line that starts with backticks and has a backtick after them is refused (CommonMark does not read it as a code fence; write the inline code elsewhere in the line or use a ~~~ fence)`);
@@ -60,11 +69,17 @@ export function diagramProblems(src) {
   // inside quotes, so nothing is blanked there.
   const flow = /^\s*(flowchart|graph)(?=\s|;|$)/.test(first ?? '');
   const STATEMENT_RE = /^\s*(click|links?|callback|properties|details|href)(?=\s|$)/i;
+  // Statements whose values are CSS. A CSS escape (\75rl( for url() would hide a word from the checks below, so a
+  // backslash in one is refused (kit 1.4.4); the SVG gate refuses one in the drawn CSS too.
+  const CSS_STATEMENT_RE = /^\s*(style|classDef|linkStyle)(?=\s|$)/i;
   for (const [i, line] of lines.entries()) {
     if (/^\s*%%/.test(line)) continue;
     for (const s of (flow ? line.replace(/"[^"\n]*"/g, '""') : line).split(';')) {
       const k = STATEMENT_RE.exec(s);
       if (k) problems.push(`line ${i + 1}: a ${k[1].toLowerCase()} statement (links, clicks, callbacks and actor menus are refused)`);
+      const c = CSS_STATEMENT_RE.exec(s);
+      // The whole line, quotes included: a quoted value is blanked above, but still reaches the drawn CSS.
+      if (c && line.includes('\\')) problems.push(`line ${i + 1}: a backslash in a ${c[1]} statement (CSS escapes are refused)`);
     }
   }
   const RULES = [
@@ -90,7 +105,7 @@ export function altOf(src) {
   return t.replace(/[[\]\\<>`*_]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
-// Takes each ```mermaid fence (at most three spaces in, info string exactly "mermaid") out of a page body and puts a
+// Takes each ```mermaid fence (at the start of a line, info string exactly "mermaid") out of a page body and puts a
 // placeholder line in its place. Fences of any other language, and anything inside them, are left alone. An
 // unclosed mermaid fence is refused. lineOffset is the number of lines before the body (the dropped frontmatter).
 // A page generated from another file names a diagram's real source on the line right before its fence:

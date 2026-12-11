@@ -35,6 +35,8 @@ const decodeXml = (s) => s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([a-zA-Z]+
 // CSS in a <style> element or a style attribute: no @import, no url() but url(#id), nothing that runs.
 export function cssProblems(css) {
   const problems = [];
+  // A CSS escape (\75rl( for url(, @\69mport) would hide a word from every check below (kit 1.4.4).
+  if (css.includes('\\')) problems.push('a backslash (CSS escapes are refused)');
   if (/@import/i.test(css)) problems.push('@import');
   for (const m of css.matchAll(/url\s*\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) if (!/^#[A-Za-z0-9_-]+$/.test(m[2].trim())) problems.push(`url(${m[2].slice(0, 80)})`);
   if (/url\s*\(/i.test(css.replace(/url\s*\(\s*(['"]?)#[A-Za-z0-9_-]+\1\s*\)/gi, ''))) problems.push('a url() that is not url(#id)');

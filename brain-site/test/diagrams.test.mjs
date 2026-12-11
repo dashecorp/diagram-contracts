@@ -12,7 +12,8 @@ import { extractDiagrams, diagramProblems, altOf, sourceLink, fenceOpen, fenceCl
 import { checkSvg, stampSvg, installDiagrams, lockProblems, sizeSvgTag } from '../lib/svg-gate.mjs';
 import { runGate, gatePage, brokenLinks, cleanBody, titleOf, linkTargets } from '../lib/content-gate.mjs';
 import { gate, checkHtml } from '../lib/output-gate.mjs';
-import { HEADERS } from '../lib/headers.mjs';
+import { HEADERS, DIAGRAM_POLICY } from '../lib/headers.mjs';
+import { diagramHeaderProblems, checkLive } from '../lib/live-headers.mjs';
 import { POLICY, policyFor } from '../lib/csp.mjs';
 
 const kit = new URL('..', import.meta.url);
@@ -83,6 +84,23 @@ test('diagrams (1.4.4): each ";" statement is checked, not only the start of a l
   ]) assert.deepEqual(diagramProblems(ok), [], ok);
 });
 
+test('CSS escapes (1.4.4): a backslash in a style, classDef or linkStyle statement, or in drawn CSS, is refused', () => {
+  const bs = '\\';
+  for (const src of [
+    `flowchart LR\n  a --> b\n  style a fill:#fff,background-image:${bs}75rl(https://e.example/t.png)`,
+    `flowchart LR\n  a --> b\n  classDef c fill:${bs}75rl(https://e.example/t.png)`,
+    `flowchart LR\n  a --> b; linkStyle 0 stroke:${bs}23f00`,
+    `flowchart LR\n  a --> b\n  style a "fill:${bs}75rl(x)"`,
+  ]) assert.match(diagramProblems(src).join('; '), /backslash in a (style|classDef|linkStyle) statement/, src);
+  assert.deepEqual(diagramProblems('flowchart LR\n  a --> b\n  style a fill:#e8f2f9,stroke:#386783\n  classDef c fill:#fff'), []);
+  const svg = (css) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>${css}</style><rect width="10" height="10"/></svg>`;
+  for (const css of [`rect{fill:${bs}75rl(https://e.example/x)}`, `@${bs}69mport "https://e.example/x.css";`, `@font-face{font-family:x;src:${bs}75rl(https://e.example/f.woff)}`, `rect{content:"${bs}"}`]) {
+    assert.match(checkSvg(svg(css)).join(), /backslash/, css);
+  }
+  assert.match(checkSvg(SVG.replace('<rect ', `<rect style="fill:${bs}75rl(https://e.example/x)" `)).join(), /style>: a backslash/);
+  assert.deepEqual(checkSvg(svg('rect{fill:url(#a);stroke:#386783}')), []);
+});
+
 test('fences (1.4.4): one CommonMark helper; a backtick opener with a backtick in its info string is refused', () => {
   // ```x`y is a paragraph in CommonMark, so the HTML after it would reach the page unescaped if the gate took it for a
   // fence. The gate refuses the line.
@@ -102,8 +120,24 @@ test('fences (1.4.4): one CommonMark helper; a backtick opener with a backtick i
   assert.equal(fenceCloses('~~~', '```'), false);
   assert.equal(fenceCloses('``', '```'), false);
   assert.equal(fenceCloses('    ```', '```'), false, 'four spaces in is not a closer');
-  assert.equal(fenceOpen('    ```js'), null, 'four spaces in is not an opener');
-  assert.deepEqual(fenceOpen('  ~~~ js `x`'), { fence: '~~~', info: ' js `x`' });
+  assert.deepEqual(fenceOpen('~~~ js `x`'), { fence: '~~~', info: ' js `x`' });
+  assert.equal(fenceOpen('    code'), null);
+  // Fences in containers are refused, not modelled (review of #201, probe k1): a list-item fence closed by an
+  // indented closer would desync the gate, so raw HTML after it would pass unescaped.
+  const k1 = readFileSync(new URL('test/fixtures/fence-in-list.md', kit), 'utf8');
+  const k1root = tree({ 'notes/a.md': k1 });
+  assert.throws(() => runGate(k1root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {} }), /notes\/a\.md: line 6: a code fence in a list item or a block quote is refused/);
+  assert.throws(() => cleanBody(k1), /list item or a block quote/);
+  assert.throws(() => linkTargets(k1), /list item or a block quote/);
+  for (const bad of ['- ```', '* ~~~js', '+ ```', '1. ```', '12) ~~~', '> ```', '>```', '> - ```', '   - ```', '    - ```', '\t- ```', '- > ```']) {
+    assert.throws(() => codeLines(`text\n${bad}\ncode\n${bad.replace(/js$/, '')}`), /list item or a block quote/, JSON.stringify(bad));
+  }
+  for (const bad of [' ```', '  ```', '   ~~~', '    ```', '\t```', '        ~~~ x']) {
+    assert.throws(() => codeLines(`- item\n\n${bad}\ncode`), /indented code fence line/, JSON.stringify(bad));
+  }
+  // Inside a top-level fence, such lines are code and stay allowed; a closer may still be up to three spaces in.
+  assert.deepEqual(codeLines('```\n- ```\n> ~~~\n    ```js\n   ```\n<b>'), [true, true, true, true, true, false]);
+  assert.deepEqual(codeLines('- item\n- `code` and ``` x ``` inline\n> quote'), [false, false, false]);
   // titleOf and linkTargets no longer close a fence on a shorter or labelled run.
   assert.equal(titleOf('````\n```js\n# Not the title\n````\n# Title', 'a.md'), 'Title');
   assert.deepEqual(linkTargets('~~~~\n~~~ x\n[a](in-code.md)\n~~~~\n[b](out.md)'), ['out.md']);
@@ -247,8 +281,60 @@ test('output gate: every SVG is checked, static/diagrams holds only the manifest
 
 test('headers: the diagram folder gets its own restrictive policy; every path keeps the 1.3.2 headers', () => {
   assert.ok(HEADERS.startsWith("/*\n  Referrer-Policy: no-referrer\n  X-Robots-Tag: noindex, nofollow\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n\n"));
-  assert.ok(HEADERS.endsWith("/static/diagrams/*\n  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\n"));
+  assert.ok(HEADERS.endsWith("/static/diagrams/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'\n"));
   assert.equal(HEADERS.split('\n\n').length, 2, 'two rules');
+});
+
+// Cloudflare Pages' _headers rules as its documentation states them (pages/configuration/headers, read 2026-12-11):
+// rules apply in file order, every matching rule adds its headers, a header set twice is joined with ", ", and
+// "! Name" removes what earlier rules added.
+function pagesHeaders(text, path) {
+  const out = new Map();
+  for (const block of text.trim().split(/\n\s*\n/)) {
+    const [pattern, ...lines] = block.split('\n');
+    const re = new RegExp(`^${pattern.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    if (!re.test(path)) continue;
+    for (const line of lines.map((l) => l.trim())) {
+      if (line.startsWith('! ')) { out.delete(line.slice(2).trim().toLowerCase()); continue; }
+      const i = line.indexOf(':');
+      const name = line.slice(0, i).trim().toLowerCase(), value = line.slice(i + 1).trim();
+      out.set(name, out.has(name) ? `${out.get(name)}, ${value}` : value);
+    }
+  }
+  return out;
+}
+// What the live response showed on 2026-12-10 and 2026-12-11 (seb-source#197) is what a layer that cuts the policy at
+// ";", drops the part naming frame-ancestors and appends its own gives for Pages' comma-joined header. The router in
+// front of Pages re-asserts frame-ancestors (plan 3.3 of the public brain plan); this models that observed effect.
+const reassert = (csp) => [...csp.split(';').map((s) => s.trim()).filter((s) => s && !/frame-ancestors/i.test(s)), "frame-ancestors 'none'"].join('; ');
+
+test('headers (1.4.4): a diagram file gets one whole policy through Pages and the router (seb-source#197)', async () => {
+  const before = "/*\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Content-Type-Options: nosniff\n\n/static/diagrams/*\n  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\n";
+  const joined = pagesHeaders(before, '/static/diagrams/x.svg').get('content-security-policy');
+  assert.equal(joined, "frame-ancestors 'none', default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:");
+  assert.equal(reassert(joined), "style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'", 'the live header of #197');
+  const now = pagesHeaders(HEADERS, '/static/diagrams/x.svg');
+  assert.equal(now.get('content-security-policy'), DIAGRAM_POLICY, 'one policy, not joined');
+  assert.equal(now.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(diagramHeaderProblems({ 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff', 'content-security-policy': reassert(now.get('content-security-policy')) }), [], 'the router keeps it whole');
+  assert.equal(pagesHeaders(HEADERS, '/index.html').get('content-security-policy'), "frame-ancestors 'none'", 'pages keep only frame-ancestors');
+  // The post-deploy check: the live header of #197 fails, the fixed one passes.
+  const live = { 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff' };
+  assert.match(diagramHeaderProblems({ ...live, 'content-security-policy': reassert(joined) }).join(), /default-src is null/);
+  assert.match(diagramHeaderProblems({ ...live, 'content-security-policy': joined }).join(), /more than one policy/);
+  assert.match(diagramHeaderProblems({ ...live, 'content-security-policy': `${DIAGRAM_POLICY}; script-src 'self'` }).join(), /extra directive script-src/);
+  assert.match(diagramHeaderProblems({ 'content-type': 'text/html', 'content-security-policy': DIAGRAM_POLICY }).join(), /not image\/svg\+xml.*nosniff/);
+  const h = 'a'.repeat(64);
+  const fake = (responses) => async (url) => { const r = responses[String(url)]; return { status: r ? 200 : 404, headers: new Headers(r?.headers ?? {}), text: async () => r?.body ?? '' }; };
+  const site = 'https://brains.example/b/';
+  const homeHeaders = { 'content-security-policy': "frame-ancestors 'none'", 'x-content-type-options': 'nosniff' };
+  const svgUrl = `${site}static/diagrams/${h}-light.svg`;
+  const ok = await checkLive(site, null, fake({ [site]: { headers: homeHeaders, body: `<img src="./static/diagrams/${h}-light.svg">` }, [svgUrl]: { headers: { ...live, 'content-security-policy': DIAGRAM_POLICY } } }));
+  assert.deepEqual(ok, { problems: [], checked: svgUrl });
+  const bad = await checkLive(site, null, fake({ [site]: { headers: homeHeaders, body: `<img src="./static/diagrams/${h}-light.svg">` }, [svgUrl]: { headers: { ...live, 'content-security-policy': reassert(joined) } } }));
+  assert.match(bad.problems.join(), /default-src is null/);
+  assert.deepEqual(await checkLive(site, null, fake({ [site]: { headers: homeHeaders, body: 'no diagrams' } })), { problems: [], nothing: true });
+  await assert.rejects(checkLive(site, 'https://evil.example/static/diagrams/x.svg', fake({ [site]: { headers: homeHeaders } })), /not a diagram of this site/);
 });
 
 test('diagrams (1.4.4): the caption links each picture at full size; opened on its own it gets the inert policy and nosniff', () => {
@@ -266,14 +352,14 @@ test('diagrams (1.4.4): the caption links each picture at full size; opened on i
   assert.deepEqual(brokenLinks([{ file: 'notes/deep/a.md', text: page }, { file: 'index.md', text: '' }], info.diagrams), []);
   const html = `<html><head><meta http-equiv="Content-Security-Policy" content="x" data-persist="true"><meta name="referrer" content="no-referrer" data-persist="true"><meta name="robots" content="noindex, nofollow" data-persist="true"></head><body><a href="../../static/diagrams/${h}-light.svg" class="internal">Open full size</a></body></html>`;
   assert.deepEqual(checkHtml(html, HOST, { [`static/diagrams/${h}-light.svg`]: 'x' }), []);
-  // Opened at the top level, the SVG is served under /static/diagrams/*: no script source at all (default-src
-  // 'none'), nothing loaded but data: images and fonts, inline styles only; the /* rule adds nosniff, so the browser
-  // keeps the .svg content type, and frame-ancestors 'none'.
+  // Opened at the top level, the SVG is served under /static/diagrams/*: one policy with no script source at all
+  // (default-src 'none'), nothing loaded but data: images and fonts, inline styles only, no framing; the /* rule adds
+  // nosniff, so the browser keeps the .svg content type.
   const [all, svgRule] = HEADERS.split('\n\n');
-  assert.match(svgRule, /^\/static\/diagrams\/\*\n  Content-Security-Policy: default-src 'none'; /);
+  assert.match(svgRule, /^\/static\/diagrams\/\*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; /);
   assert.doesNotMatch(svgRule, /script-src|unsafe-eval|'self'|https?:/);
+  assert.match(svgRule, /frame-ancestors 'none'/);
   assert.match(all, /^\/\*\n[\s\S]*X-Content-Type-Options: nosniff/);
-  assert.match(all, /frame-ancestors 'none'/);
   // And the SVG gate refuses what could run in a top-level SVG document.
   for (const bad of ['<script>x</script>', '<a href="https://x"><text>x</text></a>', '<foreignObject><div/></foreignObject>', '<rect onclick="x"/>', '<set attributeName="href" to="javascript:x"/>']) {
     assert.notDeepEqual(checkSvg(SVG.replace('</svg>', `${bad}</svg>`)), [], bad);
