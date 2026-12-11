@@ -1,417 +1,58 @@
 ---
 title: Verification
 kind: reference
-status: draft
+status: current
 owner: lead
-describes: [tools/verify]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/verify/ci-workflow.ts, tools/verify/docs-standard.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
+enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
 # Verification
 
-The Node and C# apps follow the same architecture diagrams. CI checks whether the code uses the dependencies, sends the messages and accesses the tables those diagrams allow. If a check fails on your PR, start with the first finding in the failing job.
+The gates read the Node code against the architecture diagrams: a fixture that breaks a diagram fails them with a
+finding naming the file and line, and this repository passes them. Each statement on this page ends with the test that
+asserts it or is generated. <!-- verified-by: tools/verify/all.test.ts > B: a broken G2 fixture fails with its message --> <!-- verified-by: tools/verify/all.test.ts > F: a broken G3 fixture fails with its message --> <!-- verified-by: tools/verify/all.test.ts > E: the real repository parses its contracts and passes --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the verification README is a current reference: a checked finding, generated tables and the brain pin as CI runs it -->
 
 ## Reading a failure
 
-Here is a real finding from a deliberately broken test project:
-
-```text
+```text doc:check=gate-finding fixture=g2/domain-uses-fs
 G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs
 ```
 
-Look for the `node:fs` import. `G2` means a layer broke an import rule. The domain layer holds business rules and cannot read the filesystem. If the code needs file contents, read them at an allowed entry point and pass the data to the domain. The [layer contract](../architecture/layers.md) lists the permitted dependencies. The [broken fixture](../../tools/verify/fixtures/g2/domain-uses-fs/src/catalogue/domain/a.ts) shows the import that triggers this finding.
+That is what the gates print for the broken fixture [domain-uses-fs](../../tools/verify/fixtures/g2/domain-uses-fs): the
+gate, the file and line, and what broke. `G2` holds the [layer contract](../architecture/layers.md): a domain file may
+not import a Node built-in such as `node:fs`. CI runs the block above against that fixture and fails unless it shows exactly the findings the gates print, in their order: no other line, and none left out. <!-- verified-by: tools/verify/all.test.ts > B: a broken G2 fixture fails with its message --> <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/docs-guides.test.ts > issue #282: gate-finding fails a line the gates do not print, a fixture they pass and a fixture that does not exist -->
 
 ## Gates
 
-| Check | What to look for first |
+Every rule the gates report, by gate, read from the rule register (`tools/verify/engine/rule-register.ts`); each
+rule's text is in the [code standards](../code-standards.md). A worker rule is marked; the `DOCS` rules are split into
+those CI fails on and those it runs report-only. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the gates table lists every registered rule once, by gate, and the report-only DOCS rules apart --> <!-- verified-by: tools/verify/rules.test.ts > D52: every id a gate emits is in the register, and every registered id is emitted by a gate -->
+
+<!-- generated:verification-gates -->
+| Gate | Rules |
 |---|---|
-| G1 · Modules | An import crosses a module boundary or reaches past its public entry point. Check the [module diagram](../architecture/modules.md). |
-| G2 · Layers | A layer imports code or a built-in it cannot use. Check the [layer contract](../architecture/layers.md). |
-| C4 · Containers | An app directory with committed files is missing from the diagram, a box names an absent app, or its entry file differs from the code. |
-| G3 · Events | The publisher or handler in a module’s manifest differs from the [event diagram](../architecture/events.md). A wiring file requests another component’s publisher. At startup, the app also checks the registered handlers. |
-| G4 · Data | SQL uses a table owned by another component, or the gate cannot read the statement. Check the [table owners](../architecture/data.md). |
-| G5 · Flows | A pilot recording is missing or its first differing message identifies where execution diverged. Open the corresponding [sequence diagram](../architecture/flows/). |
-| G6 · Clones | Two source locations repeat 60 or more normalized tokens. The finding points to the pair. Check the [existing waivers](../../tools/verify/duplicates-baseline.json) for scope and expiry. |
-| G7 · Types and tests | Read the strict TypeScript error, C# build diagnostic or failing test assertion. See the [domain policy checks](#g7-domain-policy-checks) for coverage and mutation findings. |
-| G8 · Code standards | The report gives the file, line and message. Match the message to a G8 row in the [standards table](../code-standards.md#what-the-gates-check) to find the rule ID and its classification. |
-| DOCS · Front matter | Every Markdown page under `docs/` needs non-empty, top-level `title` and `status` keys, the two keys the existing pages already use. Run `node tools/verify/frontmatter.ts` to list the pages without them. Report-only for now (issue #195): the CI step lists them and passes; after the first month it runs with `--fail`, which fails on any listed page. |
-| DOCS · Links and anchors | Run `node tools/verify/links.ts` to check relative links, images and reference definitions in `docs/` and the root README. The offline check verifies paths and Markdown anchors and skips external URLs. CI reports findings for the first month (issue #196). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. CI reports findings for the first month (issue #197). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Generated blocks and line numbers | Run `node tools/verify/generated-blocks.ts --check` to compare generated blocks and find line numbers in prose. CI reports findings for the first month (issue #198). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Review dates | Run `node tools/verify/freshness.ts` to list structural problems and overdue pages separately. CI runs in report mode for the first month. A separate pull request enables `--fail` for structural problems only (issue #199). |
-| DOCS diagrams | Run `node tools/verify/diagrams.ts` to check diagram markers, opening types and closing fences. CI reports findings for the first month. A separate pull request enables `--fail` for structural problems (issue #200). |
-| DOCS · Docs Standard | `node tools/verify/all.ts` fails on these, unlike the report-only rows above (issue #239, decision M168). The `DOCS` line names the page, the front matter line and what to change. See [Docs Standard](#docs-standard) for the keys, the kinds and when a page may say `current`. |
+| G1 | 10: `G1-scan`, `G1-source-layout`, `G1-loading`, `G1-manifest-import`, `G1-database-import`, `G1-module-edge`, `G1-past-face`, `G1-component-edge`, `G1-cycle`, `G1-container` |
+| G2 | 4: `G2-scan`, `G2-builtin`, `G2-own-face`, `G2-layer-edge` |
+| G3 | 5: `G3-module-missing`, `G3-manifest-shape`, `G3-manifest-component`, `G3-event-edge`, `G3-publisher-owner` |
+| G4 | 5: `G4-scan`, `G4-sql-tag`, `G4-factory-call`, `G4-sql-unreadable`, `G4-table-owner` |
+| G6 | 3: `G6-scan`, `G6-clone`, `G6-exception` |
+| G7 | 1: `G7-reviewed-install` |
+| G8 | 6: `G8-scan`, `G8-cast-reason` (worker), `G8-unused-export` (worker), `G8-assert-in-if` (worker), `G8-flow-log-writer`, `G8-test-reads-only` |
+| DOTNET | 14: `CS-layout`, `CS-unknown-name`, `CS-module-edge`, `CS-component-edge`, `CS-event-edge`, `CS-data-edge`, `CS-layer-edge`, `CS-builtin`, `CS-file-types`, `CS-refused-form`, `CS-factory-sql`, `CS-manifest-literal`, `CS-table-list`, `CS-publisher-owner` |
+| DOTNET-TESTS | 1: `CS-test-reads-only` |
+| PARITY | 3: `PARITY-unreadable`, `PARITY-missing`, `PARITY-exception` |
+| BUILD-FILES | 14: `NET-ancestor`, `NET-tree`, `NET-pin`, `NET-project`, `NET-lock`, `CS-sqlite-extension`, `CS-unsafe`, `CS-collection-expressions`, `CS-params-span`, `CS-unreadable-code`, `CS-internals`, `CS-synchronous`, `CS-reflection`, `CS-sql-placement` |
+| DOCS, report-only in CI | 7: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams` |
+| DOCS, fails CI | 7: `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified` |
+<!-- /generated:verification-gates -->
 
 <!-- generated:rule-kinds -->
 **Rule kinds (D52):** 77 design and 3 worker rules.
 <!-- /generated:rule-kinds -->
 
-When investigating a failure, `node tools/verify/all.ts --without worker` shows the design findings and reports how many worker findings it dropped. Run repository commands in the worker VM or CI.
-
-## Docs Standard
-
-These rules are a pilot in this repository, not a published standard; they will change.
-
-Every page under `docs/` starts with front matter (issue #239). The root `README.md` and `PRINCIPLES.md` are held to
-the same rules, but GitHub renders front matter as a table at the top of a page, so their keys live in
-[docs-standard.json](../../tools/verify/config/docs-standard.json) and the pages themselves must have none. `AGENTS.md`
-and `SECURITY.md` are instructions for agents and GitHub's security policy, and the Markdown under `apps/`, `brain/`,
-`demo/` and `starter/` follows its own rules, so the standard leaves them out. The rules are in
-[docs-standard.ts](../../tools/verify/docs-standard.ts), with a broken fixture for each finding in
-[fixtures/docs-standard](../../tools/verify/fixtures/docs-standard).
-
-| Key | Value | Rule |
-|---|---|---|
-| `title`, `owner` | Any text; `owner` is a repository role such as `lead` | `DOCS-fields` |
-| `kind` | `contract`, `reference`, `guide`, `decision`, `illustration` or `working-paper` | `DOCS-fields` |
-| `status` | `draft`, `current`, `superseded` (with `superseded_by`) or `historical` | `DOCS-fields` |
-| `describes` | The paths a reference, guide or illustration describes, as `[a, b]`; each must exist | `DOCS-scope` |
-| `enforced_by` | Registered rule IDs, tests named as `"<test file> > <title>"` (see below), or existing checker, test or workflow files (`tools/verify/*.ts`, a test file, `.github/workflows/*.yml`); never a directory, doc or fixture. A current decision takes only rule IDs and named tests | `DOCS-scope`, `DOCS-current` |
-| `generated_by` | The generator of a generated reference; it must exist | `DOCS-scope` |
-
-Keys are written once each, and a list goes on one line as `[a, b]`: a repeated key or a YAML block list fails
-`DOCS-fields`. Quote an entry that holds a comma, such as a test title: `[G1-scan, "tools/verify/x.test.ts > a, b"]`.
-
-A named test counts when reading its file shows node:test would run it: a `test(` or `it(` call with that exact
-title as a string literal, outside comments, templates and regular expressions; at the top level or directly in the
-callback of a top-level `describe(`, inside no other block; with no options, or an options object without `skip`
-or `todo` (an options variable cannot be read, so it does not count), and the same for the enclosing `describe(`; in a file with no `.skip(` or `.todo(` call.
-An `expectFailure` option does not count either: node:test reports such a test as passed when it throws.
-
-Reading the file is a fast pre-check that also runs locally; it cannot see every way a test skips itself. In CI the
-evidence is the run itself (issue #250): the Tests step in [ci.yml](../../.github/workflows/ci.yml) also writes
-node:test's built-in JUnit report to `$RUNNER_TEMP/node-tests.junit.xml`, and the step after G5,
-[docs-evidence.ts](../../tools/verify/docs-evidence.ts), fails (`DOCS-current`) unless every test a current decision
-names is in that report, under its file, with no `<skipped>` (skipped or todo) and no `<failure>`. A test that was
-renamed, skipped itself at run time, failed, or has subtests (the report lists those as a suite, not a test case) does
-not count, and an empty report fails the step. Test code runs before the check and could overwrite the report: like
-the other gates, the check catches honest drift, and review catches intent. Only node:test tests can be named: a C# test is proven by the dotnet
-job's exact MTP count and the `PARITY-*` rules, so an `enforced_by` entry naming a `.cs` test is refused
-(`DOCS-scope`). To run the same check locally, add
-`--test-reporter=junit --test-reporter-destination=report.xml` to the test command and run
-`node tools/verify/docs-evidence.ts --junit report.xml`.
-
-**Declared scope on pull requests.** A current page that names paths in `describes` is asked for whenever a
-pull request changes one of them (a directory covers everything under it): the pull request changes the page too,
-or its body holds a line that is exactly `docs-confirmed: <page path>`, for example
-`docs-confirmed: docs/contract-format.md`, saying the page was read and is still right (`DOCS-scope`,
-[docs-scope.ts](../../tools/verify/docs-scope.ts), a `ci.yml` step on pull requests; on a push to main it does
-nothing). A draft page claims nothing CI keeps true, so it is never asked for: the step lists each draft whose
-paths the pull request changes as `draft, not required` in its log and does not fail on it. Asking for drafts made
-one comment-only change ask for four confirmations, which teaches confirming without reading; the step still
-does not skip comment-only changes, since telling a comment from code would hide real ones. A page counts as
-current when it is current at the head or at the merge base, so a pull request cannot demote a page to avoid it.
-The root `README.md` and `PRINCIPLES.md` keep their front matter in `tools/verify/config/docs-standard.json`, so a
-change to a root page's entry there counts as changing that page. Superseded and
-historical pages are records and are never asked for. The changed paths are `git diff --name-only --no-renames` from the merge base of the base and
-head commits, so a rename asks for the pages describing either path. The body is untrusted input: the step passes
-only `$GITHUB_EVENT_PATH` to the script, which reads the body from that JSON file and matches it line by line against
-the one pattern; it is never placed in a shell command or a `${{ }}` expression, and the check prints only page paths
-it read from the repository, never text from the body. The check reads the body of the event that started the run:
-after adding a `docs-confirmed:` line, push a commit. Editing the body does not re-run CI, and "Re-run jobs" reads the
-old body. An empty confirmation does not count (issue #269): a change to the page counts only when it changes the
-text beyond spacing, the front matter's `status:` line, HTML comments and invisible format characters (Unicode
-category Cf, such as a zero-width space, a word joiner or a byte order mark). An edit of only those, a demotion such as
-`current` to `draft` included, leaves the page asked for, and the message and the log say the page has no change in
-the text beyond spacing, status or invisible characters; for a root page the same holds for its entry in the docs
-config, where a change to `status` alone does not count. A `docs-confirmed:` line that names no page, or a page the pull request does not ask for,
-confirms nothing, and the log counts such lines without printing them. A real change is still the author's word that
-the page was checked, the same as a body line, and review judges it. A path in `describes` or `enforced_by` is written
-in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`; `DOCS-scope`), so a directory is compared
-as a plain prefix and cannot be written a second way that the comparison misses. The root `README.md` describes only
-what it states facts about (the `package.json` commands, the two apps' entry files, `all.ts`, the .NET build-file gate
-and the expected test count), and `PRINCIPLES.md` the starter README and the ADRs and flow-recording page it links,
-so an ordinary pull request does not have to re-confirm them.
-
-A page may say `current` only when CI keeps it from drifting (owner decision M168, `DOCS-current`):
-
-- a **contract** under `docs/architecture/` whose every diagram is one a gate fails on: a contract named in the
-  library policy (G1-G4 and the lending components), the containers chart, or a flow whose page says `pilot: yes`
-  (G5 fails a run only for pilot flows, so the other flows stay `draft`);
-- a **decision** whose `enforced_by` names only what keeps each of its claims true: rule IDs that fail CI (not the
-  report-only `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`,
-  `DOCS-freshness` or `DOCS-diagrams`) and tests by file and title. A checker or workflow file only says where a check
-  lives, not that it covers the decision, so a current decision may not name one. A claim nothing enforces is said
-  in the ADR's text (for example ADR 0002's Java rows), or the ADR stays `draft`;
-- a **reference** whose `generated_by` generator is listed in `docs-standard.json` with the exact pages its `--check`
-  compares and its exact command, when the line under the page's title is the generator's "Generated by ... Do not
-  edit; regenerate it." stamp and `ci.yml` has a live step `run:` with that command (the
-  [repository map](../repo-map.md)), or, for a page `docs-standard.ts` writes whole, the live all.ts step, which compares
-  every line of it (the [code standards](../code-standards.md)). A step or job with any `if:` or `continue-on-error:` is not live: the check does not evaluate expressions, so it trusts none;
-- a hand-written **reference** whose every prose block is generated or ends with a `verified-by` marker naming a test
-  that asserts it (below, `DOCS-verified`).
-
-The generators map is proven, not believed: a test in `docs-standard.test.ts` copies the repository, changes each
-page a generator lists (inside each generated block, or at the end of a stamped page), runs the generator's `--check`
-and expects it to fail naming that page, so the map cannot list a page its check never compares.
-
-Numbers and tables are generated, never typed. A `<!-- generated:NAME -->` block on any page the standard covers,
-the root README and drafts included, must name a known generator, be closed and match what the generator writes now
-(`DOCS-blocks`); all.ts fails on a stale block, and `node tools/verify/docs-standard.ts --check` runs the same check
-alone. The map lists `docs-standard.ts` with the pages that hold blocks and the page it writes whole. The README's
-[evidence paragraph](../../README.md#evidence-so-far) is the `worker-evidence` block: it sums jobs, requests, cost,
-first-pass lines and the rate per 100 lines from the job ledger and first-pass table in
-[worker-records.md](../experiments/worker-records.md), and fails its block if the phase summary there disagrees.
-
-**Code standards, written whole (issue #275, slice 4c).** [Code standards](../code-standards.md) is a current
-generated reference with no hand-written line: `docs-generators.ts` writes the whole page, front matter included.
-It has one row per registered rule (its id, gate and kind from `tools/verify/engine/rule-register.ts`, its rule and
-motivation from `tools/verify/config/rule-notes.json`) and the compiler options `tools/verify/tsconfig.json` turns on,
-after checking that `npm run typecheck` runs tsc with that file. Its stamp holds the sha256 of those files and
-`package.json`, read with LF line endings. Any line that differs from what the generator writes now (a hand edit, a
-stale stamp or a stale row; line endings aside) fails all.ts (`DOCS-blocks`) at the first differing line;
-`node tools/verify/docs-standard.ts --write` writes the page again. Because all.ts compares every line of a page the
-Docs Standard writes whole, the live all.ts step of `ci.yml` keeps such a page current (`DOCS-current`) as a step
-running `docs-standard.ts --check` would. That holds only for those pages: another page the map lists under
-`docs-standard.ts` has only its blocks compared in all.ts, so it needs the `--check` step itself to be current. The
-hand-written review checklist moved to its own page, [review checklist](../review-checklist.md), a draft guide:
-review enforces it, not CI.
-
-**Guide steps (issue #252, slice 3).** A guide's fenced block says what CI does with it through the second word of
-its info string, `<language> doc:<role> [key=value ...]`; GitHub reads only the first word, so the page renders the
-same (`DOCS-guide`, rules in [docs-standard.ts](../../tools/verify/docs-standard.ts), a broken fixture for each finding
-in [fixtures/docs-standard-guides](../../tools/verify/fixtures/docs-standard-guides)):
-
-| Role | What CI does |
-|---|---|
-| `doc:run` | Runs each line as written; each must exit 0. Options `cwd=<directory>` and `timeout=<seconds>` (60 by default, at most 120) |
-| `doc:output` | Directly after a `doc:run` block: the text the run printed, compared exactly, or with `match=lines` each line printed in order |
-| `doc:ci` | A command CI runs in `ci.yml`; matched in all.ts, never run. Options `subset`, `job=<id>` and `cwd=<directory>` (below) |
-| `doc:server probe=<name>` | Starts a long-running command and runs a named probe against it; no probe is registered yet (slice 3e) |
-| `doc:check=<name>` | The block is checked by a named checker in [docs-guide-checks.ts](../../tools/verify/docs-guide-checks.ts); also a comment `<!-- doc:check=<name> -->` on its own line right before the paragraph or table it checks |
-| `doc:illustrative` | Not run: only on a `mermaid` diagram with its `%% illustrative:` review marker |
-
-A `doc:run` line is one program and its arguments, with no shell: any of ``| & ; < > $ \ ` ( ) { } * ? ~`` (inside
-quotes too), a comment or an environment assignment is refused. It is either `node <script> [arguments]`, the script a
-file under `tools/`, `scripts/`, `demo/` or `apps/` named relative to the block's directory and inside the repository,
-or `npm run <script>`, which the runner expands from `package.json` to such a line and runs from the repository root.
-`npm test` is refused (it would run the runner), and so is every other program (`dotnet`, `git`, `npm ci`, `curl`): those
-belong in a `doc:ci` block, which CI matches and never runs. A block of a command language (`sh`, `bash`, `console`,
-`powershell` and the like) is `doc:run`, `doc:ci` or `doc:server`, never illustrative. A reference takes only `doc:ci`
-and `doc:check=` (it runs nothing); no other kind takes a role.
-
-The tagged blocks of draft guides are checked and run too (Q2), so a guide is proven before it says `current`. A
-`current` guide also tags every fence, puts no command in inline code (a span starting `node`, `npm`, `npx`,
-`dotnet`, `git`, `bash` or `sh` and a space) and has at least one `doc:run`, `doc:server` or `doc:check=` step
-(`DOCS-current`). Prose facts outside the blocks are held by declared scope (Q10).
-
-**Checkers (issue #256, slice 3c).** A checker holds a snippet to this repository's code, never a copy of it.
-`event-envelope` takes a `json` block: the object has exactly the fields `newEvent()` returns (the same fields the
-`DomainEvent` type declares and the C# `OutboxJson` writer writes, or the check fails first), each of the declared
-type (`string`, a whole `number`, `string | null`, an object for `payload`), `schemaVersion` equal to the version
-`newEvent()` publishes, a `type` some module manifest publishes (read by the G3 manifest reader), and payload keys
-that are a subset of the publisher's payload type (`export type <event>` in a module's `domain/events.ts`): the page
-may abbreviate the payload, never add or misspell a key, and an event with no such type cannot be the example.
-`contract-markers` takes the paragraph after its marker: each `%% ...` inline code span is read by the contract
-reader (`extractContracts()`) in a minimal diagram (`%% contract:` then `%% test:` as a sequence diagram, otherwise a
-flowchart), and a page the paragraph links to must hold a contract with that name (and flow). all.ts refuses an
-unknown name, a checker on the wrong kind of snippet and an empty one; the check itself runs as the guide's step in
-the Tests step, so the evidence step requires it passed. A verifier module never imports app code, so
-docs-guides.test.ts hands `newEvent()` to the runner. [Writing a contract](../contract-format.md) is the first
-current guide: its two steps are these checks.
-
-**CI commands (issue #258, slice 3d).** Each line of a `doc:ci` block must be a command a live step of `ci.yml` runs
-(a step that, like its job, has no `if:` and no `continue-on-error:`). The workflow is read, never run: one-line and
-multi-line `run: |` scripts alike are split into commands (quotes removed, `\` continuations joined, comments and
-here-document bodies skipped, a new command at each newline, `;`, `&&`, `||` and `|`). A line matches a command when
-the words are the same; with `subset` (Q3), when the program is the same and every other word of the line appears in
-CI's command in order, so a guide can leave out flags CI adds. The working directory must be the same: the step's
-`working-directory` (or its job's or the workflow's default) against the block's `cwd=` (the repository root without
-one); after a `cd` in the step, no command matches. `job=<id>` narrows the match to one job. A variable the line sets
-(`NAME=value command`) must be set to that value in CI, by the command or by the step's, job's or workflow's `env:`.
-`npm test` and `npm run <script>` also match the package script they run, read from `package.json` (refused when npm
-would also run a `pre` or `post` script). A program CI runs by path matches its name (`dotnet` for
-`"$RUNNER_TEMP/dotnet/dotnet"`), and a `<name>` placeholder matches a CI variable or expression and the path segments
-after it (`<artifacts>` for `$RUNNER_TEMP/artifacts`), never literal text. A trailing `# comment` is prose. A CI
-command that may not run, or may fail without failing the step, never stands for a line: one after `&&` or `||` (and
-the rest of its pipeline), one sent to the background with `&`, and one in or opening a subshell, a `{ ...; }` group, a
-function or an `if`/`while`/`until`/`for`/`case` block; a guide line must itself be one plain command. A program name
-stands for a program CI runs by path only under a variable (`$RUNNER_TEMP/...`), not for any path ending in that
-name. A `subset` line must show each of `--dry-run`, `--help`, `--version`, `-n`, `--check` and `--write` that CI
-passes, since those change what the command does. The workflow is read, not evaluated: a `${{ }}` expression, a
-matrix value or a variable set earlier in the script is compared as written, so a placeholder or an exact word is
-the only way to match one. The
-[root README](../../README.md#commands) is current on these blocks and one `doc:run` step; ci.yml is unchanged (Q11).
-
-all.ts only reads the roles; it never runs a block. The steps run in ci.yml's Tests step:
-[docs-guides.test.ts](../../tools/verify/docs-guides.test.ts) defines one test per step, titled
-`<guide> step <n> (<role>)`, and [docs-guides.ts](../../tools/verify/docs-guides.ts) runs each line as this Node
-(`process.execPath`, with `--disallow-code-generation-from-strings`, never a lookup on PATH), with PATH as its only
-environment variable, within the timeout (the process group is killed after it) and with at most 1 MiB of output. The
-evidence step then requires every step of every draft or current guide to be passed in the run's JUnit report
-(`DOCS-guide`), so a step the runner skipped fails as surely as one that broke. A step that writes into the checkout
-fails the check job at the clean-checkout proof before G5. The test's own timeout or a cancelled run kills the step's
-process group too; a grandchild that leaves the group (`setsid`) can outlive its step until the job ends, as anything
-a test file starts can. `npm run <script>` is refused when `package.json` also has `pre<script>` or `post<script>`,
-which npm would run and the runner does not.
-
-A pull request that changes only Markdown can still run repository scripts with arguments written in that Markdown.
-So the pull request's declared-scope step ([docs-scope.ts](../../tools/verify/docs-scope.ts)) prints, under the
-heading "DOCS guide steps this pull request runs", every `doc:run` line the pull request adds or changes against the
-merge base (guide, line, command, control characters shown as `?`), and, when `package.json` changes, every
-`npm run` line with the script it now expands to. Reviewers read that list in the check job's log. Run one guide's steps locally with
-`node --test --test-name-pattern="^docs/x.md step" tools/verify/docs-guides.test.ts`.
-
-**Verified references (issue #271, slice 4a).** A hand-written reference states facts, so each statement names the
-test that asserts it: a marker `<!-- verified-by: <test file> > <title> -->` at the end of the paragraph, list item
-or table row (in a row's last cell or after its closing `|`), on one line, with one space after `<!--` and after the
-colon. A block may end with several markers when it states several facts. The test is named as in `enforced_by`: a
-`.test.ts` or `.test.mjs` file under `apps/`, `scripts/`, `tools/` or `demo/`, outside fixtures, and the exact title of
-a test node:test would run (the same reading as above); a C# test cannot be named. A `current` hand-written reference
-needs every paragraph, list item and table row either inside a generated block or ending with a marker. A line of
-only code spans is content and needs one too. Exempt are headings, thematic breaks, a table's delimiter row, its
-header row when the table has body rows (a table of a header alone states a fact, so its header needs a marker), and
-blocks of HTML comments only. A line that only links is exempt when each link's text is its target's file or
-directory name (with or without the extension) or the linked page's `title`, and its target is a relative path inside the
-repository (not a URL); other link text can state a claim. Also exempt is exactly one paragraph or table after a `<!-- doc:check=<name> -->` marker
-(blank lines between them skipped), the snippet its checker holds. The exemption ends at the first blank line after
-that block, and at a heading, list item, fence or generated block before it. A table row is written with a leading
-`|`: a delimiter row without one is refused, so each row is read as a row. A superseded or historical reference is a
-record: its blocks take no `doc:` role, as before. It needs at
-least one marker (`DOCS-current`), tags every fence `doc:ci` or `doc:check=` and puts no command in inline code
-(`DOCS-guide`). As with draft guides (Q2), the markers of a **draft** reference are checked too: a malformed marker
-(`verified_by`, no space, no title, not a test file, spread over two lines), one that does not end its block, or one
-naming no test that runs fails `DOCS-verified` on any draft or current reference, but a draft need not mark every
-block. In CI the evidence step requires each marker's test passed in the Tests step's JUnit report (`DOCS-verified`),
-as for a current decision's tests, and a reference's `doc:check=` blocks run as steps like a guide's. The marker says
-which test holds the statement; whether the test really asserts it is for review, as with `enforced_by`. Fixtures:
-[fixtures/docs-standard-references](../../tools/verify/fixtures/docs-standard-references) (its test file is stored as
-`x.test.ts.txt` so CI never runs it in place). [Reading a flow recording](flow-recordings.md) is the first current
-reference: its two G5 commands are `doc:ci` lines (`--app node=full` in the check job, `--app dotnet=full` in the
-dotnet job) and each statement ends with the `flows.test.ts` (or app) test that asserts it. Other hand-written
-references stay `draft` until each block is verified.
-
-**The Java reference's coverage (issue #273, slice 4b).** [Java reference](../java-reference/README.md) is current:
-its hand-written scenario table follows a `<!-- doc:check=scenario-table -->` marker, so the checker holds it and it
-needs no marker of its own. The checker requires rows S1, S2, ... in order, each with its header's cells and none
-empty or a placeholder (TBD, TODO, -, ?, n/a), and no Node or C# test title citing a scenario the table lacks. The
-owner-approved rows are pinned by their count, last id and SHA-256 (each row's trimmed cells) in
-`tools/verify/config/scenario-table.json`: a deleted row, a renumbered table or an edited cell fails until the pin
-changes in the same pull request, where review sees it. The checker does not hold a row's text to the Java or to the
-port's behaviour, and CI does not check who approved the pin. Under it, the `scenario-coverage` generated block lists, per scenario, the tests
-that cite it: a test cites a scenario when its title starts with the id, alone or among other ids before the first
-`: ` (`S18/S19/F2: ...`), and `S4-S12` cites each id in it. Node titles are read as the parity gate reads them, C#
-DisplayNames as literals ([scenario-coverage.ts](../../tools/verify/scenario-coverage.ts)). A scenario no title cites
-shows `none`. A stale block, or a title citing a scenario the table lacks, fails all.ts (`DOCS-blocks`), and the
-evidence step requires every Node test the block lists passed in the Tests step's JUnit report (`DOCS-blocks`). C#
-tests are listed but not proven one by one: the dotnet job writes no JUnit report, and its Test step fails unless every
-C# test passed and none was skipped, at the count in `tools/verify/expected-tests.json`. The findings F1 to F14 moved
-to a dated record, [findings.md](../java-reference/findings.md) (`historical`). Fixtures:
-[fixtures/scenario-coverage](../../tools/verify/fixtures/scenario-coverage) (its test files are stored as `.txt` so CI
-never runs or builds them in place).
-
-**Event delivery (issue #278, slice 4d).** [Event delivery and persistence](../runtime.md) is current. Its table of
-what the Node commons face exports is the `commons-exports` generated block
-([commons-exports.ts](../../tools/verify/commons-exports.ts)): one row per name `apps/node/src/commons/index.ts`
-exports, in export order, with its kind, its module and, for an object type, its members. The face may only re-export
-whole modules (`export * from './<module>.ts'`). Each module is read through the gates' own token stream, so a comment,
-a string or template text is never read as code, and an `export` counts wherever it stands (after a byte order mark,
-indented, or after another statement on its line). A face line of another form, an `export` that is not a top-level
-`export type|function|class|const <name>` (`export default`, `export enum`, `export { ... }`, one inside a block) or a
-name two modules export fails the generator instead of leaving a name out, and a stale block fails all.ts
-(`DOCS-blocks`). A test also holds the table's values to what the module exports at run time. The retry numbers follow
-a `<!-- doc:check=delivery-attempts -->` marker: every "N attempts" or "attempt N" in that paragraph must be the
-number both entry points set (`MAXIMUM_DELIVERY_ATTEMPTS` in `apps/node/src/main.ts`, `MaximumDeliveryAttempts` in
-`apps/dotnet/src/Library/Main.cs`) and the dispatcher tests' own dispatcher uses, each entry point must pass its
-constant to its dispatcher, every list of delays before `ms` must be the backoff both dispatchers compute for one
-handler's attempts after its first, and the C# dispatcher's exponent cap must leave room for the last delay; sources
-that disagree fail the step. Every other statement ends with a `verified-by` marker naming the Node test that asserts
-it. A marker may also name a port contract test by the title one instance gives it, such as
-`SQLite lending outbox: due() skips a sent row` in `apps/node/test/support/port-contracts.ts`. It counts when that
-helper, under an app's `test/` directory, calls ``test(`${name}: due() skips a sent row`, ...)`` directly in an
-exported function, not skipped; the evidence step then requires exactly that expanded title passed under that file in
-the JUnit report, as node:test reports it. Statements no test holds
-were dropped or reworded; the J06 rulings and the limits recorded at J05 moved to a dated record,
-[runtime-j06.md](../runtime-j06.md) (`historical`), and the test layers to [Test layers](#test-layers) below. Fixtures:
-[fixtures/runtime-reference](../../tools/verify/fixtures/runtime-reference) (its source and test files are stored as
-`.txt` so CI never runs, builds or type-checks them in place).
-
-An illustration is never current. A working paper (a plan, review, experiment or security
-review) is `draft` while open and `historical` once closed, and never current. In a current page, every relative link
-and every backticked path under `apps/`, `tools/`, `docs/` or `scripts/` must exist (`DOCS-exists`); code blocks are
-not read.
-
-## Review dates for hand-maintained pages
-
-Add `checked_on` and `review_by` when a page's claims need a human check against their sources; the check starts when
-a page has either key.
-The scan covers `docs/`, the root README and `AGENTS.md`. In `AGENTS.md` the dates cover
-“Where the work stands.”
-
-- `owner` names the repository role responsible for the review, such as `lead`. Every page has one under the
-  Docs Standard.
-  [CODEOWNERS](../../.github/CODEOWNERS) identifies the repository's merge authority.
-- `checked_on` is the recorded date the page was checked against its sources.
-- `review_by` defaults to 30 calendar days after `checked_on` for status pages and 90 for reference
-  pages. Use `YYYY-MM-DD` for both dates. A page becomes overdue the day after `review_by` in UTC.
-
-`--fail` exits with status 1 only when review metadata is incomplete, a date is invalid, or
-`review_by` precedes `checked_on`. Overdue pages are always report-only.
-
-On Mondays at 06:00 UTC, the [freshness workflow](../../.github/workflows/docs-freshness.yml) uses
-`--json` to open or update one issue titled **Docs past their review date**. The report includes
-overdue pages and illustrative diagrams. To clear an entry, check it against its sources, correct
-any outdated claims, and update `checked_on` and `review_by`. The next run closes the issue with a
-comment when the list is empty. The workflow can also run on demand from the default branch.
-
-## Diagram markers
-
-The diagram check scans fenced Mermaid blocks in `docs/` and all root Markdown pages.
-Gated contracts use `%% contract: <id>` as specified in the [contract format](../contract-format.md).
-For other diagrams, add a single comment inside the block using this field order and spacing.
-
-`%% illustrative: owner=lead; checked_on=2026-11-26; review_by=2027-02-24`
-
-Use the same calendar dates and UTC overdue rule as page reviews. The owner is `lead` or `owner`.
-Schedule the review 90 calendar days after `checked_on`, or earlier if needed. Base `checked_on`
-on a recorded review or check the diagram against its sources before setting it.
-Overdue diagrams are report-only, including with `--fail`. The weekly issue gives the comment's line.
-
-## Generated blocks and source references
-
-Put each marker on its own line. Use the same generator name in both markers and leave the body to
-the generator. Keep blocks separate.
-
-```markdown
-<!-- generated:rule-kinds -->
-<!-- /generated:rule-kinds -->
-```
-
-- `rule-kinds` counts design and worker rules in the register.
-- `architecture-flows` counts the sequence diagrams and their pilot flags using the G5 reader.
-- `domain-policy` reads the coverage threshold and mutation scenarios from the policy used by G7.
-- `worker-evidence` writes the root README's evidence sentence from the job records (see [Docs Standard](#docs-standard)).
-- `scenario-coverage` lists the tests whose titles cite each scenario of the Java reference (see [Docs Standard](#docs-standard)).
-- `commons-exports` lists what the Node commons face exports, with the members of each object type (see [Docs Standard](#docs-standard)).
-
-Run `node tools/verify/generated-blocks.ts --write` after changing those inputs. It rewrites stale
-blocks in place and exits with an error if findings remain. Its own CI step only reports; all.ts fails on a stale
-block through `DOCS-blocks`. For a table, place the markers
-around the whole generated table, including its header.
-
-Use source symbols or Markdown headings in prose. The check scans the root README and `docs/` for
-file-and-line references and numbered line phrases. It skips fenced examples, inline code, generated
-blocks, front matter, HTML comments and URLs to other repositories. For a historical citation that needs its original line number, add
-`<!-- allow-line-number: reason -->` on the same line, with a reason that identifies the record.
-
-## Decision records
-
-ADRs in `docs/adr/` use the four-digit number at the start of the filename, and decisions in
-`docs/decisions-log.md` use the D-ID in the first table cell. Use either ID form when referring
-to a record in either document.
-
-- In ADR front matter, add `supersedes: [0001, D1]` to name one or more old decisions and
-  `superseded_by: D2` to name the decision that replaces this one. Start the old ADR's
-  `status` with `superseded`, including for partial changes.
-- In the log, append `<br>**Supersedes D1, 0001**`, `<br>**Superseded by D2**` or
-  `<br>**Superseded in part by D2 (scope)**` to the **Decision** cell. Any marker can end
-  with a parenthesized scope before the closing bold delimiter. Separate IDs with a comma and space.
-
-Update both records together. The check reads these markers and front matter keys. Historical prose
-in the log can still explain which part changed.
-
-## Intended vs actual (D13)
-
-A line such as `design vs code: modules 6/6 edges built` counts connections in the diagram that the code implements. A designed connection can wait for a later feature. An implemented connection absent from the contract fails its gate. To see the individual connections, the worker can run the [model extractor](../../tools/verify/extract.ts) and compare its generated diagrams with the originals. [`not-built.ts`](../../tools/verify/not-built.ts) names, for both apps, each designed connection the code does not have yet (`design vs code: [dotnet ]<diagram> not built: <from> --> <to>`, then `design vs code: N designed edge(s) not built`); it never fails on them. The site workflow appends its lines to the verify report, so each Contracts page names the edges its counts leave out.
+With `--without worker`, all.ts leaves out the worker rules' findings, says how many it dropped, and still fails on a
+design rule's finding. <!-- verified-by: tools/verify/all.test.ts > D52: --without worker drops a worker rule's violation and keeps a design rule's --> <!-- verified-by: tools/verify/all.test.ts > D52: --without worker takes a worker rule's violation out of the exit code --> <!-- verified-by: tools/verify/all.test.ts > D52: the switch takes --without worker or nothing; it cannot turn the design rules off -->
 
 ## G7 domain policy checks
 
@@ -419,69 +60,172 @@ A line such as `design vs code: modules 6/6 edges built` counts connections in t
 Each Node domain file needs 90% line coverage. The 4 patron policy checks cover restricted-book (S4), five-hold (S6), overdue-at-branch (S7), open-ended-hold (S9).
 <!-- /generated:domain-policy -->
 
-Run `npm test` with the reviewed Node toolchain to check every TypeScript file under a domain folder. A file missing from Node’s coverage report counts as zero. The [coverage reporter](../../scripts/ci/domain-coverage.mjs) names each file below the threshold.
+Each domain file is held to that threshold, and a file missing from Node's coverage report counts as zero. <!-- verified-by: scripts/ci/domain-quality.test.mjs > G7 checks the threshold per file and counts absent reports as zero -->
 
-Run `npm run test:policies` for the [mutation smoke test](../../scripts/ci/policy-mutations.mjs). It changes one condition at a time in a temporary copy. Each scenario must pass on the original and fail an assertion on its own mutant. A surviving mutant identifies the scenario whose assertions need attention. CI runs both checks.
+```sh doc:ci subset
+npm test
+```
 
-## G5: how a flow is compared
+In the mutation smoke test each policy scenario must pass on the original and, on its mutant, fail with an assertion
+of its own test: a mutant that survives, a missing test or any other failure fails the check. <!-- verified-by: scripts/ci/domain-quality.test.mjs > G7 accepts a mutant kill only from the active scenario’s failed assertion -->
 
-Both recordings start at the HTTP request when the diagram includes one. G5 reports the first mismatch with the expected and recorded messages. For example, when a hold publishes an event to two handlers, either handler may receive that publication first. Both deliveries must finish before the next publication starts. The flow test also checks which patron holds the book at the end. [Duplicate-hold diagram](../architecture/flows/duplicate-hold.md) · [Log format and comparison rules](flow-recordings.md)
+```sh doc:ci
+npm run test:policies
+```
 
-<a name="making-sure-the-tests-match-the-diagrams-all-three-apps"></a>
+## Intended vs actual (D13)
 
-### Where the recording comes from
+A line such as `design vs code: modules 6/6 edges built` counts the connections of a diagram that the code
+implements; a designed connection may wait for a later feature, but an implemented one the diagram lacks fails its
+gate. <!-- verified-by: tools/verify/all.test.ts > E: the real repository parses its contracts and passes --> <!-- verified-by: tools/verify/all.test.ts > A: the good project passes every gate --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation -->
 
-The Node and C# applications write their own recordings during the tests. CI compares the recordings after testing. Each pilot diagram needs a log for each app. The Java original is a reference for the ports. [Flow comparison tests](../../tools/verify/flows.test.ts)
+[not-built.ts](../../tools/verify/not-built.ts) names, for both apps, each designed connection the code does not
+have yet, one line each and then their count, and never one outside the design. <!-- verified-by: tools/verify/not-built.test.ts > not built: one line per designed edge the code lacks, never one for an edge outside the design --> <!-- verified-by: tools/verify/not-built.test.ts > not built: the repository lines name exactly the edges each count line leaves unbuilt -->
 
 ## In CI
 
-The `Java extractor toolchain` job checks the reviewed Temurin archive, compiler version and tree API for P10. The extractor itself is planned. [JDK review](../security/java-toolchain-review.md)
+Every step of `.github/workflows/ci.yml`, in order, read from the workflow; a step name is shown as YAML reads it (a
+` #` starts a comment). A step is marked not live when it or its job has an `if:` or `continue-on-error:`, or its job
+needs, directly or through other jobs, one that has or that the workflow lacks; the reader evaluates no expression and
+knows no other way a step is skipped. all.ts fails when this table is stale. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: a stale gates or CI table fails all.ts -->
 
-Open the failed job’s log. In `check`, look for the secret scan, architecture gates, strict types, Node tests or flow comparison. In `dotnet`, the build-file gate verifies the protected inputs before the SDK builds the test project. The job then checks the exact test count and compares the C# recordings. Both jobs must pass on the reviewed commit before merge. The worker VM runs the full suite with `repo-tool check all`. [CI workflow](../../.github/workflows/ci.yml) · [Reviewed build policy](../../tools/verify/config/dotnet-build.json)
+<!-- generated:ci-steps -->
+| Job | Step |
+|---|---|
+| `jdk` (Java extractor toolchain) | Verify the reviewed Temurin runtime, compiler and tree API |
+| `project-brain` | `actions/checkout` |
+|  | Check project brain against pinned public evidence |
+|  | Brain Standard kit 0.1.3 content check (pinned by commit) |
+| `check` | `actions/checkout` |
+|  | Secret scan (gitleaks 8.30.1, sha256-pinned) |
+|  | `actions/setup-node` |
+|  | Check the install is exactly the reviewed typescript 6.0.3 |
+|  | Install the reviewed typescript 6.0.3 only, running no install scripts |
+|  | Check the compiler files against the hashes the review pinned |
+|  | Gates G1-G4, G6 and G8 |
+|  | Gate the .NET build files (dotnet-sdk-review.md C8, D30, D31) |
+|  | Check the repository map |
+|  | Check the generated starter docs kit |
+|  | Docs Standard, declared scope of the pull request |
+|  | Docs front matter (report-only, issue |
+|  | Docs links and anchors (report-only, issue |
+|  | Docs decision records (report-only, issue |
+|  | Docs generated blocks and prose line numbers (report-only, issue |
+|  | Docs freshness (report-only, issue |
+|  | Docs diagrams (report-only, issue |
+|  | Types (tsc --strict) |
+|  | Patron policy mutation smoke (G7) |
+|  | Tests |
+|  | Flows (G5) |
+|  | Docs Standard, the named tests passed in this run |
+| `dotnet` | `actions/checkout` |
+|  | `actions/setup-node` |
+|  | Gate the .NET build files before any dotnet command (C8, D30, D31) |
+|  | Install the reviewed .NET SDK 10.0.404 (SHA-512-checked tarball) |
+|  | Fetch exactly the 15 reviewed packages (SHA-512 each) into the build files' local feed |
+|  | Build (C5's command line, locked restore, nothing found above apps/dotnet) |
+|  | The reviewed native SQLite 3.54.0 is the one built in (6.2.4) |
+|  | Place a live hold against both backends |
+|  | Test (MSTest on MTP with dotnet exec; the exact count from tools/verify/expected-tests.json) |
+|  | Flows (G5) |
+<!-- /generated:ci-steps -->
+
+## Docs Standard
+
+These rules are a pilot in this repository, not a published standard, and every page here passes them. The
+explanations, limits and history behind them are in the [verification notes](notes.md#docs-standard), a draft page. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: every doc in this repository follows the standard --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the verification README is a current reference: a checked finding, generated tables and the brain pin as CI runs it -->
+
+| Key | Value | Rule |
+|---|---|---|
+| `title`, `owner` | Required and not empty | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+| `kind` | `contract`, `reference`, `guide`, `decision`, `illustration` or `working-paper` | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+| `status` | `draft`, `current`, `superseded` (with `superseded_by`) or `historical` | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+| `describes` | The paths a reference, guide or illustration describes, in normal form; each must exist | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 2b review L2: describes and enforced_by paths are in normal form, or declared scope could miss them -->
+| `enforced_by` | Registered rule ids, tests as `<test file> > <title>` that run, or existing checker, test or workflow files; an unknown rule, a test that never runs, a directory, a doc or another file is refused | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 2b review L2: describes and enforced_by paths are in normal form, or declared scope could miss them --> <!-- verified-by: tools/verify/docs-standard.test.ts > N2: a current decision names rule ids or tests by file and exact title; a missing title fails -->
+| `generated_by` | The generator of a generated reference; it must exist | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+
+- **Covered pages.** Every page under `docs/`, the root `README.md` and `PRINCIPLES.md`, and nothing else at the
+  root. The two root pages keep their keys in `tools/verify/config/docs-standard.json`; front matter in them, or a
+  missing entry there, fails `DOCS-fields`. <!-- verified-by: tools/verify/docs-standard.test.ts > the standard covers docs/, the root README and PRINCIPLES, and nothing else at the root --> <!-- verified-by: tools/verify/docs-standard.test.ts > a root README takes its keys from the config: front matter in the page or no config entry fails -->
+- **Keys.** A page needs `title`, `kind`, `status` and `owner`, each written once, lists on one line; an unknown kind
+  or status, a superseded page without `superseded_by`, or `superseded_by` on another status fails `DOCS-fields`. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+- **A named test** counts only when reading its file shows node:test would run it: a top-level `test(` or `it(` (or
+  one directly in a top-level `describe(`) with that exact title, not in a comment, template or regular expression,
+  without `skip`, `todo` or `expectFailure` options or an options variable, in a file with no `.skip(` or `.todo(`. <!-- verified-by: tools/verify/docs-standard.test.ts > N2: a current decision names rule ids or tests by file and exact title; a missing title fails --> <!-- verified-by: tools/verify/docs-standard.test.ts > N1 of the re-review: a named test that never runs does not count (the review probe, a fixture) -->
+- **Evidence.** In CI the step after G5 requires every test a current decision names, every `verified-by` marker's
+  test and every guide step passed in the Tests step's JUnit report: skipped, todo, failed, absent or a test with
+  subtests fails it. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 2b: a named test must have passed; skipped, todo, failed, absent and a test with subtests do not count --> <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4a: a verified-by marker whose test failed, was skipped or did not run fails the evidence step --> <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: end to end, every guide step is a test in the JUnit report, and docs-evidence.ts requires each passed -->
+- Every test this repository's current decisions and markers name is a node:test test; the C# tests are proven by
+  the dotnet job, which fails unless every one passed and none was skipped. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 2b: every test this repository's current decisions name is a node:test file and title, never C# --> <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4a: every verified-by marker in this repository names a node:test file and title --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: the dotnet job passes only when every C# test passed and none was skipped; the evidence step reads only the Node report -->
+- **Declared scope.** On a pull request, a current page whose `describes` paths it changes (a directory covers what
+  is under it) is changed in its text too, or confirmed by a body line `docs-confirmed: <page>`; a draft is only
+  listed as not required. <!-- verified-by: tools/verify/docs-scope.test.ts > slice 2b: a change under a described path asks for the doc; changing the doc or confirming it answers --> <!-- verified-by: tools/verify/docs-scope.test.ts > only a current doc is required: a draft the change touches is listed as not required and never fails -->
+- A page current at the merge base or the head is asked for; a root page counts as changed when its config entry
+  changes. <!-- verified-by: tools/verify/docs-scope.test.ts > the stricter of base and head status: a doc current at the merge base stays required after a demotion --> <!-- verified-by: tools/verify/docs-scope.test.ts > a root page counts as changed when its entry in the docs config changes, and only then -->
+- A change of only spacing, the `status:` line, HTML comments or invisible characters does not count as changing the
+  page, and a confirmation line naming no page, or one not asked for, confirms nothing. <!-- verified-by: tools/verify/docs-scope.test.ts > issue #269: only a text change counts as updating a doc; spacing, status, comment and invisible-character edits do not --> <!-- verified-by: tools/verify/docs-scope.test.ts > issue #269: a confirmation line naming no doc, or a doc not in scope, confirms nothing and is counted as unused -->
+- The changed paths come from git, from the merge base to the head, a rename as both paths, and the body is read as
+  text only. <!-- verified-by: tools/verify/docs-scope.test.ts > slice 2b: the changed paths come from git, from the merge base to the head, renames as both paths --> <!-- verified-by: tools/verify/docs-scope.test.ts > slice 2b: a hostile pull request body is only text: no expression, command or extra line gets through -->
+- **Current by kind** (`DOCS-current`) fails a contract outside `docs/architecture/`, one with no diagram a gate
+  reads, or a flow that is not a pilot; a decision whose `enforced_by` is empty or names a file or a report-only rule;
+  a generated reference without its generator's stamp, on a page its generator does not list, or whose `--check` is
+  no live step of `ci.yml`; a hand-written reference with no `verified-by` marker; and any illustration or working
+  paper. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+- A step counts as live only when neither it nor its job has an `if:` or `continue-on-error:`, and every job its job
+  needs is live. <!-- verified-by: tools/verify/docs-standard.test.ts > a CI step counts only when it is live: any if: or continue-on-error: on it or its job, and a block run, do not --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run -->
+- **The generators map is proven:** each page it lists, changed, fails its generator's check, and it lists every page
+  holding a block. <!-- verified-by: tools/verify/docs-standard.test.ts > N1: the generators map is proven: each listed page, changed, fails its generator check --> <!-- verified-by: tools/verify/docs-standard.test.ts > N1: the proof catches a map that lists a page its check never compares -->
+- **Generated blocks** (`DOCS-blocks`): a block names a known generator, is closed and matches what its generator
+  writes now, on every covered page, drafts and the root README included; a generator that cannot derive its
+  numbers fails its block. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > item 4: the README evidence block fails all.ts when it is stale or its records disagree -->
+- [Code standards](../code-standards.md) is written whole: any line that differs from what the generator writes now
+  fails `DOCS-blocks`, and the all.ts step keeps only such a page current, not another page with blocks. <!-- verified-by: tools/verify/docs-standard.test.ts > issue #275: a hand edit, a stale stamp or a stale table in code-standards.md fails all.ts, and --write mends it --> <!-- verified-by: tools/verify/docs-standard.test.ts > issue #275 review H1: the all.ts step keeps only a whole page current, not another page docs-standard.ts lists -->
+- **Guide steps** (`DOCS-guide`): a fence takes a role as the second word of its info string (`doc:run`,
+  `doc:output`, `doc:ci`, `doc:server`, `doc:check=<name>`, `doc:illustrative`) with known options; a current guide
+  tags every fence, keeps commands out of inline code and has a step CI runs. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass -->
+- A `doc:run` line is `node` on a script under `tools/`, `scripts/`, `demo/` or `apps/`, or npm's `run` of a package
+  script that is one, with no shell character; anything else belongs in a `doc:ci` block. all.ts only reads the
+  roles and never runs a block. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: all.ts reads a guide's blocks and never runs one -->
+- The Tests step runs each step as one test: every line must exit 0 within its timeout and 1 MiB of output, and print
+  what its `doc:output` block shows; a step that writes into the checkout fails at the clean-checkout proof. <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: a step passes when each line exits 0 and its output is what the doc:output block shows --> <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: a failing line, a timeout, too much output and a wrong output each fail the step, naming the line --> <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: a step that writes into the checkout is caught by ci.yml's clean-checkout proof after the Tests step -->
+- The declared-scope step lists every `doc:run` line a pull request adds or changes, and the lines that run a package
+  script through npm when `package.json` changes. <!-- verified-by: tools/verify/docs-scope.test.ts > slice 3b review L1: the log lists every doc:run line the pull request adds or changes, and npm run lines when package.json changes -->
+- **`doc:ci` lines** match a command a live step of `ci.yml` runs, one-line and multi-line scripts alike, in the same
+  job and directory, exactly or with `subset` in order; a command after `&&` or `||`, in the background or in a
+  compound command never stands for one. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3d: the live commands of a workflow, from one-line and multi-line runs, with their job, directory and environment --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3d: the shell reader keeps quotes, substitutions and expressions whole and never splits a redirection --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass -->
+- **Checkers** (`doc:check=<name>`) hold a snippet to this repository's code: `event-envelope` to `newEvent()`,
+  `contract-markers` to the contract reader, `scenario-table` to its pin and the citing tests, `delivery-attempts` to
+  both apps' constants, and `gate-finding` to what the gates print for its `fixture=`. <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3c: event-envelope fails a missing field, a wrong type, an unknown field, a wrong version or type, and bad JSON --> <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3c: contract-markers fails a marker the contract reader refuses or no linked page holds --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: the scenario-table check refuses rows out of order, a wrong number of cells, an empty or placeholder cell and a test citing a scenario the table lacks --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a deleted last row, a deleted and renumbered row and emptied or TBD cells each fail the scenario-table check against the pin --> <!-- verified-by: tools/verify/commons-exports.test.ts > slice 4d: the delivery-attempts check refuses a wrong number of attempts, wrong delays and sources that disagree --> <!-- verified-by: tools/verify/docs-guides.test.ts > issue #282: gate-finding fails a line the gates do not print, a fixture they pass and a fixture that does not exist -->
+- A checker takes only the options it names: `gate-finding` needs `fixture=`, a plain directory name under
+  `tools/verify/fixtures`, and no other checker takes one. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass -->
+- **Verified references** (`DOCS-verified`): in a current hand-written reference every paragraph, list item and table
+  row is generated or ends with a `verified-by` marker naming a test that runs; headings, link-only lines,
+  comment-only blocks and the one paragraph or table after a `doc:check=` marker are exempt. A draft's markers are
+  checked too. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: DOCS-verified fails each broken reference fixture; the good current and draft references pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: a generated block and a doc:check= paragraph need no marker, and a marker inside a generated block is misplaced -->
+- A marker may name a port contract test by the title an instance gives it; the evidence step requires that expanded
+  title passed. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4d: a verified-by marker names a port contract test by its expanded title, and the evidence step requires that title passed -->
+- **Existence** (`DOCS-exists`): in a current page a relative link to a missing file or anchor, or a backticked
+  repository path that does not exist, fails. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 
 ## The shared brain pin
 
-[brain/references.json](../../brain/references.json) pins the shared engineering brain to one commit. On every pull request, the `project-brain` job checks the project records against that pinned commit only, so a new upstream release does not fail unrelated pull requests. On Mondays at 06:00 UTC, and on demand from the Actions tab, the [brain release workflow](../../.github/workflows/brain-release.yml) runs `scripts/check-brain.py --require-current-release`. It fails, and says so in its run summary, when a newer release exists. It opens no pull request, because it has no write token.
+`brain/references.json` pins the shared engineering brain to one commit. In `ci.yml`, on every pull request, the
+`project-brain` job checks the project records against that pin without `--require-current-release`, so a newer upstream release
+fails no pull request there; the Brain release workflow, weekly and on demand, passes that switch. The same job
+fetches the Brain Standard kit at its tag, stops unless the tag is the pinned commit, checks that commit out and runs
+the kit's check on `brain/`. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: ci.yml checks the brain at its pinned revision and kit commit; the Brain release workflow requires the latest release -->
 
-The `project-brain` job, and the site workflow's `gather` job before it writes any page, also run the Brain Standard kit's `check brain` on `brain/`: its content check (instruction-like text, personal data such as email addresses, phone and account numbers) over the records, every cited local source, `brain.json` and the brain's root Markdown files, plus the generated map and the local links. Both fetch [dashecorp/brain-standard](https://github.com/dashecorp/brain-standard) at tag `v0.1.3` with no credentials and run the kit only if the tag is commit `d5b15d5d8e2e91adf8562000dd9ea6d16839592d`. Run it locally from the repository root with `python3 <brain-standard clone>/kit/brain.py check brain`.
+```sh doc:ci job=project-brain
+python3 -I scripts/check-brain.py <evidence>
+KIT_TAG=v0.1.3 KIT_COMMIT=d5b15d5d8e2e91adf8562000dd9ea6d16839592d python3 -I <kit>/kit/brain.py check brain
+```
 
-To bump the pin, in one pull request:
+How to bump the pin, in one pull request: [verification notes](notes.md#the-shared-brain-pin). <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the verification README is a current reference: a checked finding, generated tables and the brain pin as CI runs it -->
 
-1. Clone the mirror (`git clone --bare https://github.com/dashecorp/shared-engineering-brain.git ../engineering-evidence.git`) and read the release tag from the failed run, or from the `## Release` section of the mirror's `CHANGELOG.md`.
-2. Set `revision` in `brain/references.json` to the commit that tag points to (`git -C ../engineering-evidence.git rev-parse <tag>^{commit}`).
-3. Move both shared review links in [brain/README.md](../../brain/README.md), the diagram's `click review` target and the reader link, to the same commit.
-4. Run `python3 scripts/check-brain.py --require-current-release ../engineering-evidence.git`. If a record's citation no longer matches the pinned review, the error names the record and the reference; update the citation from the pinned record. If it says the pinned commit is not in the mirror clone, clone the mirror again; if it says `brain/references.json` declares no alias, declare it or fix the reference. The checker never prints git's own error output.
+## See also
 
-## Who may change a contract
-
-If a feature intentionally changes a dependency, event, table owner or flow, change the diagram in the same PR as the code. A contract change needs the owner’s agreement and an independent AI review. [Architecture decisions](../adr/0004-diagrams-are-the-contract.md)
-
-## Test layers
-
-| Layer | Scope | Database |
-|---|---|---|
-| Domain | One aggregate or policy; no I/O | none |
-| Application | One use case through its ports, in-memory adapters | none |
-| Module | A module through its `index.ts` | SQLite, temporary file |
-| Flow (G5) | Several components; real bus, outbox and dispatcher | SQLite |
-| HTTP | Patron profile routes over `node:http` | SQLite |
-| Gates | G1–G4, G6 and G8 (all.ts) against `src/` and their fixtures; G5 compares the flow recordings and G7 is the type check and these tests | — |
-
-Every ported test names its Java source in a comment.
-
-## Reference
-
-| When you need… | Read |
-|---|---|
-| <a name="contract-grammar-v1"></a>The accepted diagram syntax | [Contract grammar](source-rules.md#contract-grammar-v1) |
-| <a name="source-layout-what-g1-and-g2-read"></a>Where to put a Node file | [Source layout](source-rules.md#source-layout-what-g1-and-g2-read) |
-| <a name="the-c-app-p9-6"></a>C# layout, test permissions or test-name parity | [The C# app](source-rules.md#the-c-app-p9-6) |
-| <a name="code-shapes-g3-and-g4-read"></a>Manifest and SQL examples | [Code shapes G3 and G4 read](source-rules.md#code-shapes-g3-and-g4-read) |
-| <a name="event-delivery"></a>How a failed handler retries | [Event delivery](../runtime.md#event-delivery) |
-| <a name="commons-bus-outbox-dispatcher"></a>How receipts prevent duplicate effects | [Bus, outbox and dispatcher](../runtime.md#commons-bus-outbox-dispatcher) |
-| What the SQLite adapters refuse | [SQLite adapters](../runtime.md#sqlite-adapters) |
-| <a name="sqlite-and-the-pilot-slice-j06"></a>Who owns the transaction for a hold | [Who opens the transaction](../runtime.md#who-opens-the-transaction); the J06 rulings are a [dated record](../runtime-j06.md) |
-| <a name="concurrency-two-different-tests"></a>How the tests reproduce a duplicate hold and SQLite writer contention | [Concurrency tests](../runtime.md#concurrency-two-different-tests) |
-| Which tests use a real database | [Test layers](#test-layers) |
-
-The [V-7 evidence](v7-baseline.md) records how the configurable gates were checked against the originals.
+- [Reading a flow recording](flow-recordings.md)
+- [How the gates read source code](source-rules.md)
+- [Event delivery and persistence](../runtime.md)
+- [Verification notes](notes.md)
+- [V-7 migration evidence](v7-baseline.md)

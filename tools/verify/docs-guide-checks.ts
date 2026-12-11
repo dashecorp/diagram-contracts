@@ -10,8 +10,10 @@
 // its scenarios (scenario-coverage.ts).
 // Slice 4d (issue #278) adds `delivery-attempts`: the numbers docs/runtime.md states for retries against the constants
 // both apps' entry points and dispatchers use.
+// Issue #282 adds `gate-finding`: a `text` block of gate findings, held to what the gates print for the fixture its
+// `fixture=` option names.
 // Plain Node, no package (ADR 0002).
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts, type Contract } from './contracts.ts'
@@ -21,11 +23,16 @@ export type AppCode = {
   newEvent(input: { type: string; aggregateId: string; payload: Readonly<Record<string, unknown>>; eventId: string; occurredAt: number
     correlationId: string; causationId: string | null }): Readonly<Record<string, unknown>>
 }
-/** The snippet a checker reads: the body of its block, or the paragraph after its marker, with file line numbers. */
-export type CheckInput = { repo: string; doc: string; line: number; lines: { line: number; text: string }[]; code?: AppCode | undefined }
+/** The snippet a checker reads: the body of its block, or the paragraph after its marker, with file line numbers, and
+ * the block's options (`fixture=...`), each one the checker takes. */
+export type CheckInput = { repo: string; doc: string; line: number; lines: { line: number; text: string }[]; code?: AppCode | undefined
+  options?: Readonly<Record<string, string>> | undefined }
 type Checker = {
-  /** `json`: a ```json doc:check=<name>``` block; `prose`: the paragraph or table after a comment marker. */
-  takes: 'json' | 'prose'
+  /** `json` or `text`: a ```json doc:check=<name>``` (or `text`) block; `prose`: the paragraph or table after a
+   * comment marker. */
+  takes: 'json' | 'text' | 'prose'
+  /** The options its block must give (`fixture=<directory>`); a block takes no other option. */
+  options?: readonly string[]
   /** Why the snippet is wrong, one problem per line, or undefined when it holds. */
   check(input: CheckInput): Promise<string | undefined>
 }
@@ -357,10 +364,64 @@ async function deliveryAttempts({ repo, line, lines }: CheckInput): Promise<stri
   return problems.length ? problems.join('\n') : undefined
 }
 
+/** Where a gate-finding block's fixture lives: a directory under tools/verify/fixtures, named by plain segments. */
+const GATE_FIXTURES = 'tools/verify/fixtures'
+/** A fixture name: segments of lower-case letters, digits and `-`, joined by `/` (read segment by segment). */
+export const fixtureName = (name: string) => name.split('/').every(segment => /^[a-z0-9][a-z0-9-]*$/.test(segment))
+
+/** The `src/` of a gate-finding fixture under `root`'s tools/verify/fixtures, its real path, or undefined when the name
+ * is not plain segments, the directory does not exist, or its real path (symbolic links resolved) leaves the fixtures. */
+export function gateFixtureSource(root: string, fixture: string): string | undefined {
+  if (!fixtureName(fixture)) return undefined
+  const base = path.join(root, GATE_FIXTURES)
+  const source = path.join(base, fixture, 'src')
+  if (!existsSync(source)) return undefined
+  const real = realpathSync(source)
+  return real.startsWith(realpathSync(base) + path.sep) ? real : undefined
+}
+
+/** A finding line as the gates print it: the gate (G and a number), a space, then the file and line. */
+const FINDING = /^G\d+ /
+
+/** Issue #282: the block's lines are exactly the findings the gates (all.ts's G1-G4 run, as all.test.ts calls it) print
+ * for the `src/` of the fixture `fixture=` names, against this repository's contracts, in the order they print them:
+ * no line they do not print, no other line they print (a count or a contracts line), and none of their findings left
+ * out. The fixture is read from this repository, wherever the page lives. */
+async function gateFinding({ line, lines, options }: CheckInput): Promise<string | undefined> {
+  const fixture = options?.fixture ?? ''
+  const source = gateFixtureSource(SOURCE, fixture)
+  if (!source) return `line ${line}: fixture=${fixture} names no directory with a src/ under ${GATE_FIXTURES}`
+  const { runAll } = await import('./all.ts')
+  const { repositoryPolicy } = await import('./repository-config.ts')
+  const result = runAll(source, path.join(SOURCE, repositoryPolicy().library.roots.contracts))
+  const shown = lines.filter(({ text }) => text.trim()).map(({ line: at, text }) => ({ at, text: text.trim() }))
+  const where = `${GATE_FIXTURES}/${fixture}`
+  const findings = result.lines.filter(printed => FINDING.test(printed))
+  const problems: string[] = []
+  if (!shown.length) problems.push(`line ${line}: the block shows no finding`)
+  if (result.exitCode === 0) problems.push(`line ${line}: the gates pass on ${where}; a finding comes from a fixture they fail`)
+  for (const { at, text } of shown) {
+    if (findings.includes(text)) continue
+    problems.push(result.lines.includes(text)
+      ? `line ${at}: "${text}" is not a finding (a gate, then the file and line); the block shows only the findings the gates print`
+      : `line ${at}: the gates do not print "${text}" for ${where}; ` +
+        (findings.length ? `they print ${findings.map(finding => `"${finding}"`).join(', ')}` : 'they print no finding'))
+  }
+  for (const finding of findings.filter(finding => !shown.some(({ text }) => text === finding))) {
+    problems.push(`line ${line}: the gates also print "${finding}" for ${where}; the block shows every finding they print`)
+  }
+  const order = shown.map(({ text }) => text).filter(text => findings.includes(text))
+  if (!problems.length && order.join('\n') !== findings.join('\n')) {
+    problems.push(`line ${line}: the block shows the findings in another order than the gates print them`)
+  }
+  return problems.length ? problems.join('\n') : undefined
+}
+
 /** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
 export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
   'delivery-attempts': { takes: 'prose', check: deliveryAttempts },
   'event-envelope': { takes: 'json', check: eventEnvelope },
+  'gate-finding': { takes: 'text', options: ['fixture'], check: gateFinding },
   'scenario-table': { takes: 'prose', check: scenarioTable },
 }

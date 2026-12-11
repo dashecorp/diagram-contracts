@@ -51,7 +51,7 @@ Updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex (D55).
    (sequence diagrams of the use cases).
 3. [Code standards](docs/code-standards.md) (every rule the gates fail on, generated) and the
    [review checklist](docs/review-checklist.md) (what every review checks): what every change is held to.
-4. [Verification](docs/verification/README.md): each gate, how it reads the code, how it can fail;
+4. [Verification](docs/verification/README.md): the gates, how a failure reads, what CI runs and the Docs Standard;
    the C# rules are in its section "The C# app".
 5. [Java reference](docs/java-reference/README.md): the business rules as scenarios (S1–S26), pinned in
    `tools/verify/config/scenario-table.json`, and the tests whose titles cite each one. The defects found in the

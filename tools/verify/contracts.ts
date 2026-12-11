@@ -307,7 +307,7 @@ function parseSequence(
   fenceLine: number,
 ): SequenceContract {
   // A diagram names a flow, not a test file: each app maps the name to its own test convention
-  // (docs/verification/README.md, G5).
+  // (docs/verification/notes.md, G5).
   const testIndex = 2
   const testLine = fenceLine + 1 + testIndex
   const testText = content[testIndex]?.trim() ?? ''

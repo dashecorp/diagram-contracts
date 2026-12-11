@@ -431,7 +431,7 @@ VM on an Apple-silicon host is usually arm64, which for 7.0.2 means
 
 ## Adjacent findings (outside this file, not changed)
 
-- `docs/worker.md` ("In CI") and `docs/verification/README.md:123` show `npx tsc --noEmit
+- `docs/worker.md` ("In CI") and `docs/verification/README.md` (as it stood then; its CI commands are now `doc:ci` lines) show `npx tsc --noEmit
   --strict`. Under condition 3 that becomes `./node_modules/.bin/tsc --noEmit --strict -p
   tsconfig.json`. Those files were not edited.
 - ADR 0002 says "One dev dependency" and "exactly one `devDependency`". Both stay literally true

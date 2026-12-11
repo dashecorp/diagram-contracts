@@ -4,7 +4,7 @@
 // fixture is never run in place).
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 
 import { newEvent } from '../../apps/node/src/commons/event.ts'
 import { evidenceReport } from './docs-evidence.ts'
+import { gateFixtureSource } from './docs-guide-checks.ts'
 import { guideTest, runGuideStep } from './docs-guides.ts'
 import { guideSteps, type GuideStep } from './docs-standard.ts'
 
@@ -145,6 +146,50 @@ test('slice 3c: contract-markers fails a marker the contract reader refuses or n
   ].join('\n'))
   assert.equal(await run('docs/checks/markers.md step 6 (check)'), 'line 27: the paragraph after the marker shows no Mermaid marker (`%% ...`) in inline code')
   assert.equal(await run('docs/checks/markers.md step 7 (check)'), undefined)
+})
+
+// Issue #282: gate-finding runs the gates on the fixture its block names and holds each line to what they print.
+test('issue #282: gate-finding fails a line the gates do not print, a fixture they pass and a fixture that does not exist', async () => {
+  const fixtures = 'tools/verify/fixtures'
+  const finding = 'G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs'
+  assert.equal(await run('docs/checks/gate.md step 1 (check)'),
+    `line 14: the gates do not print "${finding.replace('node:fs', 'node:path')}" for ${fixtures}/g2/domain-uses-fs; they print "${finding}"\n` +
+    `line 13: the gates also print "${finding}" for ${fixtures}/g2/domain-uses-fs; the block shows every finding they print`)
+  assert.equal(await run('docs/checks/gate.md step 2 (check)'), [
+    `line 19: the gates pass on ${fixtures}/good; a finding comes from a fixture they fail`,
+    `line 20: the gates do not print "${finding}" for ${fixtures}/good; they print no finding`,
+  ].join('\n'))
+  assert.equal(await run('docs/checks/gate.md step 3 (check)'), `line 25: fixture=g2/no-such-fixture names no directory with a src/ under ${fixtures}`)
+  // The finding the gates print passes; a block without a fixture, or with one outside the fixtures, is refused.
+  assert.equal(await run('docs/checks/gate.md step 4 (check)'), undefined)
+  assert.equal(await run('docs/checks/gate.md step 5 (check)'), `line 37: fixture= names no directory with a src/ under ${fixtures}`)
+  assert.equal(await run('docs/checks/gate.md step 7 (check)'), `line 55: fixture=../g2 names no directory with a src/ under ${fixtures}`)
+  // A name through .. is refused even where it reaches a fixture that exists.
+  assert.equal(await run('docs/checks/gate.md step 8 (check)'), `line 67: fixture=g2/../g2/domain-uses-fs names no directory with a src/ under ${fixtures}`)
+  // Review M1: the block is exactly the findings, in order: none left out, no count or other line, no other order.
+  const g3 = 'G3 src/catalogue/index.ts:1: module.ts missing for catalogue'
+  assert.equal(await run('docs/checks/gate.md step 9 (check)'),
+    `line 73: the gates also print "${g3}" for ${fixtures}/g1/commons-imports-catalogue; the block shows every finding they print`)
+  assert.equal(await run('docs/checks/gate.md step 10 (check)'), 'line 81: "G1: 0 violation(s); G2: 1 violation(s); G3: 0 violation(s); ' +
+    'G4: 0 violation(s)" is not a finding (a gate, then the file and line); the block shows only the findings the gates print')
+  assert.equal(await run('docs/checks/gate.md step 11 (check)'), 'line 86: the block shows the findings in another order than the gates print them')
+  // Review L3: a fixture whose real path leaves the fixtures through a symbolic link is refused.
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'gate-fixtures-')))
+  try {
+    mkdirSync(path.join(root, fixtures, 'inside/src'), { recursive: true })
+    mkdirSync(path.join(root, 'outside/src'), { recursive: true })
+    symlinkSync(path.join(root, 'outside'), path.join(root, fixtures, 'linked'), 'dir')
+    assert.equal(gateFixtureSource(root, 'inside'), path.join(root, fixtures, 'inside/src'))
+    assert.equal(gateFixtureSource(root, 'linked'), undefined)
+    assert.equal(gateFixtureSource(root, 'missing'), undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+  // The verification README's example is this check, on the fixture all.test.ts holds to the same line.
+  const readme = guideSteps(repo).filter(step => step.doc === 'docs/verification/README.md')
+  assert.deepEqual(readme.map(step => [step.title, step.check?.name, step.check?.options, step.check?.lines.map(line => line.text)]), [
+    ['docs/verification/README.md step 1 (check)', 'gate-finding', { fixture: 'g2/domain-uses-fs' }, [finding]],
+  ])
 })
 
 test('slice 3c: docs/contract-format.md is a current guide whose two checks run as its steps', () => {

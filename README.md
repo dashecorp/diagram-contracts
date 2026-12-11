@@ -65,7 +65,7 @@ above P3 is a reviewer's count, typed in the summary.
 | [Engineering approach](docs/engineering-approach.md) | Each principle, and the gate or review that holds the code to it |
 | [Event Storming](docs/domain/event-storming.md) | What happens in a library; where the boundary is |
 | [Architecture](docs/architecture/README.md) | C4 views and the architecture contracts |
-| [Verification](docs/verification/README.md) | Gates, how each can fail, the test layers |
+| [Verification](docs/verification/README.md) | Gates, how a failure reads, what CI runs and the Docs Standard |
 | [Code standards](docs/code-standards.md) | Every rule the gates fail on, generated from the rule register |
 | [Review checklist](docs/review-checklist.md) | What every review checks beyond the gates |
 | [Java reference](docs/java-reference/README.md) | Scenarios to reproduce and the tests that cover them; the [findings in the original](docs/java-reference/findings.md) |

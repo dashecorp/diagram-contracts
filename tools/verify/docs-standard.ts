@@ -4,16 +4,20 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
 
+import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, type CiCommand } from './ci-workflow.ts'
 import { ContractError, extractContracts } from './contracts.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import { CODE_STANDARDS, codeStandardsPage } from './docs-generators.ts'
-import { GUIDE_CHECKS } from './docs-guide-checks.ts'
+import { fixtureName, GUIDE_CHECKS } from './docs-guide-checks.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
 import { ruleIds } from './engine/rule-register.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
 import { linkProblems } from './links.ts'
 import { repositoryPolicy } from './repository-config.ts'
+
+export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, workflowSteps, type CiCommand, type LiveStep,
+  type WorkflowStep } from './ci-workflow.ts'
 
 export const DOC_KINDS = ['contract', 'reference', 'guide', 'decision', 'illustration', 'working-paper'] as const
 export const DOC_STATUSES = ['draft', 'current', 'superseded', 'historical'] as const
@@ -30,9 +34,6 @@ const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
 /** A path a doc names in backticks: under one of these roots, letters, digits, `.`, `_`, `-` and `/` only. */
 const REPO_PATH = /^(?:apps|tools|docs|scripts)\/[A-Za-z0-9._/-]*$/
 const DECISION_ID = /^(?:D\d+|\d{4})$/
-/** Rules CI runs report-only (ci.yml, issues #195-#200): they cannot be what keeps a current decision true. */
-export const REPORT_ONLY_RULES = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-decisions', 'DOCS-generated', 'DOCS-line-numbers',
-  'DOCS-freshness', 'DOCS-diagrams']
 /** A named test: `<test file> > <title>`, where the file calls test() or it() with exactly that title. */
 const TEST_REFERENCE = /^((?:apps|scripts|tools|demo)\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.test\.(?:ts|mjs)) > (\S.*)$/
 /** What may enforce a decision besides a registered rule: a checker, a test or a workflow file, never a fixture. */
@@ -445,321 +446,6 @@ function readDocsConfig(repo: string, report: (message: string) => void) {
   return { roots, generators }
 }
 
-/** A step or job that may not run, or may fail without failing the run: any `if:` or `continue-on-error:` at all.
- * Expressions are not evaluated (`${{ false && true }}`, `github.event_name == 'never'`), so none is trusted. */
-function inactive(keys: Map<string, string>): boolean {
-  return keys.has('if') || keys.has('continue-on-error')
-}
-
-/** A live step's `run:`: its job, its script (a one-line value, or the body of a `run: |` block with the block's
- * indentation removed), the line the script starts on, the working directory it starts in (`.` for the repository
- * root) and the environment the workflow, the job and the step set. */
-export type LiveStep = { job: string; script: string; block: boolean; line: number; cwd: string; env: Map<string, string> }
-
-const unquote = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2')
-
-/** A working directory as the guide's `cwd=` writes it: relative, no `./`, no trailing `/`, `.` for the root. */
-function normalCwd(value: string): string {
-  const trimmed = unquote(value).replace(/^(?:\.\/)+/, '').replace(/\/+$/, '')
-  return trimmed === '' ? '.' : trimmed
-}
-
-/** The `run:` of every live step of the workflow: steps that, like their job, carry no `if:` and no
- * `continue-on-error:` of any value. Reads the block structure by indentation; a folded `run: >` is not read. Read
- * only, never written. */
-export function liveSteps(text: string): LiveStep[] {
-  const lines = text.split(/\r?\n/)
-  const indent = (line: string) => line.length - line.trimStart().length
-  const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
-  /** The `key: value` pairs at exactly `depth` in lines [from, to), skipping deeper (nested or block) lines. */
-  function keysAt(from: number, to: number, depth: number, first?: string): Map<string, string> {
-    const keys = new Map<string, string>()
-    const add = (entry: string) => {
-      const [, key, value = ''] = /^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(entry) ?? []
-      if (key && !keys.has(key)) keys.set(key, value.trim())
-    }
-    if (first !== undefined) add(first)
-    for (let index = from; index < to; index++) {
-      const line = lines[index] ?? ''
-      if (meaningful(line) && indent(line) === depth) add(line.trim())
-    }
-    return keys
-  }
-  /** The end of the block that starts at `start`: the next meaningful line at `depth` or less. */
-  function blockEnd(start: number, depth: number): number {
-    const next = lines.findIndex((line, index) => index > start && meaningful(line) && indent(line) <= depth)
-    return next < 0 ? lines.length : next
-  }
-  const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
-  /** The pairs nested under `key:` at `depth` in lines [from, to) (`env:`, `defaults:`), or an empty map. */
-  function nested(from: number, to: number, depth: number, key: string): { pairs: Map<string, string>; from: number; to: number; depth: number } {
-    const at = lines.findIndex((line, index) => index >= from && index < to && meaningful(line) && indent(line) === depth &&
-      new RegExp(`^\\s*${key}:\\s*(?:#.*)?$`).test(line))
-    if (at < 0) return { pairs: new Map(), from: 0, to: 0, depth: 0 }
-    const end = blockEnd(at, depth)
-    const inner = firstDepth(at + 1, end)
-    return { pairs: keysAt(at + 1, end, inner), from: at + 1, to: end, depth: inner }
-  }
-  /** The working directory `defaults: run: working-directory:` sets in lines [from, to), if any. */
-  function defaultCwd(from: number, to: number, depth: number): string | undefined {
-    const defaults = nested(from, to, depth, 'defaults')
-    return defaults.to ? nested(defaults.from, defaults.to, defaults.depth, 'run').pairs.get('working-directory') : undefined
-  }
-  const steps: LiveStep[] = []
-  const jobsAt = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line))
-  if (jobsAt < 0) return steps
-  const workflowEnv = nested(0, lines.length, 0, 'env').pairs
-  const workflowCwd = defaultCwd(0, lines.length, 0)
-  const jobsEnd = blockEnd(jobsAt, 0)
-  const jobDepth = firstDepth(jobsAt + 1, jobsEnd)
-  for (let job = jobsAt + 1; job < jobsEnd; job++) {
-    const header = lines[job] ?? ''
-    if (!meaningful(header) || indent(header) !== jobDepth) continue
-    const jobId = header.trim().replace(/:.*$/, '')
-    const jobEnd = blockEnd(job, jobDepth)
-    const bodyDepth = firstDepth(job + 1, jobEnd)
-    if (inactive(keysAt(job + 1, jobEnd, bodyDepth))) continue
-    const jobEnv = nested(job + 1, jobEnd, bodyDepth, 'env').pairs
-    const jobCwd = defaultCwd(job + 1, jobEnd, bodyDepth) ?? workflowCwd
-    const stepsAt = lines.findIndex((line, index) =>
-      index > job && index < jobEnd && indent(line) === bodyDepth && /^\s*steps:\s*$/.test(line))
-    if (stepsAt < 0) continue
-    const stepsEnd = blockEnd(stepsAt, bodyDepth)
-    const itemDepth = firstDepth(stepsAt + 1, stepsEnd)
-    for (let step = stepsAt + 1; step < stepsEnd; step++) {
-      const item = lines[step] ?? ''
-      if (!meaningful(item) || indent(item) !== itemDepth || !/^\s*-(?:\s|$)/.test(item)) continue
-      const stepEnd = blockEnd(step, itemDepth)
-      const keyDepth = itemDepth + 2
-      const keys = keysAt(step + 1, stepEnd, keyDepth, item.trim().replace(/^-\s*/, ''))
-      const run = keys.get('run')
-      if (!run || inactive(keys) || run.startsWith('>')) continue
-      const env = new Map([...workflowEnv, ...jobEnv, ...nested(step + 1, stepEnd, keyDepth, 'env').pairs]
-        .map(([key, value]) => [key, unquote(value)]))
-      const cwd = normalCwd(keys.get('working-directory') ?? jobCwd ?? '.')
-      if (!/^\|[-+]?\s*(?:#.*)?$/.test(run)) {
-        steps.push({ job: jobId, script: unquote(run), block: false, line: step + 1, cwd, env })
-        continue
-      }
-      // A literal block: the lines after `run: |` that are deeper than its key, blank lines included.
-      const runAt = /^\s*-\s+run:/.test(item) ? step
-        : lines.findIndex((line, index) => index > step && index < stepEnd && indent(line) === keyDepth && /^\s*run:/.test(line))
-      let end = runAt + 1
-      while (end < lines.length && ((lines[end] ?? '').trim() === '' || indent(lines[end] ?? '') > keyDepth)) end++
-      const body = lines.slice(runAt + 1, end)
-      const margin = indent(body.find(line => line.trim()) ?? '')
-      steps.push({ job: jobId, script: body.map(line => line.slice(margin)).join('\n'), block: true, line: runAt + 2, cwd, env })
-    }
-  }
-  return steps
-}
-
-/** The one-line `run:` commands of the workflow's live steps. A generated reference's `--check` must be a step of its
- * own, so a command inside a multi-line `run: |` does not count here; liveCiCommands() reads those. */
-export function liveRunSteps(text: string): string[] {
-  return liveSteps(text).filter(step => !step.block).map(step => step.script)
-}
-
-/** One simple command of a shell script: its words with quotes removed (a `$VAR`, `${{ expression }}` or `$(...)`
- * kept as written) and the line it starts on (1-based, in the script). */
-type ShellCommand = { words: string[]; line: number; guarded: boolean }
-
-/** The simple commands of a bash script, read only as far as matching needs: quotes, backslash escapes and line
- * continuations, comments, `$(...)` and `${{ }}` kept whole, commands split at a newline, `;`, `&`, `&&`, `|` and
- * `||`, and here-document bodies skipped. It never evaluates anything. */
-export function shellCommands(script: string): ShellCommand[] {
-  const commands: ShellCommand[] = []
-  let words: string[] = []
-  let word: string | undefined
-  let start = 1
-  let line = 1
-  const heredocs: string[] = []
-  const endWord = () => {
-    if (word !== undefined) {
-      if (!words.length) start = line
-      words.push(word)
-    }
-    word = undefined
-  }
-  /** The separator before the next command, and the one after each command read so far. */
-  let before = ''
-  const after: string[] = []
-  const befores: string[] = []
-  const endCommand = (separator = '\n') => {
-    endWord()
-    if (words.length) {
-      commands.push({ words, line: start, guarded: false })
-      befores.push(before)
-      after.push(separator)
-      before = separator
-    } else if (separator !== '\n') before = separator
-    words = []
-  }
-  /** The index after the `)` that closes a `$(` whose body starts at `at`. */
-  const substitutionEnd = (at: number): number => {
-    let depth = 1
-    let index = at
-    while (index < script.length) {
-      const char = script[index]
-      if (char === "'") index = script.indexOf("'", index + 1) < 0 ? script.length : script.indexOf("'", index + 1) + 1
-      else if (char === '"') index = doubleQuoteEnd(index + 1)
-      else if (char === '\\') index += 2
-      else if (script.startsWith('$(', index)) index = substitutionEnd(index + 2)
-      else {
-        if (char === '(') depth++
-        else if (char === ')' && --depth === 0) return index + 1
-        index++
-      }
-    }
-    return script.length
-  }
-  /** The index after the `"` that closes a double-quoted string whose body starts at `at`. */
-  const doubleQuoteEnd = (at: number): number => {
-    let index = at
-    while (index < script.length && script[index] !== '"') {
-      if (script[index] === '\\') index += 2
-      else if (script.startsWith('$(', index)) index = substitutionEnd(index + 2)
-      else if (script.startsWith('${{', index)) index = script.indexOf('}}', index) < 0 ? script.length : script.indexOf('}}', index) + 2
-      else index++
-    }
-    return index + 1
-  }
-  let index = 0
-  while (index < script.length) {
-    const char = script[index] ?? ''
-    if (char === '\n') {
-      endCommand()
-      line++
-      index++
-      // Here-document bodies: the lines up to each delimiter, in order.
-      while (heredocs.length) {
-        const delimiter = heredocs.shift()
-        while (index < script.length) {
-          const next = script.indexOf('\n', index)
-          const text = script.slice(index, next < 0 ? script.length : next)
-          index = next < 0 ? script.length : next + 1
-          line++
-          if (text.trim() === delimiter) break
-        }
-      }
-    } else if (char === '\\') {
-      if (script[index + 1] === '\n') line++
-      else word = (word ?? '') + (script[index + 1] ?? '')
-      index += 2
-    } else if (char === "'") {
-      const close = script.indexOf("'", index + 1)
-      const body = script.slice(index + 1, close < 0 ? script.length : close)
-      line += body.split('\n').length - 1
-      word = (word ?? '') + body
-      index = close < 0 ? script.length : close + 1
-    } else if (char === '"') {
-      const end = doubleQuoteEnd(index + 1)
-      const body = script.slice(index + 1, end - 1).replace(/\\([$`"\\])/g, '$1').replace(/\\\n/g, '')
-      line += script.slice(index, end).split('\n').length - 1
-      word = (word ?? '') + body
-      index = end
-    } else if (script.startsWith('$(', index) || script.startsWith('${{', index)) {
-      const end = char === '$' && script[index + 1] === '(' ? substitutionEnd(index + 2)
-        : script.indexOf('}}', index) < 0 ? script.length : script.indexOf('}}', index) + 2
-      line += script.slice(index, end).split('\n').length - 1
-      word = (word ?? '') + script.slice(index, end)
-      index = end
-    } else if (char === '#' && word === undefined) {
-      const next = script.indexOf('\n', index)
-      index = next < 0 ? script.length : next
-    } else if (char === '&' && (word?.endsWith('>') || word?.endsWith('<') || script[index + 1] === '>')) {
-      // A redirection (`2>&1`, `>&2`, `&>file`), not a command separator.
-      word = (word ?? '') + char
-      index++
-    } else if (char === ';' || char === '&' || char === '|') {
-      const separator = script[index + 1] === char ? char + char : char
-      endCommand(separator)
-      index += separator.length
-    } else if (/\s/.test(char)) {
-      endWord()
-      index++
-    } else if (script.startsWith('<<', index) && word === undefined) {
-      const heredoc = /^<<-?\s*(?:'([^']*)'|"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))/.exec(script.slice(index))
-      if (heredoc) heredocs.push(heredoc[1] ?? heredoc[2] ?? heredoc[3] ?? '')
-      else word = '<<'
-      index += heredoc ? heredoc[0].length : 2
-    } else {
-      word = (word ?? '') + char
-      index++
-    }
-  }
-  endCommand()
-  // Review L1 and L2: a command that may not run, or whose failure does not fail the step, is guarded: one after `&&`
-  // or `||` (and the rest of its pipeline), one sent to the background with `&`, and one inside or opening a compound
-  // command (`if`/`while`/`until`/`for`/`case` to `fi`/`done`/`esac`, `{ ...; }`, a subshell `( ... )` or a function
-  // body). Guarded commands never stand for a guide's line.
-  let keywords = 0
-  let braces = 0
-  let subshells = 0
-  for (const [at, command] of commands.entries()) {
-    const [first = '', ...rest] = command.words
-    const last = command.words.at(-1) ?? ''
-    const previous = commands[at - 1]
-    const joined = befores[at] ?? ''
-    const conditional = joined === '&&' || joined === '||' || (joined === '|' && previous?.guarded === true)
-    const inside = keywords > 0 || braces > 0 || subshells > 0
-    const opens = /^\(+/.exec(first)?.[0].length ?? 0
-    const closes = subshells + opens > 0 && last.endsWith(')') && !last.includes('$(') ? /\)+$/.exec(last)?.[0].length ?? 0 : 0
-    const compound = inside || opens > 0 || closes > 0 || COMPOUND_WORDS.has(first) || command.words.some(word =>
-      word === '{' || word === '}' || word.endsWith('()'))
-    if (COMPOUND_OPEN.has(first)) keywords++
-    if (COMPOUND_CLOSE.has(first)) keywords = Math.max(0, keywords - 1)
-    for (const word of [first, ...rest]) {
-      if (word === '{') braces++
-      else if (word === '}') braces = Math.max(0, braces - 1)
-    }
-    subshells = Math.max(0, subshells + opens - closes)
-    command.guarded = conditional || compound || after[at] === '&'
-  }
-  return commands
-}
-
-const COMPOUND_OPEN = new Set(['if', 'while', 'until', 'for', 'select', 'case'])
-const COMPOUND_CLOSE = new Set(['fi', 'done', 'esac'])
-/** First words that only appear inside or around a compound command, or negate a command's status. */
-const COMPOUND_WORDS = new Set([...COMPOUND_OPEN, ...COMPOUND_CLOSE, 'then', 'do', 'else', 'elif', '!', 'function'])
-
-/** A command a live ci.yml step runs: its job and step line, the working directory it runs in (undefined after the
- * step changes directory with `cd`), the environment it sees from the workflow, job, step and its own leading
- * assignments, and its words, the program first. */
-export type CiCommand = { job: string; line: number; cwd: string | undefined; env: Map<string, string>; words: string[] }
-
-const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s
-
-/** Leading `NAME=value` words: the environment a command sets for itself, and the command after them. */
-function splitAssignments(words: string[]): { env: Map<string, string>; words: string[] } {
-  const env = new Map<string, string>()
-  let at = 0
-  for (; at < words.length; at++) {
-    const [, name, value] = ASSIGNMENT.exec(words[at] ?? '') ?? []
-    if (name === undefined || value === undefined) break
-    env.set(name, value)
-  }
-  return { env, words: words.slice(at) }
-}
-
-/** Every simple command the live steps of the workflow run, one-line and multi-line `run:` alike. Read only. */
-export function liveCiCommands(text: string): CiCommand[] {
-  const commands: CiCommand[] = []
-  for (const step of liveSteps(text)) {
-    let cwd: string | undefined = step.cwd
-    for (const command of shellCommands(step.script)) {
-      const { env, words } = splitAssignments(command.words)
-      if (!words.length) continue
-      if (!command.guarded) {
-        commands.push({ job: step.job, line: step.line + command.line - 1, cwd, env: new Map([...step.env, ...env]), words })
-      }
-      // After `cd` or `pushd` (in a subshell too) the directory is no longer the step's: nothing after it matches.
-      if (words.some(word => /^\(*(?:cd|pushd|popd)$/.test(word))) cwd = undefined
-    }
-  }
-  return commands
-}
 
 /** The front matter of every covered page (a root page's from DOCS_CONFIG), problems ignored: checkDocsStandard reports
  * those. A page without front matter or a config entry is left out. */
@@ -854,7 +540,7 @@ const NODE_FLAG = '--disallow-code-generation-from-strings'
 export type GuideStep = {
   doc: string; line: number; title: string; role: 'run' | 'server' | 'check'; commands: { line: number; text: string }[]
   cwd: string; timeout: number; output?: { lines: string[]; match: 'exact' | 'lines' }
-  check?: { name: string; lines: { line: number; text: string }[] }
+  check?: { name: string; lines: { line: number; text: string }[]; options: Record<string, string> }
 }
 type GuideFinding = { line: number; message: string }
 
@@ -874,10 +560,16 @@ function readTag(info: string): { role: string; name: string; options: Map<strin
     problems.push(role === 'check' ? 'doc:check names its checker: doc:check=<name>' : `doc:${role} takes no "=" value`)
   }
   const options = new Map<string, string>()
+  // Issue #282: a checker names the options its block takes (gate-finding's fixture=); other roles take ROLE_OPTIONS.
+  const checker = role === 'check' && name !== undefined && Object.hasOwn(GUIDE_CHECKS, name) ? GUIDE_CHECKS[name] : undefined
+  const allowed = role === 'check' ? checker?.options ?? [] : ROLE_OPTIONS[role] ?? []
+  const label = role === 'check' ? `doc:check=${name ?? ''}` : `doc:${role}`
   for (const word of words.slice(at + 1).filter(word => !word.startsWith('doc:'))) {
     const [, key = word, value = ''] = /^([a-z]+)=(.*)$/.exec(word) ?? []
-    if (!(ROLE_OPTIONS[role] ?? []).includes(key) || (!value && key !== 'subset')) {
-      problems.push(`doc:${role} does not take "${word}"` + (ROLE_OPTIONS[role]?.length ? ` (it takes ${ROLE_OPTIONS[role]?.join(', ')})` : ''))
+    if (!allowed.includes(key) || (!value && key !== 'subset')) {
+      problems.push(`${label} does not take "${word}"` + (allowed.length ? ` (it takes ${allowed.join(', ')})` : ''))
+    } else if (options.has(key)) {
+      problems.push(`${label} takes ${key} once`)
     } else options.set(key, value)
   }
   return { role, name: name ?? '', options, problems }
@@ -1088,7 +780,7 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     return step
   }
   // A checker reads a json block's body, or the paragraph or table right after its comment marker (docs-guide-checks.ts).
-  const checkStep = (line: number, name: string, fence?: (typeof fences)[number]) => {
+  const checkStep = (line: number, name: string, fence?: (typeof fences)[number], options = new Map<string, string>()) => {
     const checker = Object.hasOwn(GUIDE_CHECKS, name) ? GUIDE_CHECKS[name] : undefined
     const snippet: { line: number; text: string }[] = []
     if (fence) snippet.push(...fence.body.map((text, index) => ({ line: line + 1 + index, text })))
@@ -1102,14 +794,19 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     }
     if (!checker) {
       findings.push({ line, message: `no checker named "${name}" is registered (docs-guide-checks.ts has ${Object.keys(GUIDE_CHECKS).join(', ')})` })
-    } else if (checker.takes === 'json' && (fence?.info.split(/\s+/)[0] ?? '') !== 'json') {
-      findings.push({ line, message: `doc:check=${name} checks a json block: \`\`\`json doc:check=${name}` })
+    } else if (checker.takes !== 'prose' && (fence?.info.split(/\s+/)[0] ?? '') !== checker.takes) {
+      findings.push({ line, message: `doc:check=${name} checks a ${checker.takes} block: \`\`\`${checker.takes} doc:check=${name}` })
+    } else if (checker.options?.some(option => !options.has(option))) {
+      findings.push({ line, message: `doc:check=${name} names its ${checker.options.filter(option => !options.has(option)).join(', ')}: ` +
+        checker.options.map(option => `${option}=<value>`).join(' ') })
+    } else if (options.has('fixture') && !fixtureName(options.get('fixture') ?? '')) {
+      findings.push({ line, message: `fixture=${options.get('fixture')} is not a directory name under tools/verify/fixtures (lower-case segments joined by /)` })
     } else if (checker.takes === 'prose' && fence) {
       findings.push({ line, message: `doc:check=${name} checks the paragraph after a <!-- doc:check=${name} --> marker, not a block` })
     } else if (!snippet.some(({ text }) => text.trim())) {
       findings.push({ line, message: fence ? `the doc:check=${name} block is empty` : `the <!-- doc:check=${name} --> marker has no paragraph or table after it` })
     }
-    add(line, 'check', { check: { name, lines: snippet } })
+    add(line, 'check', { check: { name, lines: snippet, options: Object.fromEntries(options) } })
   }
   for (const { line, fence, marker } of items) {
     if (marker !== undefined) {
@@ -1170,7 +867,7 @@ export function readGuide(repo: string, file: string, text: string, status: stri
         : `no probe named "${probe}" is registered (probes come in slice 3e)` })
       previous.step = add(line, 'server')
     } else if (role === 'check') {
-      checkStep(line, tag.name, fence)
+      checkStep(line, tag.name, fence, options)
     } else {
       const cwd = options.get('cwd') ?? '.'
       cwdHolds(line, cwd)
