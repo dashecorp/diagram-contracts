@@ -27,6 +27,9 @@ declare module 'node:test' {
   }
   type TestFn = (t: TestContext) => void | Promise<void>
   function test(name: string, fn: TestFn): Promise<void>
+  // Slice 3b: a guide step's test carries its own timeout; a test file removes its temporary copy after its tests.
+  function test(name: string, options: { timeout: number }, fn: TestFn): Promise<void>
+  export function after(fn: () => void | Promise<void>): void
   export default test
 }
 
@@ -45,7 +48,7 @@ declare module 'node:path' {
   function basename(path: string, suffix?: string): string
   function isAbsolute(path: string): boolean
   const sep: string
-  const posix: { normalize(path: string): string }
+  const posix: { normalize(path: string): string; join(...paths: string[]): string; isAbsolute(path: string): boolean }
   const path: {
     join: typeof join
     resolve: typeof resolve
@@ -106,6 +109,7 @@ declare module 'node:fs' {
   export function symlinkSync(target: string, path: string, type?: 'dir' | 'file' | 'junction'): void
   export function readlinkSync(path: string): string
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void
+  export function realpathSync(path: string): string
 }
 declare module 'node:util' {
   export class TextDecoder {
@@ -175,11 +179,36 @@ declare const process: {
   exitCode: number | undefined
   exit(code: number): never
   readonly stdout: { write(text: string): boolean }
+  // Slice 3b: the guide runner kills a timed-out step's process group on POSIX (a negative pid).
+  readonly platform: string
+  kill(pid: number, signal: 'SIGKILL'): true
 }
 declare module 'node:child_process' {
   export function spawnSync(command: string, args: string[], options: { cwd: string; encoding: 'utf8'; env: Record<string, string> }):
     { status: number | null; stdout: string; stderr: string; error?: Error }
+  // Slice 3b: the guide runner starts a step without a shell and reads its output as it comes.
+  interface Readable {
+    on(event: 'data', listener: (chunk: Uint8Array) => void): void
+  }
+  interface ChildProcess {
+    readonly pid: number | undefined
+    readonly stdout: Readable
+    readonly stderr: Readable
+    kill(signal: 'SIGKILL'): boolean
+    on(event: 'error', listener: (error: Error) => void): void
+    on(event: 'close', listener: (code: number | null, signal: string | null) => void): void
+  }
+  export function spawn(command: string, args: string[], options: {
+    cwd: string; env: Record<string, string>; shell: false; stdio: ['ignore', 'pipe', 'pipe']; windowsHide: boolean; detached: boolean
+  }): ChildProcess
 }
+
+declare module 'node:url' {
+  export function pathToFileURL(path: string): { readonly href: string }
+}
+
+declare function setTimeout(callback: () => void, ms: number): unknown
+declare function clearTimeout(handle: unknown): void
 
 declare function structuredClone<T>(value: T): T
 

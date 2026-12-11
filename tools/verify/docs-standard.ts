@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts } from './contracts.ts'
-import { docsPages, entryAt, markdownBody } from './docs-check.ts'
+import { docsPages, entryAt, markdownBody, scanMarkdown } from './docs-check.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
 import { ruleIds } from './engine/rule-register.ts'
@@ -312,7 +312,9 @@ function notCurrent(repo: string, page: Page, kind: string, gated: GatedContract
       return undefined
     }
     case 'guide':
-      return 'a guide is current only when CI runs its steps; that mechanism is not built yet (slice 1)'
+      // Slice 3a rule 5: the DOCS-guide findings hold the other rules; here only whether CI runs anything at all.
+      return readGuide(repo, page.file, page.text, 'current').steps.length ? undefined
+        : 'a current guide has at least one step CI runs (a doc:run, doc:server or doc:check= block); this one has none'
     case 'illustration':
       return 'an illustration is never current: make it a contract or generate it from the code'
     default:
@@ -547,6 +549,260 @@ export function singleOption(flag: string, usage: string): string | undefined {
   return undefined
 }
 
+// Slice 3a (issue #252; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, owner answers Q1-Q12 as recommended):
+// a guide's fences say what CI does with them through the second word of the info string, `<lang> doc:<role>
+// [key=value ...]` (Q1). GitHub reads only the first word as the language, so the page renders unchanged. This file
+// only reads the roles; it never runs a block (all.ts and the site workflow stay static). The runner is
+// docs-guides.ts, called from the Tests step through docs-guides.test.ts (slice 3b).
+
+const ROLE_OPTIONS: Record<string, readonly string[]> = {
+  run: ['cwd', 'timeout'], output: ['match'], ci: ['subset', 'job', 'cwd'], server: ['probe', 'requires', 'cwd', 'timeout'],
+  check: [], illustrative: [],
+}
+/** Named checkers (`doc:check=<name>`, slice 3c) and server probes (`doc:server probe=<name>`, slice 3e): none yet. */
+const GUIDE_CHECKS: readonly string[] = []
+const GUIDE_PROBES: readonly string[] = []
+/** Fence languages that state commands: such a block is run, matched against CI or started, never illustrative. */
+const COMMAND_LANGUAGES = new Set(['sh', 'bash', 'console', 'shell', 'shell-session', 'zsh', 'powershell', 'pwsh', 'ps1',
+  'cmd', 'bat'])
+/** An inline code span that is a command: in a current guide a step is a block, so CI can run or match it (rule 2). */
+const INLINE_COMMAND = /^(?:node|npm|npx|dotnet|git|bash|sh) /
+/** Characters a shell would read (pipes, redirection, expansion, globbing, quoting by backslash, continuation): a run
+ * line holding any of them is refused, so what CI runs is exactly the words the reader sees, with no shell. */
+const SHELL_CHARACTERS = /[|&;<>$\\`(){}*?~]/
+/** Where a script a run block starts with `node` may live. */
+const RUN_ROOTS = ['tools', 'scripts', 'demo', 'apps']
+const DEFAULT_TIMEOUT = 60
+const MAX_TIMEOUT = 120
+/** The test file whose tests run the guide steps; docs-evidence.ts finds each step there by its title. */
+export const GUIDE_RUNNER = 'tools/verify/docs-guides.test.ts'
+const NODE_FLAG = '--disallow-code-generation-from-strings'
+
+/** One step CI runs from a guide: a `doc:run` block (its lines, in order, each must exit 0), a `doc:server` block or a
+ * `doc:check=` block or marker. `title` is the name of its test in GUIDE_RUNNER. */
+export type GuideStep = {
+  doc: string; line: number; title: string; role: 'run' | 'server' | 'check'; commands: { line: number; text: string }[]
+  cwd: string; timeout: number; output?: { lines: string[]; match: 'exact' | 'lines' }
+}
+type GuideFinding = { line: number; message: string }
+
+/** The second word of an info string: `doc:<role>` or `doc:check=<name>`, then `key=value` options. Undefined when
+ * the info string holds no `doc:` word at all. */
+function readTag(info: string): { role: string; name: string; options: Map<string, string>; problems: string[] } | undefined {
+  const words = info.split(/\s+/).filter(Boolean)
+  const at = words.findIndex(word => word.startsWith('doc:'))
+  if (at < 0) return undefined
+  const problems: string[] = []
+  if (at > 1) problems.push('the doc: role is the second word of the info string, right after the language')
+  if (words.filter(word => word.startsWith('doc:')).length > 1) problems.push('a fence takes one doc: role')
+  const [, role = '', name] = /^doc:([a-z]+)(?:=(.*))?$/.exec(words[at] ?? '') ?? []
+  if (!(role in ROLE_OPTIONS)) {
+    problems.push(`unknown role "${words[at]}"; use doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative`)
+  } else if ((role === 'check') !== (name !== undefined)) {
+    problems.push(role === 'check' ? 'doc:check names its checker: doc:check=<name>' : `doc:${role} takes no "=" value`)
+  }
+  const options = new Map<string, string>()
+  for (const word of words.slice(at + 1).filter(word => !word.startsWith('doc:'))) {
+    const [, key = word, value = ''] = /^([a-z]+)=(.*)$/.exec(word) ?? []
+    if (!(ROLE_OPTIONS[role] ?? []).includes(key) || (!value && key !== 'subset')) {
+      problems.push(`doc:${role} does not take "${word}"` + (ROLE_OPTIONS[role]?.length ? ` (it takes ${ROLE_OPTIONS[role]?.join(', ')})` : ''))
+    } else options.set(key, value)
+  }
+  return { role, name: name ?? '', options, problems }
+}
+
+/** The words of a command line, split at whitespace with `'` and `"` quoting, or why the line is not a plain command. */
+function commandWords(line: string): string[] | string {
+  if (line.trimStart().startsWith('#')) return 'a comment is not a command; put prose outside the block'
+  const shell = SHELL_CHARACTERS.exec(line)?.[0]
+  if (shell) return `"${shell}" is read by a shell; a run line is one program and its arguments, with no shell`
+  const words: string[] = []
+  let word: string | undefined
+  let quote = ''
+  for (const char of line.trim()) {
+    if (quote) {
+      if (char === quote) quote = ''
+      else word += char
+    } else if (char === "'" || char === '"') {
+      quote = char
+      word ??= ''
+    } else if (/\s/.test(char)) {
+      if (word !== undefined) words.push(word)
+      word = undefined
+    } else word = (word ?? '') + char
+  }
+  if (quote) return `an unclosed ${quote} quote`
+  if (word !== undefined) words.push(word)
+  return words
+}
+
+/** The scripts of `package.json` at the repository root; an unreadable file has none. */
+export function packageScripts(repo: string): Record<string, string> {
+  try {
+    const scripts: unknown = (JSON.parse(readFileSync(path.join(repo, 'package.json'), 'utf8')) as { scripts?: unknown }).scripts
+    return isObject(scripts) ? Object.fromEntries(Object.entries(scripts).filter((entry): entry is [string, string] =>
+      typeof entry[1] === 'string')) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The arguments the runner gives this Node (process.execPath, never a PATH lookup) for one run line, or why the line
+ * may not run. The allowlist (Q3, Q8 and the design's section 4): `node <script> [args]`, the script a file inside
+ * the repository under tools/, scripts/, demo/ or apps/, and `npm run <script>` expanded from package.json to such a
+ * line (run from the repository root; no npm binary). Everything else (`dotnet`, `git`, `npm ci`, `npm test`, an
+ * environment assignment) may appear only in a doc:ci block, which CI matches and never runs. */
+export function runPlan(repo: string, cwd: string, line: string, scripts: Record<string, string> | undefined): { args: string[] } | { problem: string } {
+  const words = commandWords(line)
+  if (typeof words === 'string') return { problem: words }
+  const [program = '', ...rest] = words
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return { problem: `"${program}" sets an environment variable; the runner passes PATH only` }
+  if (program === 'node') {
+    const [script, ...args] = rest[0] === NODE_FLAG ? rest.slice(1) : rest
+    if (script === undefined) return { problem: 'node runs a script: node <path> [arguments]' }
+    if (script.startsWith('-')) return { problem: `node takes no option before its script (${script}); the runner adds ${NODE_FLAG}` }
+    const target = posix.join(cwd, script)
+    if (posix.isAbsolute(script) || !normalPath(target) || script.split('/').includes('..')) {
+      return { problem: `node runs a script inside the repository, named relative to the block's directory, not ${script}` }
+    }
+    if (!RUN_ROOTS.includes(target.split('/')[0] ?? '')) return { problem: `node runs a script under ${RUN_ROOTS.join('/, ')}/, not ${target}` }
+    if (entryInside(repo, target)?.isFile() !== true) return { problem: `no such script: ${target}` }
+    return { args: [NODE_FLAG, script, ...args] }
+  }
+  if (program === 'npm') {
+    const [command = '', name, ...extra] = rest
+    if (['test', 't', 'tst'].includes(command) || (command === 'run' && name === 'test')) {
+      return { problem: 'npm test runs every test, this runner included; show it in a doc:ci block' }
+    }
+    if (command !== 'run') return { problem: `npm ${command} may appear only in a doc:ci block, which CI matches and never runs` }
+    if (!name || extra.length) return { problem: 'a run line takes npm run <script> alone, with no arguments' }
+    if (!scripts) return { problem: 'a package script may not call npm itself' }
+    if (cwd !== '.') return { problem: 'npm run runs from the repository root; drop cwd=' }
+    const script = scripts[name]
+    if (script === undefined) return { problem: `package.json has no script "${name}"` }
+    const expanded = runPlan(repo, '.', script, undefined)
+    return 'problem' in expanded ? { problem: `npm run ${name} is "${script}", which the runner cannot run: ${expanded.problem}` } : expanded
+  }
+  return { problem: `${program} may appear only in a doc:ci block, which CI matches and never runs; a run line is node <script> or npm run <script>` }
+}
+
+/** A guide's steps and the DOCS-guide findings on its tagged blocks (rules 1-4 of the design). A draft guide's tagged
+ * blocks are read and run as a current guide's are (Q2), but only a current guide must tag every fence and keep
+ * commands out of inline code. */
+export function readGuide(repo: string, file: string, text: string, status: string): { steps: GuideStep[]; findings: GuideFinding[] } {
+  const current = status === 'current'
+  const findings: GuideFinding[] = []
+  const steps: GuideStep[] = []
+  const { lines, fences } = scanMarkdown(text)
+  const prose = markdownBody(text)
+  type Item = { line: number; fence?: (typeof fences)[number]; marker?: string }
+  const items: Item[] = fences.map(fence => ({ line: fence.start + 1, fence }))
+  for (const [index, line] of prose.entries()) {
+    if (!/^\s*<!--\s*doc:/.test(line)) continue
+    const name = /^\s*<!-- doc:check=([a-z0-9-]+) -->\s*$/.exec(line)?.[1]
+    if (name === undefined) findings.push({ line: index + 1, message: 'a doc: comment marker is <!-- doc:check=<name> --> on its own line' })
+    else items.push({ line: index + 1, marker: name })
+  }
+  items.sort((left, right) => left.line - right.line)
+  const scripts = packageScripts(repo)
+  let previous: { fence: (typeof fences)[number]; step?: GuideStep } | undefined
+  const add = (line: number, role: GuideStep['role'], fields: Partial<GuideStep> = {}) => {
+    const step: GuideStep = { doc: file, line, title: `${file} step ${steps.length + 1} (${role})`, role, commands: [], cwd: '.',
+      timeout: DEFAULT_TIMEOUT, ...fields }
+    steps.push(step)
+    return step
+  }
+  const checkName = (line: number, name: string) => {
+    if (!GUIDE_CHECKS.includes(name)) findings.push({ line, message: `no checker named "${name}" is registered (checkers come in slice 3c)` })
+    add(line, 'check')
+  }
+  for (const { line, fence, marker } of items) {
+    if (marker !== undefined) {
+      checkName(line, marker)
+      continue
+    }
+    if (!fence) continue
+    const language = fence.info.split(/\s+/)[0] ?? ''
+    const tag = readTag(fence.info)
+    const follows = previous
+    previous = { fence }
+    if (!tag) {
+      if (current) findings.push({ line, message: 'a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative' })
+      continue
+    }
+    for (const problem of tag.problems) findings.push({ line, message: problem })
+    if (tag.problems.length) continue
+    const { role, options } = tag
+    if (COMMAND_LANGUAGES.has(language) && !['run', 'ci', 'server'].includes(role)) {
+      findings.push({ line, message: `a ${language} block states commands: its role is doc:run, doc:ci or doc:server, not doc:${role}` })
+      continue
+    }
+    if (role === 'illustrative') {
+      if (language !== 'mermaid' || !fence.body.some(body => /^\s*%% illustrative:/.test(body))) {
+        findings.push({ line, message: 'doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker' })
+      }
+    } else if (role === 'output') {
+      const run = follows?.step
+      const between = lines.slice(follows?.fence.end ?? 0, fence.start)
+      if (!run || run.role !== 'run' || run.output || between.some(text => text.trim())) {
+        findings.push({ line, message: 'a doc:output block directly follows the doc:run block whose output it shows' })
+      } else if (options.has('match') && options.get('match') !== 'lines') {
+        findings.push({ line, message: 'doc:output takes match=lines or nothing (an exact comparison)' })
+      } else {
+        const body = [...fence.body]
+        while (body.length && !body.at(-1)?.trim()) body.pop()
+        run.output = { lines: body, match: options.has('match') ? 'lines' : 'exact' }
+      }
+    } else if (role === 'ci') {
+      findings.push({ line, message: 'the doc:ci matcher is not built yet (slice 3d); keep CI commands untagged in a draft guide until then' })
+    } else if (role === 'server') {
+      const probe = options.get('probe') ?? ''
+      findings.push({ line, message: probe && GUIDE_PROBES.includes(probe) ? 'the server runner is not built yet (slice 3e)'
+        : `no probe named "${probe}" is registered (probes come in slice 3e)` })
+      previous.step = add(line, 'server')
+    } else if (role === 'check') {
+      checkName(line, tag.name)
+    } else {
+      const cwd = options.get('cwd') ?? '.'
+      if (cwd !== '.' && (!normalPath(cwd) || entryInside(repo, cwd)?.isDirectory() !== true)) {
+        findings.push({ line, message: `cwd=${cwd} is not a directory of the repository in normal form (${NORMAL_FORM})` })
+      }
+      let timeout = Number(options.get('timeout') ?? DEFAULT_TIMEOUT)
+      if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) {
+        findings.push({ line, message: `timeout=${options.get('timeout')} is not a whole number of seconds from 1 to ${MAX_TIMEOUT}` })
+        timeout = DEFAULT_TIMEOUT
+      }
+      const commands = fence.body.flatMap((text, index) => text.trim() ? [{ line: line + 1 + index, text: text.trim() }] : [])
+      if (!commands.length) findings.push({ line, message: 'a doc:run block holds at least one command' })
+      for (const command of commands) {
+        const plan = runPlan(repo, cwd, command.text, scripts)
+        if ('problem' in plan) findings.push({ line: command.line, message: plan.problem })
+      }
+      previous.step = add(line, 'run', { commands, cwd, timeout })
+    }
+  }
+  if (current) {
+    for (const [index, line] of prose.entries()) {
+      for (const span of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
+        if (INLINE_COMMAND.test(span[1] ?? '')) {
+          findings.push({ line: index + 1, message: `a command in inline code is a step CI never runs: put \`${span[1]}\` in a doc:run or doc:ci block` })
+        }
+      }
+    }
+  }
+  return { steps, findings: findings.sort((left, right) => left.line - right.line) }
+}
+
+/** Every step of the draft and current guides (Q2), in page order: the tests docs-guides.test.ts defines, and the
+ * titles docs-evidence.ts requires passed in the run's report. */
+export function guideSteps(repo: string): GuideStep[] {
+  return coveredFields(repo).flatMap(({ file, fields }) => {
+    const status = fields.get('status')?.value ?? ''
+    if (fields.get('kind')?.value !== 'guide' || !['draft', 'current'].includes(status)) return []
+    return readGuide(repo, file, readFileSync(path.join(repo, file), 'utf8'), status).steps
+  })
+}
+
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
 export function checkDocsStandard(repo: string, gated: GatedContracts): { pages: number; violations: DocsViolation[] } {
   const files = standardPages(repo)
@@ -579,6 +835,13 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     fieldProblems(repo, page, report)
     const status = page.fields?.get('status')
     const kind = page.fields?.get('kind')?.value ?? ''
+    if (kind === 'guide' && ['draft', 'current'].includes(status?.value ?? '')) {
+      for (const { line, message } of readGuide(repo, file, text, status?.value ?? '').findings) report('DOCS-guide', line, message)
+    } else if (kind !== 'guide') {
+      // A role elsewhere would promise a check that never runs: only guides' blocks are read and run.
+      const tagged = scanMarkdown(text).fences.find(fence => readTag(fence.info))
+      if (tagged) report('DOCS-guide', tagged.start + 1, `only a guide's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
+    }
     if (status?.value !== 'current') continue
     current.push(file)
     const reason = (DOC_KINDS as readonly string[]).includes(kind)

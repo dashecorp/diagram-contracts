@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "hello": "node --disallow-code-generation-from-strings tools/hello.mjs",
+    "env": "FOO=1 node tools/hello.mjs",
+    "shell": "node tools/hello.mjs | cat",
+    "nested": "npm run hello",
+    "test": "node --test"
+  }
+}

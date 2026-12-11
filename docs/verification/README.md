@@ -42,7 +42,7 @@ Look for the `node:fs` import. `G2` means a layer broke an import rule. The doma
 | DOCS · Docs Standard | `node tools/verify/all.ts` fails on these, unlike the report-only rows above (issue #239, decision M168). The `DOCS` line names the page, the front matter line and what to change. See [Docs Standard](#docs-standard) for the keys, the kinds and when a page may say `current`. |
 
 <!-- generated:rule-kinds -->
-**Rule kinds (D52):** 75 design and 3 worker rules.
+**Rule kinds (D52):** 76 design and 3 worker rules.
 <!-- /generated:rule-kinds -->
 
 When investigating a failure, `node tools/verify/all.ts --without worker` shows the design findings and reports how many worker findings it dropped. Run repository commands in the worker VM or CI.
@@ -134,8 +134,46 @@ alone. The map lists `docs-standard.ts` with the pages that hold blocks. The REA
 first-pass lines and the rate per 100 lines from the job ledger and first-pass table in
 [worker-records.md](../experiments/worker-records.md), and fails its block if the phase summary there disagrees.
 
-Guides and hand-written references stay `draft` until their mechanisms exist: executable guide steps and checked
-facts come in later slices. An illustration is never current. A working paper (a plan, review, experiment or security
+**Guide steps (issue #252, slice 3).** A guide's fenced block says what CI does with it through the second word of
+its info string, `<language> doc:<role> [key=value ...]`; GitHub reads only the first word, so the page renders the
+same (`DOCS-guide`, rules in [docs-standard.ts](../../tools/verify/docs-standard.ts), a broken fixture for each finding
+in [fixtures/docs-standard-guides](../../tools/verify/fixtures/docs-standard-guides)):
+
+| Role | What CI does |
+|---|---|
+| `doc:run` | Runs each line as written; each must exit 0. Options `cwd=<directory>` and `timeout=<seconds>` (60 by default, at most 120) |
+| `doc:output` | Directly after a `doc:run` block: the text the run printed, compared exactly, or with `match=lines` each line printed in order |
+| `doc:ci` | A command CI runs in `ci.yml`; matched, never run. The matcher comes in slice 3d: until then a tagged `doc:ci` block fails |
+| `doc:server probe=<name>` | Starts a long-running command and runs a named probe against it; no probe is registered yet (slice 3e) |
+| `doc:check=<name>` | The block is checked by a named checker; also a comment `<!-- doc:check=<name> -->` on its own line before a table or paragraph. No checker is registered yet (slice 3c) |
+| `doc:illustrative` | Not run: only on a `mermaid` diagram with its `%% illustrative:` review marker |
+
+A `doc:run` line is one program and its arguments, with no shell: any of ``| & ; < > $ \ ` ( ) { } * ? ~`` (inside
+quotes too), a comment or an environment assignment is refused. It is either `node <script> [arguments]`, the script a
+file under `tools/`, `scripts/`, `demo/` or `apps/` named relative to the block's directory and inside the repository,
+or `npm run <script>`, which the runner expands from `package.json` to such a line and runs from the repository root.
+`npm test` is refused (it would run the runner), and so is every other program (`dotnet`, `git`, `npm ci`, `curl`): those
+belong in a `doc:ci` block, which CI matches and never runs. A block of a command language (`sh`, `bash`, `console`,
+`powershell` and the like) is `doc:run`, `doc:ci` or `doc:server`, never illustrative. A page that is not a guide takes
+no role.
+
+The tagged blocks of draft guides are checked and run too (Q2), so a guide is proven before it says `current`. A
+`current` guide also tags every fence, puts no command in inline code (a span starting `node`, `npm`, `npx`,
+`dotnet`, `git`, `bash` or `sh` and a space) and has at least one `doc:run`, `doc:server` or `doc:check=` step
+(`DOCS-current`). Prose facts outside the blocks are held by declared scope (Q10).
+
+all.ts only reads the roles; it never runs a block. The steps run in ci.yml's Tests step:
+[docs-guides.test.ts](../../tools/verify/docs-guides.test.ts) defines one test per step, titled
+`<guide> step <n> (<role>)`, and [docs-guides.ts](../../tools/verify/docs-guides.ts) runs each line as this Node
+(`process.execPath`, with `--disallow-code-generation-from-strings`, never a lookup on PATH), with PATH as its only
+environment variable, within the timeout (the process group is killed after it) and with at most 1 MiB of output. The
+evidence step then requires every step of every draft or current guide to be passed in the run's JUnit report
+(`DOCS-guide`), so a step the runner skipped fails as surely as one that broke. A step that writes into the checkout
+fails the check job at the clean-checkout proof before G5. Run one guide's steps locally with
+`node --test --test-name-pattern="^docs/x.md step" tools/verify/docs-guides.test.ts`.
+
+Hand-written references stay `draft` until their mechanism exists: checked facts come in a later slice. An
+illustration is never current. A working paper (a plan, review, experiment or security
 review) is `draft` while open and `historical` once closed, and never current. In a current page, every relative link
 and every backticked path under `apps/`, `tools/`, `docs/` or `scripts/` must exist (`DOCS-exists`); code blocks are
 not read.
