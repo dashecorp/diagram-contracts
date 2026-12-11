@@ -12,7 +12,8 @@ import { generators } from './docs-generators.ts'
 import { runGuideStep } from './docs-guides.ts'
 import { checkDocsStandard, gatedContracts, guideSteps, liveRunSteps, liveSteps } from './docs-standard.ts'
 import { repositoryPolicy } from './repository-config.ts'
-import { citedScenarios, COVERAGE_BLOCK, SCENARIO_PAGE } from './scenario-coverage.ts'
+import { citedScenarios, citingTests, COVERAGE_BLOCK, coverageTable, emptyCell, scenarioCoverage, SCENARIO_PAGE, SCENARIO_PIN,
+  scenarioRowsHash } from './scenario-coverage.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 const fixture = path.join(import.meta.dirname, 'fixtures/scenario-coverage')
@@ -32,6 +33,16 @@ function fixtureCopy(): string {
 function findings(root: string): string[] {
   return checkDocsStandard(root, { root: 'docs/architecture', names: [] }).violations
     .map(({ rule, file, line, message }) => `${rule} ${file}:${line}: ${message}`)
+}
+
+/** The sha256 the copy's pin holds. */
+function pin(root: string): string {
+  return (JSON.parse(readFileSync(path.join(root, SCENARIO_PIN), 'utf8')) as { sha256: string }).sha256
+}
+
+/** The scenario rows of a page's text. */
+function scenarioRows(text: string): string[] {
+  return text.split('\n').filter(line => /^\| S\d+ \|/.test(line))
 }
 
 /** The 1-based line of `text` that is exactly `line`. */
@@ -83,7 +94,7 @@ test('slice 4b: a stale scenario-coverage block fails all.ts, and a test citing 
         'run node tools/verify/generated-blocks.ts --write',
     ])
     // A test that cites a scenario the table does not list fails the block instead of being dropped from it.
-    rmSync(path.join(root, 'docs/broken/stale.md'))
+    rmSync(path.join(root, 'docs/broken'), { recursive: true })
     appendFileSync(path.join(root, NODE_TEST), "test('S9: a scenario the table lacks', () => {})\n")
     const page = readFileSync(path.join(root, SCENARIO_PAGE), 'utf8')
     assert.deepEqual(findings(root), [
@@ -95,7 +106,7 @@ test('slice 4b: a stale scenario-coverage block fails all.ts, and a test citing 
   }
 })
 
-test('slice 4b: the scenario-table check refuses rows out of order, a row with the wrong number of cells and a test citing a scenario the table lacks', async () => {
+test('slice 4b: the scenario-table check refuses rows out of order, a wrong number of cells, an empty or placeholder cell and a test citing a scenario the table lacks', async () => {
   const root = fixtureCopy()
   try {
     const run = async () => {
@@ -107,13 +118,17 @@ test('slice 4b: the scenario-table check refuses rows out of order, a row with t
     assert.equal(await run(), undefined)
     const file = path.join(root, SCENARIO_PAGE)
     const page = readFileSync(file, 'utf8')
-    writeFileSync(file, page.replace('| S2 | Two | Held |\n| S3 | Three | Held |', '| S3 | Three | Held |\n| S2 | Two | Held |')
-      .replace('| S4 | Four | Not tested yet |', '| S4 | Four |'))
+    const edited = page.replace('| S2 | Two | Held |\n| S3 | Three | Held |', '| S3 | Three | Held |\n| S2 | n/a | Held |')
+      .replace('| S4 | Four | Not tested yet |', '| S4 | Four |')
+    writeFileSync(file, edited)
     appendFileSync(path.join(root, NODE_TEST), "test('S9: a scenario the table lacks', () => {})\n")
     const header = lineOf(page, '| # | Scenario | Expected in the port |')
     assert.equal(await run(), [
+      `line ${header + 4}: cell 2 is empty or a placeholder; each cell of a scenario states it`,
       `line ${header + 5}: the row has 2 cells, its header 3`,
       `line ${header}: the rows are S1, S3, S2, S4; the scenarios are numbered in order, S1 to S4`,
+      `line ${header}: the rows' SHA-256 is ${scenarioRowsHash(scenarioRows(edited))}, not the approved ${pin(root)} pinned in ` +
+        `${SCENARIO_PIN}; a change to the owner-approved scenarios updates the pin in the same pull request`,
       `${NODE_TEST}: the test "S9: a scenario the table lacks" cites S9, which the scenario table does not list`,
     ].join('\n'))
   } finally {
@@ -124,7 +139,7 @@ test('slice 4b: the scenario-table check refuses rows out of order, a row with t
 test('slice 4b: a Node test the scenario-coverage block lists that failed, was skipped or did not run fails the evidence step', () => {
   const root = fixtureCopy()
   try {
-    rmSync(path.join(root, 'docs/broken/stale.md'))
+    rmSync(path.join(root, 'docs/broken'), { recursive: true })
     const line = lineOf(readFileSync(path.join(root, SCENARIO_PAGE), 'utf8'), `<!-- generated:${COVERAGE_BLOCK} -->`)
     // Each listed Node test once, though S1/S2 and the range cite two scenarios; the C#-only test is not listed.
     assert.deepEqual(coverageTests(root).map(({ doc, line, file, title }) => `${doc}:${line} ${file} > ${title}`), [
@@ -150,6 +165,56 @@ test('slice 4b: a Node test the scenario-coverage block lists that failed, was s
     })
     assert.deepEqual(evidenceProblems(coverageTests(root), junitOutcomes(xml, root)).map(problem => problem.rule),
       ['DOCS-blocks', 'DOCS-blocks', 'DOCS-blocks'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('slice 4b: a deleted last row, a deleted and renumbered row and emptied or TBD cells each fail the scenario-table check against the pin', async () => {
+  const root = fixtureCopy()
+  try {
+    const run = async (doc: string) => {
+      const step = guideSteps(root).find(candidate => candidate.title === `${doc} step 1 (check)`)
+      assert.ok(step, doc)
+      return runGuideStep(root, step)
+    }
+    const pinned = `the approved table pinned in ${SCENARIO_PIN} has 4, the last S4`
+    // Each edit keeps the ids in order and every cited scenario listed: only the pin and the cells catch it.
+    assert.equal(await run('docs/broken/deleted-last.md'), `line 13: the table has 3 rows, the last S3; ${pinned}`)
+    assert.equal(await run('docs/broken/renumbered.md'), `line 13: the table has 3 rows, the last S3; ${pinned}`)
+    const emptied = scenarioRows(readFileSync(path.join(root, 'docs/broken/placeholder.md'), 'utf8'))
+    assert.equal(await run('docs/broken/placeholder.md'), [
+      'line 16: cell 2 is empty or a placeholder; each cell of a scenario states it',
+      'line 17: cell 3 is empty or a placeholder; each cell of a scenario states it',
+      `line 13: the rows' SHA-256 is ${scenarioRowsHash(emptied)}, not the approved ${pin(root)} pinned in ${SCENARIO_PIN}; ` +
+        'a change to the owner-approved scenarios updates the pin in the same pull request',
+    ].join('\n'))
+    // Every placeholder in any case is refused; spacing and outer pipes do not change the hash, a cell's text does.
+    for (const cell of ['TBD', 'TODO', 'todo', '-', '?', 'N/A', '']) assert.ok(emptyCell(cell), cell)
+    assert.ok(!emptyCell('Held'))
+    assert.equal(scenarioRowsHash(['| S1 | One |']), scenarioRowsHash(['|S1|   One']))
+    assert.notEqual(scenarioRowsHash(['| S1 | One |']), scenarioRowsHash(['| S1 | One. |']))
+    // A missing pin is refused, not passed.
+    rmSync(path.join(root, SCENARIO_PIN))
+    const header = lineOf(readFileSync(path.join(root, SCENARIO_PAGE), 'utf8'), '| # | Scenario | Expected in the port |')
+    assert.equal(await run(SCENARIO_PAGE), `line ${header}: ${SCENARIO_PIN} does not exist: it pins the owner-approved scenario rows`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('slice 4b: a backslash or pipe in a test title is escaped in the coverage table, and a title in two files lists both', () => {
+  assert.equal(coverageTable([{ id: 'S1', tests: [{ title: 'S1: a \\ and a | in a title', ids: ['S1'], node: ['a.test.ts'], csharp: [] }] }]),
+    ['| Scenario | Test title | Node test | C# test |', '|---|---|---|---|', '| **S1** | S1: a \\\\ and a \\| in a title | `a.test.ts` | none |'].join('\n'))
+  const root = fixtureCopy()
+  try {
+    writeFileSync(path.join(root, 'apps/node/test/again.test.ts'), "import test from 'node:test'\n\ntest('S1: one scenario', () => {})\n")
+    const shared = citingTests(root).find(candidate => candidate.title === 'S1: one scenario')
+    assert.deepEqual(shared?.node, ['apps/node/test/again.test.ts', NODE_TEST])
+    assert.deepEqual(shared?.csharp, [CSHARP_TEST])
+    // The evidence step holds each file's test to the report.
+    assert.deepEqual(coverageTests(root).filter(proven => proven.title === 'S1: one scenario' && proven.doc === SCENARIO_PAGE)
+      .map(proven => proven.file), ['apps/node/test/again.test.ts', NODE_TEST])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -183,6 +248,13 @@ test('slice 4b: java-reference is a current reference: its scenario table is a c
   const listed = coverageTests(repo)
   assert.ok(listed.length >= 30, String(listed.length))
   for (const { file } of listed) assert.match(file, /^apps\/node\/test\/.+\.test\.ts$/)
+  // Review L3: the repository map lists, per scenario, the same test files as the coverage table (one matcher).
+  const map = readFileSync(path.join(repo, 'docs/repo-map.md'), 'utf8')
+  for (const { id, tests } of scenarioCoverage(repo)) {
+    const row = map.split('\n').find(candidate => candidate.startsWith(`- **${id}** / `)) ?? ''
+    const files = new Set(tests.flatMap(covering => [...covering.node, ...covering.csharp]).map(file => path.basename(file)))
+    assert.deepEqual(new Set([...row.matchAll(/\[([^\]]+)\]\(/g)].map(match => match[1])), files, id)
+  }
   // The findings are a dated record of their own, linked from the page.
   assert.match(readFileSync(path.join(repo, 'docs/java-reference/findings.md'), 'utf8'), /^kind: working-paper\nstatus: historical$/m)
   assert.match(page, /^\[Findings in the Java original, 2026-11-26\]\(findings\.md\)$/m)

@@ -1,9 +1,9 @@
 ---
-title: Java reference — scenarios and findings
+title: Java reference — scenarios and coverage
 kind: reference
 status: current
 owner: lead
-describes: [apps/node/test/catalogue, apps/node/test/flows, apps/node/test/lending, apps/dotnet/tests/Library.Tests/Scenarios, apps/dotnet/tests/Library.Tests/Flows, tools/verify/scenario-coverage.ts]
+describes: [tools/verify/config/scenario-table.json, apps/node/test/catalogue, apps/node/test/flows, apps/node/test/lending, apps/dotnet/tests/Library.Tests/Scenarios, apps/dotnet/tests/Library.Tests/Flows, tools/verify/scenario-coverage.ts]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 updated: 2026-12-11 (slice 4b, issue #273; scenarios fact-checked against the source on 2026-11-26)
 source: ddd-by-examples/library @ 5225ff7 (read only; nothing was built or run)
@@ -12,10 +12,17 @@ source: ddd-by-examples/library @ 5225ff7 (read only; nothing was built or run)
 # Java reference
 
 [Covered by](#covered-by) lists the Node and C# tests that cite each scenario below. CI fails when a test cites a
-scenario the table does not list, when the table's ids are not S1, S2, ... in order, and when the coverage table
-differs from the test titles. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: the scenario-table check refuses rows out of order, a row with the wrong number of cells and a test citing a scenario the table lacks --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a stale scenario-coverage block fails all.ts, and a test citing an unlisted scenario fails its generator -->
+scenario the table does not list, when the table's ids are not S1, S2, ... in order, when a cell is empty or a
+placeholder (TBD, TODO, -, ?, n/a), when the rows differ from the approved pin, and when the coverage table differs
+from the test titles. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: the scenario-table check refuses rows out of order, a wrong number of cells, an empty or placeholder cell and a test citing a scenario the table lacks --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a deleted last row, a deleted and renumbered row and emptied or TBD cells each fail the scenario-table check against the pin --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a stale scenario-coverage block fails all.ts, and a test citing an unlisted scenario fails its generator -->
 
 ## Scenarios the port must reproduce
+
+The owner approves this table before a module is ported. The approved rows are pinned by their count, last id and
+SHA-256 in `tools/verify/config/scenario-table.json`, so a change to any row fails CI until the pin changes with it in
+the same pull request, where review sees it. CI does not check who approved the pin, and it does not hold a row's text
+to the Java or to the port's behaviour: the pin holds the rows to what was approved, and the coverage table shows which
+tests cite each one. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a deleted last row, a deleted and renumbered row and emptied or TBD cells each fail the scenario-table check against the pin -->
 
 <!-- doc:check=scenario-table -->
 

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "about": "The owner-approved scenario rows of docs/java-reference/README.md, pinned in issue #273 (Docs Standard slice 4b) as they stood on main at 0f2aa61. A change to any row changes this pin in the same pull request. sha256: scenarioRowsHash in tools/verify/scenario-coverage.ts.",
+  "rows": 26,
+  "last": "S26",
+  "sha256": "16ca2a11eb396b89a3cec2c083a21f14c073952fda1f53a114d6da16b3e97dcf"
+}

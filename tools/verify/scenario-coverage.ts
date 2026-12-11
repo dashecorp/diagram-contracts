@@ -11,6 +11,7 @@
 // The dotnet job writes no JUnit report the evidence step reads, so a C# test is listed by its DisplayName and not
 // proven one by one; that job's Test step fails unless every C# test passed and none was skipped.
 // Plain Node, no package (ADR 0002).
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -21,6 +22,10 @@ import { repositoryPolicy } from './repository-config.ts'
 /** The page whose hand-written table lists the scenarios, and the generated block that shows their tests. */
 export const SCENARIO_PAGE = 'docs/java-reference/README.md'
 export const COVERAGE_BLOCK = 'scenario-coverage'
+/** The pin of the owner-approved scenario rows: their count, last id and SHA-256 (scenarioRowsHash). */
+export const SCENARIO_PIN = 'tools/verify/config/scenario-table.json'
+/** Cell texts that hold no statement: a scenario row states each of its cells. */
+const PLACEHOLDERS = new Set(['tbd', 'todo', '-', '?', 'n/a'])
 
 /** A test title that cites scenarios, the ids it cites and the files that define it, per app. */
 export type CitingTest = { title: string; ids: string[]; node: string[]; csharp: string[] }
@@ -106,11 +111,51 @@ export function listedNodeTests(coverage: readonly ScenarioCoverage[]): { file: 
   return [...seen.values()]
 }
 
+/** The cells of a table row, split at each `|` that is not escaped (an escaped `\|` stays in its cell), trimmed. */
+export function tableCells(text: string): string[] {
+  return text.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim())
+}
+
+/** The SHA-256 of the scenario rows as their cells say them: each row's trimmed cells joined by " | ", one row per
+ * line. Spacing and outer pipes do not change it; any change to a cell, to the rows' order or to the rows does. */
+export function scenarioRowsHash(rows: readonly string[]): string {
+  return createHash('sha256').update(rows.map(row => tableCells(row).join(' | ')).join('\n')).digest('hex')
+}
+
+/** Whether a cell holds no statement: empty, or a placeholder (TBD, TODO, -, ?, n/a). */
+export function emptyCell(cell: string): boolean {
+  return !cell || PLACEHOLDERS.has(cell.toLowerCase())
+}
+
+/** The approved rows' pin in `repo`, or why it cannot be read. */
+export function scenarioPin(repo: string): { rows: number; last: string; sha256: string } | string {
+  const file = path.join(repo, SCENARIO_PIN)
+  if (!existsSync(file)) return `${SCENARIO_PIN} does not exist: it pins the owner-approved scenario rows`
+  let pin: unknown
+  try {
+    pin = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    return `${SCENARIO_PIN} is not JSON: ${error instanceof Error ? error.message : String(error)}`
+  }
+  const fields = typeof pin === 'object' && pin !== null && !Array.isArray(pin) ? pin as Record<string, unknown> : {}
+  const { rows, last, sha256 } = fields
+  if (typeof rows !== 'number' || typeof last !== 'string' || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
+    return `${SCENARIO_PIN} needs "rows" (a number), "last" (the last id) and "sha256" (64 hex digits)`
+  }
+  return { rows, last, sha256 }
+}
+
+/** A Markdown table cell showing `text` as written: each backslash and pipe is escaped, so neither ends the cell nor
+ * escapes the character after it. */
+function cellText(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
+}
+
 /** The generated "Covered by" table: one row per scenario and citing test, or one row saying `none`. */
 export function coverageTable(coverage: readonly ScenarioCoverage[]): string {
   const files = (list: readonly string[]) => list.length ? list.map(file => `\`${file}\``).join(', ') : 'none'
   const rows = coverage.flatMap(({ id, tests }) => tests.length
-    ? tests.map(test => `| **${id}** | ${test.title.replace(/\|/g, '\\|')} | ${files(test.node)} | ${files(test.csharp)} |`)
+    ? tests.map(test => `| **${id}** | ${cellText(test.title)} | ${files(test.node)} | ${files(test.csharp)} |`)
     : [`| **${id}** | none | none | none |`])
   return ['| Scenario | Test title | Node test | C# test |', '|---|---|---|---|', ...rows].join('\n')
 }

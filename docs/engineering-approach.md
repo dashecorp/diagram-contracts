@@ -54,7 +54,7 @@ commands are planned for P3. Details:
 The flow diagrams include what happens when things go wrong. A duplicate hold is found after the
 fact and undone by its own command ([duplicate hold](architecture/flows/duplicate-hold.md),
 decision D8). Failure events the original never publishes are a finding to fix, not to port
-([F1](java-reference/README.md#findings)).
+([F1](java-reference/findings.md)).
 
 ## Trade-offs
 

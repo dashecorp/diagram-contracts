@@ -266,9 +266,13 @@ dotnet job) and each statement ends with the `flows.test.ts` (or app) test that 
 references stay `draft` until each block is verified.
 
 **The Java reference's coverage (issue #273, slice 4b).** [Java reference](../java-reference/README.md) is current:
-its hand-written scenario table follows a `<!-- doc:check=scenario-table -->` marker, so the checker holds it (rows
-S1, S2, ... in order, each with its header's cells, and no Node or C# test title citing a scenario the table lacks)
-and it needs no marker of its own. Under it, the `scenario-coverage` generated block lists, per scenario, the tests
+its hand-written scenario table follows a `<!-- doc:check=scenario-table -->` marker, so the checker holds it and it
+needs no marker of its own. The checker requires rows S1, S2, ... in order, each with its header's cells and none
+empty or a placeholder (TBD, TODO, -, ?, n/a), and no Node or C# test title citing a scenario the table lacks. The
+owner-approved rows are pinned by their count, last id and SHA-256 (each row's trimmed cells) in
+`tools/verify/config/scenario-table.json`: a deleted row, a renumbered table or an edited cell fails until the pin
+changes in the same pull request, where review sees it. The checker does not hold a row's text to the Java or to the
+port's behaviour, and CI does not check who approved the pin. Under it, the `scenario-coverage` generated block lists, per scenario, the tests
 that cite it: a test cites a scenario when its title starts with the id, alone or among other ids before the first
 `: ` (`S18/S19/F2: ...`), and `S4-S12` cites each id in it. Node titles are read as the parity gate reads them, C#
 DisplayNames as literals ([scenario-coverage.ts](../../tools/verify/scenario-coverage.ts)). A scenario no title cites
