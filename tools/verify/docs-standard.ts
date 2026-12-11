@@ -9,7 +9,9 @@ import { docsPages, entryAt, markdownBody } from './docs-check.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
 import { ruleIds } from './engine/rule-register.ts'
+import { scanGeneratedBlocks } from './generated-blocks.ts'
 import { linkProblems } from './links.ts'
+import { repositoryPolicy } from './repository-config.ts'
 
 export const DOC_KINDS = ['contract', 'reference', 'guide', 'decision', 'illustration', 'working-paper'] as const
 export const DOC_STATUSES = ['draft', 'current', 'superseded', 'historical'] as const
@@ -23,6 +25,11 @@ const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
 /** A path a doc names in backticks: under one of these roots, letters, digits, `.`, `_`, `-` and `/` only. */
 const REPO_PATH = /^(?:apps|tools|docs|scripts)\/[A-Za-z0-9._/-]*$/
 const DECISION_ID = /^(?:D\d+|\d{4})$/
+/** Rules CI runs report-only (ci.yml, issues #195-#200): they cannot be what keeps a current decision true. */
+export const REPORT_ONLY_RULES = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-decisions', 'DOCS-generated', 'DOCS-line-numbers',
+  'DOCS-freshness', 'DOCS-diagrams']
+/** A named test: `<test file> > <title>`, where the file calls test() or it() with exactly that title. */
+const TEST_REFERENCE = /^((?:apps|scripts|tools|demo)\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.test\.(?:ts|mjs)) > (\S.*)$/
 /** What may enforce a decision besides a registered rule: a checker, a test or a workflow file, never a fixture. */
 const CHECKER = [
   /^tools\/verify\/(?:engine\/)?[A-Za-z0-9_-]+\.ts$/,
@@ -77,11 +84,11 @@ function frontMatter(text: string, report: Report): Map<string, Field> | undefin
   return fields
 }
 
-/** A one-line list (`[a, b]`) or a single value, as its entries. */
+/** A one-line list (`[a, b, "c, d"]`) or a single value, as its entries. A comma inside quotes is not a separator. */
 function entries(value: string): string[] {
   const list = /^\[(.*)\]$/.exec(value)?.[1]
-  return (list === undefined ? [value] : list.split(','))
-    .map(entry => entry.trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean)
+  const parts = list === undefined ? [value] : [...list.matchAll(/\s*("[^"]*"|'[^']*'|[^,]*)\s*(?:,|$)/g)].map(match => match[1] ?? '')
+  return parts.map(entry => entry.trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean)
 }
 
 /** The entry at `relative`, reached without following a link, or undefined. */
@@ -103,11 +110,145 @@ function exists(repo: string, relative: string): boolean {
   return entryInside(repo, relative) !== undefined
 }
 
-/** A registered rule, or an existing checker, test or workflow file outside the fixtures. */
-function enforces(repo: string, target: string): boolean {
-  if (ruleIds.includes(target)) return true
-  if (target.split('/').includes('fixtures') || !CHECKER.some(pattern => pattern.test(target))) return false
-  return entryInside(repo, target)?.isFile() === true
+/** What an `enforced_by` entry names: a registered rule, a test by its title, an existing checker, test or workflow
+ * file outside the fixtures, or nothing that enforces anything. */
+function enforcement(repo: string, target: string): 'rule' | 'test' | 'file' | undefined {
+  if (ruleIds.includes(target)) return 'rule'
+  const isFile = (relative: string) => !relative.split('/').includes('fixtures') && entryInside(repo, relative)?.isFile() === true
+  const [, file, title] = TEST_REFERENCE.exec(target) ?? []
+  if (file && title) return isFile(file) && definesTest(readFileSync(path.join(repo, file), 'utf8'), title) ? 'test' : undefined
+  return CHECKER.some(pattern => pattern.test(target)) && isFile(target) ? 'file' : undefined
+}
+
+/** Whether a `/` after `before` (code, trailing space removed) opens a regular expression literal rather than
+ * dividing: at the start, after an operator or opening bracket, or after a keyword that takes an operand. */
+function regexMayStart(before: string): boolean {
+  return before === '' ||
+    /(?:[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|void|yield|await))$/.test(before.slice(-8))
+}
+
+/** Two same-length views of a test file, line breaks kept: `code` blanks comments and the inside of template
+ * literals (a call written in a template is text, not a test); `skeleton` also blanks the inside of quoted strings,
+ * so its brackets are only the code's. A regular expression literal's body is blanked like a string's. */
+function testFileViews(source: string): { code: string; skeleton: string } {
+  const blank = (text: string) => text.replace(/[^\n]/g, ' ')
+  let code = ''
+  let skeleton = ''
+  let index = 0
+  while (index < source.length) {
+    const char = source[index] ?? ''
+    const pair = source.slice(index, index + 2)
+    if (pair === '//' || pair === '/*') {
+      const close = pair === '//' ? source.indexOf('\n', index) : source.indexOf('*/', index + 2)
+      const stop = close < 0 ? source.length : pair === '//' ? close : close + 2
+      code += blank(source.slice(index, stop))
+      skeleton += blank(source.slice(index, stop))
+      index = stop
+    } else if (char === '/' && regexMayStart(code.trimEnd())) {
+      // A regular expression literal: where an operand may start, `/` opens one. Its body is text, like a string's.
+      let end = index + 1
+      let inClass = false
+      while (end < source.length && source[end] !== '\n' && (inClass || source[end] !== '/')) {
+        if (source[end] === '[') inClass = true
+        else if (source[end] === ']') inClass = false
+        end += source[end] === '\\' ? 2 : 1
+      }
+      const inside = source.slice(index + 1, Math.min(end, source.length))
+      const close = source[end] === '/' ? '/' : ''
+      code += '/' + blank(inside) + close
+      skeleton += '/' + blank(inside) + close
+      index = end + close.length
+    } else if (char === "'" || char === '"' || char === '`') {
+      let end = index + 1
+      while (end < source.length && source[end] !== char) end += source[end] === '\\' ? 2 : 1
+      const inside = source.slice(index + 1, Math.min(end, source.length))
+      const close = end < source.length ? char : ''
+      code += char + (char === '`' ? blank(inside) : inside) + close
+      skeleton += char + blank(inside) + close
+      index = end + 1
+    } else {
+      code += char
+      skeleton += char
+      index++
+    }
+  }
+  return { code, skeleton }
+}
+
+/** The brackets open at `position` in `skeleton`, each with where it opened. */
+function openBrackets(skeleton: string, position: number): { char: string; at: number }[] {
+  const stack: { char: string; at: number }[] = []
+  for (let index = 0; index < position; index++) {
+    const char = skeleton[index] ?? ''
+    if ('({['.includes(char)) stack.push({ char, at: index })
+    else if (')}]'.includes(char)) stack.pop()
+  }
+  return stack
+}
+
+/** The `{ ... }` that starts `text` (after a comma and spaces), with nested braces, or undefined. */
+function leadingObject(text: string): string | undefined {
+  const start = /^\s*,\s*\{/.exec(text)?.[0].length
+  if (start === undefined) return undefined
+  let depth = 1
+  for (let index = start; index < text.length; index++) {
+    if (text[index] === '{') depth++
+    else if (text[index] === '}' && --depth === 0) return text.slice(start - 1, index + 1)
+  }
+  return text.slice(start - 1)
+}
+
+/** Whether `source` registers a test titled `title` that node:test runs, as far as reading the file can tell:
+ * - a call `test(` or `it(` with that exact string literal as its first argument, outside comments and templates;
+ * - at the top level, or directly in the callback of a `describe(` that starts a line at the top level, inside no
+ *   other block (an `if`, a loop or a function hides it);
+ * - with no options, or an options object without `skip` or `todo` (an options variable cannot be read, so it fails),
+ *   and the same for the enclosing `describe(`;
+ * - in a file with no `.skip(` or `.todo(` call at all (`describe.skip`, `test.todo`, `t.skip()`).
+ * Slice 2b replaces this reading with the CI test run's own report (passed, not SKIP or TODO). */
+function definesTest(source: string, title: string): boolean {
+  const { code, skeleton } = testFileViews(source)
+  if (/\.(?:skip|todo)\s*\(/.test(skeleton)) return false
+  return ["'", '"'].some(quote => {
+    const literal = quote + title.replace(/\\/g, '\\\\').replaceAll(quote, '\\' + quote) + quote
+    const escaped = literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const call = new RegExp('^[ \\t]*(?:test|it)\\(' + escaped, 'gm')
+    return [...code.matchAll(call)].some(match => {
+      const stack = openBrackets(skeleton, match.index)
+      const [paren, body] = stack
+      const lineStart = (at: number) => skeleton.lastIndexOf('\n', at) + 1
+      const inDescribe = stack.length === 2 && paren?.char === '(' && body?.char === '{' &&
+        /^describe\($/.test(skeleton.slice(lineStart(paren.at), paren.at + 1)) && openBrackets(skeleton, paren.at).length === 0
+      if (stack.length && !inDescribe) return false
+      // The enclosing describe( is held to the same options rule as the test: its first argument must be a string
+      // literal, followed by no options or readable options without skip or todo.
+      if (inDescribe && paren) {
+        const title = /^\s*(['"])(?:\\.|(?!\1)[^\\\n])*\1/.exec(code.slice(paren.at + 1))
+        if (!title || !runnableOptions(code.slice(paren.at + 1 + title[0].length))) return false
+      }
+      return runnableOptions(code.slice(match.index + match[0].length))
+    })
+  })
+}
+
+/** Whether the arguments after a test( or describe( title (`rest` starts after the title literal) leave it to run:
+ * no options, or an options object without `skip` or `todo`. Options in a variable cannot be read, so they fail. */
+function runnableOptions(rest: string): boolean {
+  if (/^\s*,\s*(?!async\b|function\b)[A-Za-z_$][\w$]*\s*,/.test(rest)) return false
+  const options = leadingObject(rest)
+  return !options || !/\b(?:skip|todo)\b/.test(options)
+}
+
+/** Why a current decision's `enforced_by` does not pin what keeps it true, or undefined. A file says where a check
+ * lives, not that it covers the decision: only a rule CI fails on, or a named test, does. */
+function weakEnforcement(repo: string, value: string): string | undefined {
+  const targets = entries(value)
+  if (!targets.length) return 'a current decision names the gate, test or rule that enforces it in `enforced_by`'
+  const files = targets.filter(target => enforcement(repo, target) === 'file')
+  if (files.length) return `a current decision names rule ids or tests (\`<file> > <title>\`), not a file: ${files.join(', ')}`
+  const reportOnly = targets.filter(target => REPORT_ONLY_RULES.includes(target))
+  if (reportOnly.length) return `CI runs ${reportOnly.join(', ')} report-only, so it cannot keep a current decision true`
+  return undefined
 }
 
 /** The first two non-blank lines after the front matter: the page title, then the generator's own stamp. */
@@ -119,8 +260,8 @@ function stampAfterTitle(text: string): string | undefined {
 }
 
 /** Why `status: current` is not allowed for this page today, or undefined when its kind's mechanism is in place. */
-function notCurrent(page: Page, kind: string, gated: GatedContracts, generators: Map<string, Generator>,
-  workflow: string[]): string | undefined {
+function notCurrent(repo: string, page: Page, kind: string, gated: GatedContracts,
+  generators: Map<string, Generator>, workflow: string[]): string | undefined {
   const fields = page.fields ?? new Map<string, Field>()
   switch (kind) {
     case 'contract': {
@@ -141,7 +282,7 @@ function notCurrent(page: Page, kind: string, gated: GatedContracts, generators:
       return undefined
     }
     case 'decision':
-      return fields.get('enforced_by') ? undefined : 'a current decision names the gate, test or rule that enforces it in `enforced_by`'
+      return weakEnforcement(repo, fields.get('enforced_by')?.value ?? '')
     case 'reference': {
       const name = fields.get('generated_by')?.value
       if (!name) return 'a hand-written reference has no drift mechanism yet (slice 1): it stays draft; a generated one names `generated_by`'
@@ -152,7 +293,9 @@ function notCurrent(page: Page, kind: string, gated: GatedContracts, generators:
       if (!stamp?.startsWith(`Generated by ${name} (`) || !stamp.endsWith('Do not edit; regenerate it.')) {
         return `the line under the title is not the "Generated by ${name} (...) Do not edit; regenerate it." stamp its generator writes`
       }
-      if (!workflow.includes(`run: ${generator.check}`)) return `${CI_WORKFLOW} has no step \`run: ${generator.check}\``
+      if (!workflow.includes(generator.check)) {
+        return `${CI_WORKFLOW} has no live step \`run: ${generator.check}\` (a step or job with any \`if:\` or \`continue-on-error:\` does not count)`
+      }
       return undefined
     }
     case 'guide':
@@ -196,9 +339,9 @@ function fieldProblems(repo: string, page: Page, report: Report): void {
   }
   const enforcedBy = fields.get('enforced_by')
   for (const target of entries(enforcedBy?.value ?? '')) {
-    if (!enforces(repo, target)) {
+    if (!enforcement(repo, target)) {
       report('DOCS-scope', enforcedBy?.line ?? 1,
-        `enforced_by names neither a registered rule nor an existing checker, test or workflow file: ${target}`)
+        `enforced_by names no registered rule, no test that runs (\`<file> > <title>\`) and no checker, test or workflow file: ${target}`)
     }
   }
   const generatedBy = fields.get('generated_by')
@@ -270,12 +413,73 @@ function readDocsConfig(repo: string, report: (message: string) => void) {
   return { roots, generators }
 }
 
+/** A step or job that may not run, or may fail without failing the run: any `if:` or `continue-on-error:` at all.
+ * Expressions are not evaluated (`${{ false && true }}`, `github.event_name == 'never'`), so none is trusted. */
+function inactive(keys: Map<string, string>): boolean {
+  return keys.has('if') || keys.has('continue-on-error')
+}
+
+/** The one-line `run:` commands of the workflow's live steps: steps that, like their job, carry no `if:` and no
+ * `continue-on-error:` of any value. Reads the block structure by indentation; a multi-line `run: |` is not a
+ * one-line command and is skipped. Read only, never written. */
+export function liveRunSteps(text: string): string[] {
+  const lines = text.split(/\r?\n/)
+  const indent = (line: string) => line.length - line.trimStart().length
+  const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
+  /** The `key: value` pairs at exactly `depth` in lines [from, to), skipping deeper (nested or block) lines. */
+  function keysAt(from: number, to: number, depth: number, first?: string): Map<string, string> {
+    const keys = new Map<string, string>()
+    const add = (entry: string) => {
+      const [, key, value = ''] = /^([A-Za-z_-]+):(?:\s+(.*))?$/.exec(entry) ?? []
+      if (key && !keys.has(key)) keys.set(key, value.trim())
+    }
+    if (first !== undefined) add(first)
+    for (let index = from; index < to; index++) {
+      const line = lines[index] ?? ''
+      if (meaningful(line) && indent(line) === depth) add(line.trim())
+    }
+    return keys
+  }
+  /** The end of the block that starts at `start`: the next meaningful line at `depth` or less. */
+  function blockEnd(start: number, depth: number): number {
+    const next = lines.findIndex((line, index) => index > start && meaningful(line) && indent(line) <= depth)
+    return next < 0 ? lines.length : next
+  }
+  const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
+  const runs: string[] = []
+  const jobsAt = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line))
+  if (jobsAt < 0) return runs
+  const jobsEnd = blockEnd(jobsAt, 0)
+  const jobDepth = firstDepth(jobsAt + 1, jobsEnd)
+  for (let job = jobsAt + 1; job < jobsEnd; job++) {
+    const header = lines[job] ?? ''
+    if (!meaningful(header) || indent(header) !== jobDepth) continue
+    const jobEnd = blockEnd(job, jobDepth)
+    const bodyDepth = firstDepth(job + 1, jobEnd)
+    if (inactive(keysAt(job + 1, jobEnd, bodyDepth))) continue
+    const stepsAt = lines.findIndex((line, index) =>
+      index > job && index < jobEnd && indent(line) === bodyDepth && /^\s*steps:\s*$/.test(line))
+    if (stepsAt < 0) continue
+    const stepsEnd = blockEnd(stepsAt, bodyDepth)
+    const itemDepth = firstDepth(stepsAt + 1, stepsEnd)
+    for (let step = stepsAt + 1; step < stepsEnd; step++) {
+      const item = lines[step] ?? ''
+      if (!meaningful(item) || indent(item) !== itemDepth || !/^\s*-(?:\s|$)/.test(item)) continue
+      const stepEnd = blockEnd(step, itemDepth)
+      const keys = keysAt(step + 1, stepEnd, itemDepth + 2, item.trim().replace(/^-\s*/, ''))
+      const run = keys.get('run')
+      if (run && !/^[|>]/.test(run) && !inactive(keys)) runs.push(run.replace(/^(['"])(.*)\1$/, '$2'))
+    }
+  }
+  return runs
+}
+
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
 export function checkDocsStandard(repo: string, gated: GatedContracts): { pages: number; violations: DocsViolation[] } {
   const files = standardPages(repo)
   const workflowFile = path.join(repo, CI_WORKFLOW)
-  const workflow = entryAt(workflowFile)?.isFile()
-    ? readFileSync(workflowFile, 'utf8').split(/\r?\n/).map(line => line.trim().replace(/^-[ \t]+/, '')) : []
+  const workflow = entryAt(workflowFile)?.isFile() ? liveRunSteps(readFileSync(workflowFile, 'utf8')) : []
+  const blocks = new Map<string, string>()
   const violations: DocsViolation[] = []
   const current: string[] = []
   const { roots, generators } = readDocsConfig(repo, message =>
@@ -284,6 +488,13 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     const text = readFileSync(path.join(repo, file), 'utf8')
     const report: Report = (rule, line, message) => violations.push({ rule, file, line, message })
     const page: Page = { file, text, fields: frontMatter(text, report) }
+    // Generated blocks (numbers and tables) on every covered page, drafts and the root README included: a stale one
+    // fails here, in all.ts, where the separate generated-blocks.ts step only reports it.
+    const scan = scanGeneratedBlocks(repo, text, blocks)
+    for (const { index, message } of scan.problems) report('DOCS-blocks', index + 1, message)
+    for (const { name, start } of scan.stale) {
+      report('DOCS-blocks', start, `stale generated block "${name}"; run node tools/verify/generated-blocks.ts --write`)
+    }
     if (ROOT_PAGES.includes(file)) {
       if (page.fields) report('DOCS-fields', 1, `GitHub renders front matter here as a table: move its keys to ${DOCS_CONFIG}`)
       page.fields = roots.get(file)
@@ -298,7 +509,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     if (status?.value !== 'current') continue
     current.push(file)
     const reason = (DOC_KINDS as readonly string[]).includes(kind)
-      ? notCurrent(page, kind, gated, generators, workflow) : 'a current doc has a known kind'
+      ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
     for (const { line, target } of missingPaths(repo, text)) report('DOCS-exists', line, `names a missing path: ${target}`)
   }
@@ -316,4 +527,17 @@ export function docsReport(repo: string, gated: GatedContracts): { lines: string
   const lines = violations.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS: ${violations.length} violation(s) in ${pages} page(s)`)
   return { lines, exitCode: violations.length ? 1 : 0 }
+}
+
+/** `--check`: the Docs Standard on this checkout, as all.ts runs it; the generators map names this command for the
+ * pages whose generated blocks it compares. Exit 1 on any finding, 2 on misuse. */
+if (import.meta.main) {
+  if (process.argv.slice(2).join(' ') !== '--check') {
+    console.log('Usage: node tools/verify/docs-standard.ts --check')
+    process.exitCode = 2
+  } else {
+    const report = docsReport(path.resolve(import.meta.dirname, '../..'), gatedContracts(repositoryPolicy().library))
+    for (const line of report.lines) console.log(line)
+    process.exitCode = report.exitCode
+  }
 }

@@ -373,18 +373,23 @@
     },
     {
       "id": "DOCS-scope",
-      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules or existing checker, test and workflow files. Fails all.ts",
+      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules, tests that run (by file and exact title, not skipped) or existing checker, test and workflow files. Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
     },
     {
       "id": "DOCS-current",
-      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision with enforced_by, a reference stamped by a configured generator whose exact --check step for that page runs in ci.yml. Fails all.ts",
+      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision whose enforced_by names only rule ids CI fails on or tests by file and title, a reference stamped by a configured generator whose exact --check runs as a live ci.yml step (neither it nor its job has an if: or continue-on-error:). Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
     },
     {
       "id": "DOCS-exists",
       "summary": "Every relative link and every backticked repository path in a current doc exists at the commit. Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
+    },
+    {
+      "id": "DOCS-blocks",
+      "summary": "Every generated block on a page the Docs Standard covers, the root README included, names a known generator, is closed and matches what its generator writes now; a generator that cannot derive its numbers fails its block. Fails all.ts",
+      "motivatedBy": "issue #244 (Docs Standard slice 2: numbers and tables generated, owner decision M168)"
     }
   ]
 }

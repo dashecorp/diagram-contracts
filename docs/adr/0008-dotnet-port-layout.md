@@ -3,7 +3,7 @@ title: "ADR 0008: The .NET port has one project per module"
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/dotnet-extract.ts, tools/verify/dotnet-build-files.ts, CS-layout, CS-module-edge, CS-internals]
+enforced_by: [CS-layout, CS-module-edge, CS-component-edge, CS-internals, NET-project, NET-pin, NET-lock, PARITY-missing]
 decided: accepted (owner, 2026-11-29: "One project per module (Recommended)"; tests: "Lead writes scenarios first (Recommended)")
 date: 2026-11-29
 ---
@@ -33,11 +33,14 @@ apps/dotnet/
   Catalogue, Lending and Commons; Catalogue references Commons; Lending references Catalogue and Commons.
   A missing edge cannot compile. The C# extractor (P9) reads the same references and reports design vs code
   for `modules`, as G1 does for the Node app.
-- **A module's face is its public types.** Everything else is `internal`, so another project cannot
-  reach past the face. The one exception is the test project (D38): a module other than Commons may grant
-  `Library.Tests` its internals in a lead-written `TestAccess.cs`, so ported tests can reach a component's
-  adapters as the Node tests do; no other project gets them. Catalogue's public types are its published language (`BookInstanceAddedToCatalogue`,
-  `BookId`, `BookType`).
+- **A module's face is its public types.** Another project reaches a module only through a project
+  reference the modules diagram allows (CS-module-edge, with the references pinned by NET-project and
+  NET-pin), and a lending component names only a public type of its peer (CS-component-edge). Which types
+  are public is not checked: Catalogue's published language (`BookInstanceAddedToCatalogue`, `BookId`,
+  `BookType`) is public, and so are other Catalogue types. The one exception for internals is the test
+  project (D38): a module other than Commons may grant `Library.Tests` its internals in a lead-written
+  `TestAccess.cs`, so ported tests can reach a component's adapters as the Node tests do; no other project
+  gets them (CS-internals).
 - **Lending's components are namespaces** (`Library.Lending.Patron`, `.Book`, `.DailySheet`,
   `.PatronProfile`). One project cannot keep them apart with `internal`, so the C# extractor checks the
   references between them against the lending-components diagram. Each component exposes its public types
@@ -51,8 +54,9 @@ apps/dotnet/
   pinned build file with its own lock file (ADR 0005).
 - **Tests (D35):** the lead writes the scenario tests (the S-ids of the scenario table) and the flow tests
   in C# before each worker job, with the same names and expected values as the Node tests. The worker
-  writes the code that passes them, plus its own tests of the commons, which the lead reads. A gate will
-  check that every Node scenario id has a C# test of the same name.
+  writes the code that passes them, plus its own tests of the commons, which the lead reads. The parity
+  gate (PARITY-missing) checks that every Node test has a C# test of the same name, except the named
+  exceptions in `tools/verify/config/parity-exceptions.json`.
 
 ## Consequences
 

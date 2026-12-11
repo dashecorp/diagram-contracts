@@ -1,5 +1,19 @@
 jobs:
   check:
+    runs-on: ubuntu-24.04
     steps:
       - run: sh scripts/make-map.sh --check
       # later: run: sh scripts/make-other.sh --check
+      - name: Switched off
+        if: false
+        run: sh scripts/make-off.sh --check
+      - name: Allowed to fail
+        run: sh scripts/make-soft.sh --check
+        continue-on-error: true
+      - name: Only a mention in a block
+        run: |
+          echo "run: sh scripts/make-other.sh --check"
+  later:
+    if: ${{ false }}
+    steps:
+      - run: sh scripts/make-late.sh --check

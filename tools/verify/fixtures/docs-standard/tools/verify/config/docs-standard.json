@@ -42,6 +42,24 @@
         "docs/current/unchecked-generator.md"
       ],
       "check": "sh scripts/make-other.sh --check"
+    },
+    "scripts/make-off.sh": {
+      "pages": [
+        "docs/current/off-step.md"
+      ],
+      "check": "sh scripts/make-off.sh --check"
+    },
+    "scripts/make-soft.sh": {
+      "pages": [
+        "docs/current/soft-step.md"
+      ],
+      "check": "sh scripts/make-soft.sh --check"
+    },
+    "scripts/make-late.sh": {
+      "pages": [
+        "docs/current/off-job.md"
+      ],
+      "check": "sh scripts/make-late.sh --check"
     }
   }
 }

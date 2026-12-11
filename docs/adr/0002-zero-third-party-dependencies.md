@@ -3,7 +3,7 @@ title: "ADR 0002: No third-party runtime packages; one reviewed dev tool"
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/lockfile.ts, G7-reviewed-install, G1-scan, NET-lock]
+enforced_by: [G7-reviewed-install, G1-scan, G2-builtin, NET-project, NET-lock, CS-sqlite-extension, "tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation", "tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g4-data.test.ts > B: each broken fixture reports exactly one violation"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
@@ -39,8 +39,11 @@ so the gate does not rely on regular expressions.
   writing our own.
 - A second candidate, the PostgreSQL driver `pg`, follows the same path: security review, then the
   owner's approval (P7).
-- We write the gates ourselves, and each has a broken fixture. They are not small: after V-6, 6,479
-  lines of gate code and 4,743 of gate tests against 9,119 app lines (the plan's V-2 budget). Zero
+- We write the gates ourselves, and each is tested with broken inputs. G1-G4 each have a fixture
+  test named in `enforced_by`; the other gates' tests build their broken inputs inline, and nothing checks
+  that every gate has one. They are not small: after V-6, 6,479
+  lines of gate code and 4,743 of gate tests against 9,119 app lines (the plan's V-2 budget; counted
+  then, not kept current). Zero
   third-party code is this experiment's constraint, not advice; a team would keep custom code only for
   the contracts, the neutral model and the comparer (D54).
 
@@ -53,7 +56,9 @@ or after **2026-12-01**, when the release is a week old and its advisories have 
 again, under the review's conditions: exact pin and integrity, `npm ci --ignore-scripts`, the
 platform binary run by path (never `npx`), only `biome lint`, `biome format` or `biome ci` with
 `--config-path`, no plugins and no package `extends`, a protected `biome.json`, the worker VM and
-CI only. Until then the strict `tsc` flags and gates G6 and G8 hold the standards.
+CI only. Until then the strict `tsc` flags and gates G6 and G8 hold the standards. Not adopted yet:
+G7-reviewed-install still refuses any package but `typescript`, so adopting Biome is a pull request that
+changes that rule with it.
 
 ## Amendment, 2026-11-28: the .NET and Java toolchains (D24)
 
@@ -68,7 +73,8 @@ For the .NET and Java ports (D23, ADR 0007) the owner approved, after fresh secu
   protected path.
 
 Both run only in the worker VM and CI. A test framework and a database driver for each port are
-separate decisions, each with its own review.
+separate decisions, each with its own review. The SDK and JDK pins are held by the hash checks in
+the `dotnet` and `jdk` jobs of `.github/workflows/ci.yml`, not by a rule.
 
 
 ## Amendment, 2026-11-28: test and database packages for the .NET and Java ports (D27)
@@ -85,5 +91,7 @@ The owner approved four packages after fresh security reviews
 | Java | Database | **xerial sqlite-jdbc 3.54.1.0** (SHA-256 pinned) | A pre-extracted, hash-checked native library (no temp-dir extraction or `uname` call), native access for that module only, a fixed URL, and gates that ban `ATTACH`, backup and restore, and extension loading |
 
 So these ports have runtime packages. The Node port keeps none: this ADR's title still holds for it.
+No Java port exists yet (`apps/` holds `node` and `dotnet`), so the Java rows are approvals that nothing
+enforces until it does; NET-project and NET-lock hold the .NET rows.
 Each package is pinned by hash, served offline from a local feed or jar in the worker VM and CI,
 and a new version needs a new review.

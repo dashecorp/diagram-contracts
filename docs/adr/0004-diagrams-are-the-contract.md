@@ -3,7 +3,7 @@ title: "ADR 0004: Diagrams are the contract"
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/contracts.ts, tools/verify/all.ts, tools/verify/flows.ts]
+enforced_by: [G1-module-edge, G1-component-edge, G2-layer-edge, G3-event-edge, G4-table-owner, G1-container, DOCS-current, "tools/verify/flows.test.ts > G5: a pilot flow without a log fails", "tools/verify/flows.test.ts > G5: an empty log, an unknown flow, a malformed log, a difference and a stray file each fail", "tools/verify/contracts.test.ts > B: every broken fixture is rejected at the expected line"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
@@ -30,7 +30,8 @@ Architecture diagrams usually go stale, because nothing connects them to the cod
 
 Diagrams outside the code gates carry an `illustrative` comment with an owner and review dates.
 The [verification guide](../verification/README.md#diagram-markers) defines the marker and how
-overdue reviews are reported.
+overdue reviews are reported. That check (DOCS-diagrams) is report-only, so this ADR does not claim
+it is enforced.
 
 - A stale contract diagram fails CI: the module, layer, event, data and container diagrams on every run,
   and a flow diagram when its flow is a pilot (`pilot: yes`). A flow that is not a pilot does not fail a run.
