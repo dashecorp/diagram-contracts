@@ -1195,11 +1195,17 @@ export function readGuide(repo: string, file: string, text: string, status: stri
  * 4a), in page order: the tests docs-guides.test.ts defines, and the titles docs-evidence.ts requires passed in the
  * run's report. */
 export function guideSteps(repo: string): GuideStep[] {
+  return livePages(repo, ['guide', 'reference']).flatMap(page =>
+    readGuide(repo, page.file, page.text, page.status, page.kind === 'guide' ? 'guide' : 'reference').steps)
+}
+
+/** The draft and current covered pages of the given kinds, in page order, each with its status, kind and text. */
+function livePages(repo: string, kinds: readonly string[]) {
   return coveredFields(repo).flatMap(({ file, fields }) => {
     const status = fields.get('status')?.value ?? ''
-    const kind = fields.get('kind')?.value
-    if ((kind !== 'guide' && kind !== 'reference') || !['draft', 'current'].includes(status)) return []
-    return readGuide(repo, file, readFileSync(path.join(repo, file), 'utf8'), status, kind).steps
+    const kind = fields.get('kind')?.value ?? ''
+    if (!kinds.includes(kind) || !['draft', 'current'].includes(status)) return []
+    return [{ file, fields, status, kind, text: readFileSync(path.join(repo, file), 'utf8') }]
   })
 }
 
@@ -1366,11 +1372,8 @@ export function readReference(repo: string, file: string, text: string, current:
 /** The tests the verified-by markers of draft and current hand-written references name, in page order. docs-evidence.ts
  * holds each to the CI run's own test report. */
 export function referenceTests(repo: string): VerifiedTest[] {
-  return coveredFields(repo).flatMap(({ file, fields }) => {
-    const status = fields.get('status')?.value ?? ''
-    if (fields.get('kind')?.value !== 'reference' || fields.get('generated_by') || !['draft', 'current'].includes(status)) return []
-    return readReference(repo, file, readFileSync(path.join(repo, file), 'utf8'), status === 'current').markers
-  })
+  return livePages(repo, ['reference']).filter(page => !page.fields.get('generated_by'))
+    .flatMap(page => readReference(repo, page.file, page.text, page.status === 'current').markers)
 }
 
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
