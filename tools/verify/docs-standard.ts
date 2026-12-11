@@ -202,7 +202,8 @@ function leadingObject(text: string): string | undefined {
  * - a call `test(` or `it(` with that exact string literal as its first argument, outside comments and templates;
  * - at the top level, or directly in the callback of a `describe(` that starts a line at the top level, inside no
  *   other block (an `if`, a loop or a function hides it);
- * - with no options, or an options object without `skip` or `todo` (an options variable cannot be read, so it fails);
+ * - with no options, or an options object without `skip` or `todo` (an options variable cannot be read, so it fails),
+ *   and the same for the enclosing `describe(`;
  * - in a file with no `.skip(` or `.todo(` call at all (`describe.skip`, `test.todo`, `t.skip()`).
  * Slice 2b replaces this reading with the CI test run's own report (passed, not SKIP or TODO). */
 function definesTest(source: string, title: string): boolean {
@@ -219,12 +220,23 @@ function definesTest(source: string, title: string): boolean {
       const inDescribe = stack.length === 2 && paren?.char === '(' && body?.char === '{' &&
         /^describe\($/.test(skeleton.slice(lineStart(paren.at), paren.at + 1)) && openBrackets(skeleton, paren.at).length === 0
       if (stack.length && !inDescribe) return false
-      const rest = code.slice(match.index + match[0].length)
-      if (/^\s*,\s*(?!async\b|function\b)[A-Za-z_$][\w$]*\s*,/.test(rest)) return false
-      const options = leadingObject(rest)
-      return !options || !/\b(?:skip|todo)\b/.test(options)
+      // The enclosing describe( is held to the same options rule as the test: its first argument must be a string
+      // literal, followed by no options or readable options without skip or todo.
+      if (inDescribe && paren) {
+        const title = /^\s*(['"])(?:\\.|(?!\1)[^\\\n])*\1/.exec(code.slice(paren.at + 1))
+        if (!title || !runnableOptions(code.slice(paren.at + 1 + title[0].length))) return false
+      }
+      return runnableOptions(code.slice(match.index + match[0].length))
     })
   })
+}
+
+/** Whether the arguments after a test( or describe( title (`rest` starts after the title literal) leave it to run:
+ * no options, or an options object without `skip` or `todo`. Options in a variable cannot be read, so they fail. */
+function runnableOptions(rest: string): boolean {
+  if (/^\s*,\s*(?!async\b|function\b)[A-Za-z_$][\w$]*\s*,/.test(rest)) return false
+  const options = leadingObject(rest)
+  return !options || !/\b(?:skip|todo)\b/.test(options)
 }
 
 /** Why a current decision's `enforced_by` does not pin what keeps it true, or undefined. A file says where a check

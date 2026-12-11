@@ -72,7 +72,7 @@ Keys are written once each, and a list goes on one line as `[a, b]`: a repeated 
 A named test counts when reading its file shows node:test would run it: a `test(` or `it(` call with that exact
 title as a string literal, outside comments, templates and regular expressions; at the top level or directly in the
 callback of a top-level `describe(`, inside no other block; with no options, or an options object without `skip`
-or `todo` (an options variable cannot be read, so it does not count); in a file with no `.skip(` or `.todo(` call.
+or `todo` (an options variable cannot be read, so it does not count), and the same for the enclosing `describe(`; in a file with no `.skip(` or `.todo(` call.
 Reading the file cannot see every way a test skips itself. Slice 2b replaces it with evidence from the CI test run
 (its TAP or spec report: the named test passed, not SKIP or TODO), which needs an owner-gated change to `ci.yml`.
 

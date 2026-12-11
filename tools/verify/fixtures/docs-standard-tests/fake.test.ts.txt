@@ -14,3 +14,9 @@ test('E skips itself', (t) => { t.skip(); })
 if (false) {
   test('F never registered', () => {})
 }
+describe('off', { skip: true }, () => {
+  test('J inside a describe with skip options', () => {})
+})
+describe('todo', { todo: 'later' }, () => {
+  test('K inside a describe with todo options', () => {})
+})

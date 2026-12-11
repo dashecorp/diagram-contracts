@@ -216,29 +216,35 @@ function namedTests(source: string, titles: string[]): string[] {
 test('N1 of the re-review: a named test that never runs does not count (the review probe, a fixture)', () => {
   // The probe as the reviewer wrote it. Its describe.skip and t.skip() calls refuse every title in the file.
   const probe = readFileSync(path.join(import.meta.dirname, 'fixtures/docs-standard-tests/fake.test.ts.txt'), 'utf8')
-  const refused = ['A in a template string', 'B behind a regex quote, inside a block comment', 'C inside describe.skip', 'D with an options variable', 'E skips itself',
-    'F never registered']
+  const refused = ['A in a template string', 'B behind a regex quote, inside a block comment', 'C inside describe.skip',
+    'D with an options variable', 'E skips itself', 'F never registered', 'J inside a describe with skip options',
+    'K inside a describe with todo options']
   assert.deepEqual(namedTests(probe, refused), refused)
-  // Each rule on its own, without a .skip( call in the file: A (a template), D (an options variable) and F (inside an
-  // if) are refused; a top-level test and one directly in a top-level describe still count.
+  // Each rule on its own, without a .skip( call in the file: A (a template), D (an options variable), F (inside an
+  // if), J and K (a describe with skip or todo options) and a describe with an options variable are refused; a
+  // top-level test and one directly in a top-level describe with harmless options still count.
   const alone = probe.replace(/^const quote[\s\S]*?^\*\/\n/m, '').replace(/^describe\.skip[\s\S]*?^\}\)\n/m, '').replace(/^test\('E .*\n/m, '') + [
     "test('G runs', () => {})",
-    "describe('a group', () => {",
+    "const groupOptions = { skip: true }",
+    "describe('a variable group', groupOptions, () => {",
+    "  test('N inside a describe with an options variable', () => {})",
+    '})',
+    "describe('a group', { timeout: 10 }, () => {",
     "  test('H in a top-level describe', { timeout: 10 }, async () => {})",
     "  if (true) {",
     "    test('I inside an if in a describe', () => {})",
     '  }',
     '})',
     "function later() {",
-    "  test('J inside a function', () => {})",
+    "  test('L inside a function', () => {})",
     '}',
     '',
   ].join('\n')
   assert.ok(!alone.includes('.skip('), alone)
-  assert.deepEqual(namedTests(alone, ['A in a template string', 'D with an options variable', 'F never registered', 'G runs',
-    'H in a top-level describe', 'I inside an if in a describe', 'J inside a function']),
-  ['A in a template string', 'D with an options variable', 'F never registered', 'I inside an if in a describe',
-    'J inside a function'])
+  const notRun = ['A in a template string', 'D with an options variable', 'F never registered',
+    'J inside a describe with skip options', 'K inside a describe with todo options',
+    'N inside a describe with an options variable', 'I inside an if in a describe', 'L inside a function']
+  assert.deepEqual(namedTests(alone, [...notRun, 'G runs', 'H in a top-level describe']), notRun)
   // B: a quote inside a regular expression literal opens no string, so the block comment after it is read as one; a
   // division is not a regular expression. A test that skips itself in another way stays a limit until slice 2b reads
   // the CI test run's own report instead of the file.
@@ -247,9 +253,9 @@ test('N1 of the re-review: a named test that never runs does not count (the revi
     "test('B in a comment', () => {})",
     '*/',
     'const half = 4 / 2 / 1',
-    "test('K after a division', () => {})",
+    "test('M after a division', () => {})",
     '',
-  ].join('\n'), ['B in a comment', 'K after a division']), ['B in a comment'])
+  ].join('\n'), ['B in a comment', 'M after a division']), ['B in a comment'])
 })
 
 test('N2: every current decision in this repository names rule ids or tests that exist, not files', () => {
