@@ -267,23 +267,29 @@ article pre > code:not(.mermaid) {
 }
 
 // Build-time diagram panels and their source.
+// The SVG is transparent. Use the same paper as the renderer for the card and its scroll covers.
 article p:has(> img[src*="static/diagrams/"]) {
+  --diagram-paper: light-dark(#f8fbfd, #101d28);
+  --diagram-rule: light-dark(#386783, #8eb7d1);
+  --diagram-edge: light-dark(#36596e, #a1bfd1);
+  --diagram-scroll-shade: color-mix(in srgb, var(--diagram-edge) var(--diagram-scroll-shade-strength), transparent);
+
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-color: var(--diagram-edge) var(--diagram-paper);
   margin-bottom: 0.375rem;
-  padding: 0.75rem;
-  border: 1px solid var(--site-rule);
-  border-radius: 0.75rem;
-  background-color: var(--site-panel);
+  padding: 0.75rem 0.375rem;
+  border: 1px solid var(--diagram-rule);
+  border-radius: 0.25rem;
+  background-color: var(--diagram-paper);
 
-  // The covers move with the diagram and hide the fixed shades at either end.
-  // When the diagram fits, both covers hide their shades at once.
-  --diagram-scroll-shade: color-mix(in srgb, var(--darkgray) var(--diagram-scroll-shade-strength), transparent);
+  // Local covers uncover the fixed edge shades only where there is more to scroll to.
   background-image:
-    linear-gradient(to right, var(--site-panel) 1.5rem, transparent),
-    linear-gradient(to left, var(--site-panel) 1.5rem, transparent),
+    linear-gradient(to right, var(--diagram-paper) 1.5rem, transparent),
+    linear-gradient(to left, var(--diagram-paper) 1.5rem, transparent),
     linear-gradient(to right, var(--diagram-scroll-shade), transparent),
     linear-gradient(to left, var(--diagram-scroll-shade), transparent);
   background-position: left center, right center, left center, right center;
@@ -294,24 +300,21 @@ article p:has(> img[src*="static/diagrams/"]) {
 
 article p > img[src*="static/diagrams/"] {
   display: block;
-  max-width: 100%;
+  content-visibility: visible;
   width: auto;
+  max-width: none;
   height: auto;
-  object-fit: scale-down;
+  border-radius: 0;
   margin: 0 auto;
 }
 
-// Use the encoded width as the floor when fitting would make the diagram too small.
-@for $step from 1 through 60 {
+// Cap the natural width. A rounded bucket can never enlarge a small drawing.
+// The last bucket includes every width >= 2951px. Keep those and untagged images at natural size.
+@for $step from 1 through 59 {
   $bucket: $step * 50;
 
   article p > img[src*="static/diagrams/"][src$="#w#{$bucket}"] {
-    min-width: $bucket * 0.6px;
-
-    // Rounding can put these two bucket floors above the SVG's drawn width.
-    @if $step <= 2 {
-      min-width: calc-size(max-content, min(size, #{$bucket * 0.6px}));
-    }
+    max-width: max(100%, #{$bucket * 0.8px});
   }
 }
 
@@ -332,6 +335,26 @@ article p > img[src*="static/diagrams/"][src*="-dark.svg"],
 
   :root:not([saved-theme]) article p > img[src*="static/diagrams/"][src*="-dark.svg"] {
     display: block;
+  }
+}
+
+// The caption's "Open full size" link (kit 1.4.4): the same choice, for the picture shown.
+article p > a[href*="static/diagrams/"][href*="-dark.svg"],
+:root[saved-theme="dark"] article p > a[href*="static/diagrams/"][href*="-light.svg"] {
+  display: none;
+}
+
+:root[saved-theme="dark"] article p > a[href*="static/diagrams/"][href*="-dark.svg"] {
+  display: inline;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([saved-theme]) article p > a[href*="static/diagrams/"][href*="-light.svg"] {
+    display: none;
+  }
+
+  :root:not([saved-theme]) article p > a[href*="static/diagrams/"][href*="-dark.svg"] {
+    display: inline;
   }
 }
 

@@ -32,7 +32,7 @@ flowchart LR
 ## Level 2: components inside lending
 
 ```mermaid
-flowchart LR
+flowchart TB
   %% contract: lending-components
   root --> patron
   root --> book
