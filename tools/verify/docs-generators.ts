@@ -159,9 +159,10 @@ export const CODE_STANDARDS = 'docs/code-standards.md'
 const RULE_REGISTER = 'tools/verify/engine/rule-register.ts'
 const RULE_NOTES = 'tools/verify/config/rule-notes.json'
 
-/** A table cell: a pipe or a line break would end the cell or the row early, and a `<` could open an HTML tag. */
+/** A table cell: a pipe or a line break would end the cell or the row early, a backslash could escape the next
+ * character, and a `<` could open an HTML tag. */
 function cell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').replace(/</g, '&lt;')
+  return text.replace(/[\\|]/g, char => '\\' + char).replace(/\s+/g, ' ').replace(/</g, '&lt;')
 }
 
 /** The whole of docs/code-standards.md: one row per registered rule, its id, gate and kind from the engine's register
