@@ -1,0 +1,16 @@
+import type { Other } from './other.ts'
+
+export type Clock = {
+  readonly now: () => number
+  label?: string
+  nested: {
+    deep: number
+  }
+  tick(): void
+}
+
+export type Publisher = (event: Other) => void
+
+export function newEvent(): string {
+  return 'event'
+}

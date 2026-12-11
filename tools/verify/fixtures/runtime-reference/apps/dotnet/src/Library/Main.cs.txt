@@ -1,0 +1,4 @@
+public static class Main
+{
+    private const int MaximumDeliveryAttempts = 5;
+}

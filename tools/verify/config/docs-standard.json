@@ -50,6 +50,7 @@
         "docs/architecture/README.md",
         "docs/code-standards.md",
         "docs/java-reference/README.md",
+        "docs/runtime.md",
         "docs/verification/README.md"
       ],
       "check": "node --disallow-code-generation-from-strings tools/verify/docs-standard.ts --check"

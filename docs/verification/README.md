@@ -299,6 +299,24 @@ to a dated record, [findings.md](../java-reference/findings.md) (`historical`). 
 [fixtures/scenario-coverage](../../tools/verify/fixtures/scenario-coverage) (its test files are stored as `.txt` so CI
 never runs or builds them in place).
 
+**Event delivery (issue #278, slice 4d).** [Event delivery and persistence](../runtime.md) is current. Its table of
+what the Node commons face exports is the `commons-exports` generated block
+([commons-exports.ts](../../tools/verify/commons-exports.ts)): one row per name `apps/node/src/commons/index.ts`
+exports, in export order, with its kind, its module and, for an object type, its members. The face may only re-export
+whole modules (`export * from './<module>.ts'`), and each module's top-level `export` lines are read one by one: a face
+line of another form, an export form the reader does not know (`export default`, `export enum`, `export { ... }`) or a
+name two modules export fails the generator instead of leaving a name out, and a stale block fails all.ts
+(`DOCS-blocks`). A test also holds the table's values to what the module exports at run time. The retry numbers follow
+a `<!-- doc:check=delivery-attempts -->` marker: every "N attempts" or "attempt N" in that paragraph must be the
+number both entry points use (`MAXIMUM_DELIVERY_ATTEMPTS` in `apps/node/src/main.ts`, `MaximumDeliveryAttempts` in
+`apps/dotnet/src/Library/Main.cs`) and the dispatcher tests' own dispatcher uses, and every list of delays before `ms`
+must be the backoff both dispatchers compute for the attempts after the first; sources that disagree fail the step.
+Every other statement ends with a `verified-by` marker naming the Node test that asserts it. Statements no test holds
+were dropped or reworded; the J06 rulings and the limits recorded at J05 moved to a dated record,
+[runtime-j06.md](../runtime-j06.md) (`historical`), and the test layers to [Test layers](#test-layers) below. Fixtures:
+[fixtures/runtime-reference](../../tools/verify/fixtures/runtime-reference) (its source and test files are stored as
+`.txt` so CI never runs, builds or type-checks them in place).
+
 An illustration is never current. A working paper (a plan, review, experiment or security
 review) is `draft` while open and `historical` once closed, and never current. In a current page, every relative link
 and every backticked path under `apps/`, `tools/`, `docs/` or `scripts/` must exist (`DOCS-exists`); code blocks are
@@ -355,6 +373,7 @@ the generator. Keep blocks separate.
 - `domain-policy` reads the coverage threshold and mutation scenarios from the policy used by G7.
 - `worker-evidence` writes the root README's evidence sentence from the job records (see [Docs Standard](#docs-standard)).
 - `scenario-coverage` lists the tests whose titles cite each scenario of the Java reference (see [Docs Standard](#docs-standard)).
+- `commons-exports` lists what the Node commons face exports, with the members of each object type (see [Docs Standard](#docs-standard)).
 
 Run `node tools/verify/generated-blocks.ts --write` after changing those inputs. It rewrites stale
 blocks in place and exits with an error if findings remain. Its own CI step only reports; all.ts fails on a stale
@@ -429,6 +448,19 @@ To bump the pin, in one pull request:
 
 If a feature intentionally changes a dependency, event, table owner or flow, change the diagram in the same PR as the code. A contract change needs the owner’s agreement and an independent AI review. [Architecture decisions](../adr/0004-diagrams-are-the-contract.md)
 
+## Test layers
+
+| Layer | Scope | Database |
+|---|---|---|
+| Domain | One aggregate or policy; no I/O | none |
+| Application | One use case through its ports, in-memory adapters | none |
+| Module | A module through its `index.ts` | SQLite, temporary file |
+| Flow (G5) | Several components; real bus, outbox and dispatcher | SQLite |
+| HTTP | Patron profile routes over `node:http` | SQLite |
+| Gates | G1–G6 against `src/` and their fixtures | — |
+
+Every ported test names its Java source in a comment.
+
 ## Reference
 
 | When you need… | Read |
@@ -439,8 +471,9 @@ If a feature intentionally changes a dependency, event, table owner or flow, cha
 | <a name="code-shapes-g3-and-g4-read"></a>Manifest and SQL examples | [Code shapes G3 and G4 read](source-rules.md#code-shapes-g3-and-g4-read) |
 | <a name="event-delivery"></a>How a failed handler retries | [Event delivery](../runtime.md#event-delivery) |
 | <a name="commons-bus-outbox-dispatcher"></a>How receipts prevent duplicate effects | [Bus, outbox and dispatcher](../runtime.md#commons-bus-outbox-dispatcher) |
-| <a name="sqlite-and-the-pilot-slice-j06"></a>Who owns the transaction for a hold | [SQLite and the pilot slice](../runtime.md#sqlite-and-the-pilot-slice-j06) |
+| What the SQLite adapters refuse | [SQLite adapters](../runtime.md#sqlite-adapters) |
+| <a name="sqlite-and-the-pilot-slice-j06"></a>Who owns the transaction for a hold (the J06 rulings, a dated record) | [J06 rulings](../runtime-j06.md) |
 | <a name="concurrency-two-different-tests"></a>How the tests reproduce a duplicate hold and SQLite writer contention | [Concurrency tests](../runtime.md#concurrency-two-different-tests) |
-| <a name="test-layers"></a>Which tests use a real database | [Test layers](../runtime.md#test-layers) |
+| Which tests use a real database | [Test layers](#test-layers) |
 
 The [V-7 evidence](v7-baseline.md) records how the configurable gates were checked against the originals.

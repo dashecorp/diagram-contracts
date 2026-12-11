@@ -1,0 +1,6 @@
+internal static class Backoff
+{
+    public static long Next(Clock _clock, int exponent) =>
+        (
+            _clock.Now() + 100L * (1L << exponent));
+}

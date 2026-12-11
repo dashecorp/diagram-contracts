@@ -8,6 +8,8 @@
 // (production-dependencies.test.ts), so the test file that runs the steps hands newEvent() in as AppCode.
 // Slice 4b (issue #273) adds `scenario-table`: the Java reference's scenario table against the test titles that cite
 // its scenarios (scenario-coverage.ts).
+// Slice 4d (issue #278) adds `delivery-attempts`: the numbers docs/runtime.md states for retries against the constants
+// both apps' entry points and dispatchers use.
 // Plain Node, no package (ADR 0002).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
@@ -251,9 +253,90 @@ async function scenarioTable({ repo, line, lines }: CheckInput): Promise<string 
   return problems.length ? problems.join('\n') : undefined
 }
 
+/** Slice 4d (issue #278): where each number docs/runtime.md states about retries is set. `attempts`: the attempts a
+ * handler gets (both entry points, and the dispatcher tests' own dispatcher, so the tests the page cites run with the
+ * same number); `delay`: the first backoff delay, which doubles after each failure (both dispatchers). */
+const DELIVERY_NUMBERS: readonly { file: string; name: string; of: 'attempts' | 'delay'; pattern: RegExp }[] = [
+  { file: 'apps/node/src/main.ts', name: 'MAXIMUM_DELIVERY_ATTEMPTS', of: 'attempts', pattern: /^const MAXIMUM_DELIVERY_ATTEMPTS = (\d+)$/m },
+  { file: 'apps/dotnet/src/Library/Main.cs', name: 'MaximumDeliveryAttempts', of: 'attempts', pattern: /^ +private const int MaximumDeliveryAttempts = (\d+);$/m },
+  { file: 'apps/node/test/commons/dispatcher.test.ts', name: 'makeDispatcher', of: 'attempts', pattern: /^ +return createDispatcher\(\{ \.\.\.input, maxAttempts: (\d+) \}\)$/m },
+  { file: 'apps/node/src/commons/dispatcher.ts', name: 'the backoff', of: 'delay', pattern: /clock\.now\(\) \+ 2 \*\* \(attempt - 1\) \* (\d+),$/m },
+  { file: 'apps/dotnet/src/Library.Commons/Dispatcher.cs', name: 'the backoff', of: 'delay', pattern: /_clock\.Now\(\) \+ (\d+)L \* \(1L << exponent\)\);$/m },
+]
+
+/** The number each source sets, once all sources of a kind agree; otherwise why not. */
+function deliveryNumber(repo: string, of: 'attempts' | 'delay'): { value: number; source: string } | string {
+  const found = DELIVERY_NUMBERS.filter(source => source.of === of).map(source => {
+    const text = existsSync(path.join(repo, source.file)) ? readFileSync(path.join(repo, source.file), 'utf8').replace(/\r\n/g, '\n') : ''
+    const value = source.pattern.exec(text)?.[1]
+    return { label: `${source.name} in ${source.file}`, value: value === undefined ? undefined : Number(value) }
+  })
+  const missing = found.find(source => source.value === undefined)
+  if (missing) return `the checker cannot find ${missing.label}; teach DELIVERY_NUMBERS in docs-guide-checks.ts where it is set now`
+  const [first, ...rest] = found
+  const other = rest.find(source => source.value !== first?.value)
+  if (!first || first.value === undefined) return 'internal: no source'
+  if (other) return `${first.label} is ${first.value} but ${other.label} is ${other.value}`
+  return { value: first.value, source: first.label }
+}
+
+/** A word without the opening brackets before it and the closing brackets and punctuation after it (read character by
+ * character, so a long run of them cannot make a pattern backtrack). */
+function bareWord(word: string): string {
+  let start = 0
+  let end = word.length
+  while (start < end && word[start] === '(') start += 1
+  while (end > start && '),.;:'.includes(word[end - 1] ?? '')) end -= 1
+  return word.slice(start, end)
+}
+
+/** Slice 4d (issue #278): the retry paragraph of docs/runtime.md. Every number of attempts it states ("5 attempts",
+ * "attempt 5") is the number both entry points and the dispatcher tests use, and every list of delays before "ms"
+ * ("100, 200, 400 and 800 ms") is the backoff both dispatchers compute for the attempts after the first. Code spans and
+ * the verified-by markers after `<!--` are not read. */
+async function deliveryAttempts({ repo, line, lines }: CheckInput): Promise<string | undefined> {
+  const attempts = deliveryNumber(repo, 'attempts')
+  const delay = deliveryNumber(repo, 'delay')
+  if (typeof attempts === 'string' || typeof delay === 'string') {
+    return [attempts, delay].filter(problem => typeof problem === 'string').join('\n')
+  }
+  const words = lines.flatMap(({ line, text }) => (text.split('<!--')[0] ?? '').split('`').filter((_, index) => index % 2 === 0)
+    .join(' ').split(/\s+/).map(word => ({ line, word: bareWord(word) })).filter(({ word }) => word))
+  const number = (at: number) => /^\d+$/.test(words[at]?.word ?? '') ? Number(words[at]?.word) : undefined
+  const problems: string[] = []
+  let stated = 0
+  let lists = 0
+  const expected = Array.from({ length: Math.max(attempts.value - 1, 0) }, (_, index) => delay.value * 2 ** index)
+  for (const [index, { line: at, word }] of words.entries()) {
+    if (/^attempts?$/.test(word)) {
+      const value = word === 'attempts' ? number(index - 1) : number(index + 1)
+      if (value === undefined) continue
+      stated += 1
+      if (value !== attempts.value) problems.push(`line ${at}: the paragraph states ${value} attempts; ${attempts.source} is ${attempts.value}`)
+    } else if (word === 'ms') {
+      const delays: number[] = []
+      for (let back = index - 1; back >= 0; back -= 1) {
+        const value = number(back)
+        if (value !== undefined) delays.unshift(value)
+        else if (words[back]?.word !== 'and') break
+      }
+      if (!delays.length) continue
+      lists += 1
+      if (delays.join() !== expected.join()) {
+        problems.push(`line ${at}: the paragraph lists delays of ${delays.join(', ')} ms; with ${attempts.value} attempts and a first delay of ` +
+          `${delay.value} ms (${delay.source}) they are ${expected.join(', ')} ms`)
+      }
+    }
+  }
+  if (!stated) problems.push(`line ${line}: the paragraph states no number of attempts ("N attempts" or "attempt N")`)
+  if (!lists) problems.push(`line ${line}: the paragraph lists no delays before "ms" (such as "${expected.join(', ')} ms")`)
+  return problems.length ? problems.join('\n') : undefined
+}
+
 /** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
 export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
+  'delivery-attempts': { takes: 'prose', check: deliveryAttempts },
   'event-envelope': { takes: 'json', check: eventEnvelope },
   'scenario-table': { takes: 'prose', check: scenarioTable },
 }

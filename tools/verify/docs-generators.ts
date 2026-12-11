@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { commonsExports, EXPORTS_BLOCK, exportsTable } from './commons-exports.ts'
 import { listOf, readConfigFile, record, spelling } from './engine/config-data.ts'
 import { loadFlows } from './engine/flows.ts'
 import { validateRuleNotes } from './engine/policy-data.ts'
@@ -147,6 +148,8 @@ export const generators = new Map<string, (repo: string) => string>([
     if (coverage instanceof Error) throw coverage
     return coverage.coverageTable(coverage.scenarioCoverage(repo))
   }],
+  // Slice 4d (issue #278): docs/runtime.md's table of what the Node commons face exports (commons-exports.ts).
+  [EXPORTS_BLOCK, repo => exportsTable(commonsExports(repo))],
 ])
 
 function ruleKinds(): string {
