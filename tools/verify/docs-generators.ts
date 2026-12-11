@@ -12,6 +12,9 @@ import { generatedFromInputs } from './generated.ts'
 // reviewed TypeScript compiler. A standalone copy of the docs tools without it (generated-blocks.test.ts) still runs:
 // there the import fails, and only a scenario-coverage block would fail, with that error as its generator's failure.
 const coverage = await import('./scenario-coverage.ts').catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
+// Slice 4d (issue #278): the commons export table reads the commons modules through the same tokenizer, so it is loaded
+// the same way.
+const commons = await import('./commons-exports.ts').catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
 
 export const projectSourceLink = /^https?:\/\/github\.com\/[^/]+\/library-modular-monolith\//i
 
@@ -146,6 +149,11 @@ export const generators = new Map<string, (repo: string) => string>([
   ['scenario-coverage', repo => {
     if (coverage instanceof Error) throw coverage
     return coverage.coverageTable(coverage.scenarioCoverage(repo))
+  }],
+  // Slice 4d (issue #278): docs/runtime.md's table of what the Node commons face exports (commons-exports.ts).
+  ['commons-exports', repo => {
+    if (commons instanceof Error) throw commons
+    return commons.exportsTable(commons.commonsExports(repo))
   }],
 ])
 

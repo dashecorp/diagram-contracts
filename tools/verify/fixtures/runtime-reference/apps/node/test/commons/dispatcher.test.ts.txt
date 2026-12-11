@@ -1,0 +1,3 @@
+function makeDispatcher(input: object) {
+  return createDispatcher({ ...input, maxAttempts: 5 })
+}

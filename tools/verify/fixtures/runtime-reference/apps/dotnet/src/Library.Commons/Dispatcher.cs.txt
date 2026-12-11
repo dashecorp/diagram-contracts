@@ -1,0 +1,9 @@
+internal static class Backoff
+{
+    public static long Next(Clock _clock, int attempt)
+    {
+        int exponent = Math.Min(attempt - 1, 30);
+        return (
+            _clock.Now() + 100L * (1L << exponent));
+    }
+}

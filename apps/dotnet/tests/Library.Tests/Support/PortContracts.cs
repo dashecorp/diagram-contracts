@@ -164,6 +164,23 @@ public abstract class OutboxContract
             ContractFixtures.Ids(outbox.Due(50)));
     }
 
+    // Issue #278: backoff is per row. The row is due at the latest next attempt of its handlers, not the last recorded.
+    [TestMethod(DisplayName = "a row with two failing handlers is due at the later of their next attempts")]
+    public void ARowWithTwoFailingHandlersIsDueAtTheLaterOfTheirNextAttempts()
+    {
+        OutboxStore outbox = CreateOutbox();
+        outbox.Append(ContractFixtures.MakeEntry("two-handlers", "aggregate-two"));
+
+        outbox.Failed("two-handlers", "handler-slow", new InvalidOperationException("temporary"), 3, 400);
+        outbox.Failed("two-handlers", "handler-fast", new InvalidOperationException("temporary"), 1, 100);
+
+        CollectionAssert.AreEqual(Array.Empty<string>(), ContractFixtures.Ids(outbox.Due(100)));
+        CollectionAssert.AreEqual(Array.Empty<string>(), ContractFixtures.Ids(outbox.Due(399)));
+        CollectionAssert.AreEqual(
+            new string[] { "two-handlers" },
+            ContractFixtures.Ids(outbox.Due(400)));
+    }
+
     [TestMethod(DisplayName = "failed() attempts appear in the due row's attempts")]
     public void FailedAttemptsAppearInTheDueRowsAttempts()
     {

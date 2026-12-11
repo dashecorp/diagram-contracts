@@ -1,163 +1,187 @@
 ---
 title: Event delivery and persistence
 kind: reference
-status: draft
+status: current
 owner: lead
-describes: [apps/node/src/commons, apps/dotnet/src/Library.Commons]
+describes: [apps/node/src/commons, apps/node/test/commons, apps/node/test/support/port-contracts.ts, tools/verify/commons-exports.ts]
+enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
-# Event delivery and persistence
-
-When a flow has the right messages but the wrong final state, check who writes the outbox row, when the handler commits, and which receipt suppresses a retry. The examples below follow the pilot through both modules. See the [duplicate-hold sequence](architecture/flows/duplicate-hold.md).
+# Event delivery and persistence (Node)
 
 ## Event delivery
 
-- A change and the events it causes are written in **one transaction** in the owning module's
-  database (outbox).
-- Handlers receive events **at least once**. Each handler records a receipt keyed by
-  `(eventId, handlerId)` in its own module's database, in the same transaction as its effects and any
-  events it publishes. A repeat with an existing receipt is skipped.
-- An outbox row is marked sent when **all** its handlers have committed.
-- A failing handler is retried with backoff, up to 5 attempts, then the event is dead-lettered:
-  today in the outbox row itself (its dead-letter column, J06); the plan adds `*_dead_letters`,
-  where the operator's replay and skip commands work. Later events for the **same publishing
-  aggregate** are held until it is replayed or skipped. Held streams and dead letters are metrics with alerts
-  (ADR 0006).
-- Crash tests stop the dispatcher between handlers, after a handler's commit and before marking
-  sent, and before a handler's commit. Each asserts no lost and no double effect.
-- Two dispatchers can see the same outbox row. SQLite reserves the writer before a dispatcher
-  checks the receipt. A competing writer can return `SQLITE_BUSY` before a handler runs. A later
-  pass skips committed receipts and delivers pending work.
+- A change and the events it causes are written in **one transaction** in the owning module's database: the outbox
+  row holds the event and its publisher, and when the append fails the stored change rolls back with it. <!-- verified-by: apps/node/test/catalogue/catalogue.test.ts > Event delivery: adding an instance appends exactly one outbox row with its event --> <!-- verified-by: apps/node/test/catalogue/catalogue.test.ts > Event delivery: a failed outbox append rolls the stored instance back -->
+- Handlers receive events **at least once**. Each handler records a receipt keyed by `(eventId, handlerId)` in its
+  own module's receipt store, in the same transaction as its effects and any events it publishes. A repeat with an
+  existing receipt is skipped. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() before a handler commit rolls its effect back --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler-published event waits a pass and rolls back with the receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt -->
+- An outbox row is marked sent when **all** its handlers have committed, and at once when no handler takes its
+  event. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a row with no subscribed handlers is marked sent without a run -->
+- A failing handler's transaction rolls back, and only that handler is retried. Each handler's own delay doubles
+  with each of its failures, but backoff is per row: the row is due again at the latest next attempt of its failing
+  handlers, so a handler may wait for another handler's longer delay. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler-published event waits a pass and rolls back with the receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: a row with two failing handlers is due at the later of their next attempts --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: a row with two failing handlers is due at the later of their next attempts -->
+- At a handler's last attempt the event is dead-lettered and the aggregate that published it is held: the
+  aggregate's later events stay unsent, while the module's other aggregates carry on. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+- Crash tests stop the dispatcher after a handler's commit and before marking the row sent, between handlers, and
+  before a handler's commit. Each asserts that no effect is lost and none is applied twice. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() before a handler commit rolls its effect back -->
+- Two dispatchers can see the same outbox row. A dispatcher on a second SQLite connection that tries to deliver
+  while another holds the lending writer gets `SQLITE_BUSY` before it records a delivery, and when it is run again it
+  delivers the pending work. If a receipt check still misses, recording the receipt fails with
+  `DuplicateReceiptError`: the handler's effects roll back and the delivery counts as done. <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S25: a competing SQLite dispatcher gets busy and completes duplicate-hold compensation on retry --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a receipt whose has() missed once still delivers once and marks the row sent -->
+
+<!-- doc:check=delivery-attempts -->
+Both apps give a handler up to 5 attempts at an event: `MAXIMUM_DELIVERY_ATTEMPTS` in `apps/node/src/main.ts` and
+`MaximumDeliveryAttempts` in `apps/dotnet/src/Library/Main.cs`, each passed to its dispatcher. After a handler's
+first, second, third and fourth failures its own next attempt is due 100, 200, 400 and 800 ms later, and a failure at
+attempt 5 dead-letters the event. These numbers are the only part of this page held for the C# port; every other
+statement is asserted by a Node test. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 
 ## Commons: bus, outbox, dispatcher
 
-`src/commons` is pure code: no built-ins (G2), no database, no clock or random numbers of its own.
-Storage, time and ids come in through ports, so every rule above is testable in memory. The face
-`src/commons/index.ts` exports:
+`apps/node/src/commons` imports no Node built-in: G2 refuses one in a commons file, and the real source passes G2.
+Storage and time come in through ports (`OutboxStore`, `ReceiptStore`, `Transaction`, `Clock`), so the dispatcher's
+rules run in memory, on an injected clock, in the tests. <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/all.test.ts > E: the real repository parses its contracts and passes --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt -->
 
-| Name | Shape |
-|---|---|
-| `DomainEvent` | `{ eventId, type, schemaVersion, occurredAt, aggregateId, causationId, correlationId, payload }` (ADR 0006) |
-| `Manifest` | the `module.ts` literal: `{ publishes: { [component]: readonly string[] }, handles: { … } }` |
-| `OutboxRow` | `{ seq, event, publisher: { module, component }, attempts }`; `attempts` maps a `handlerId` to the failed attempts recorded for it so far |
-| `OutboxStore` | per module: `append({ event, publisher })` (stores a copy; a second row with the same `eventId` throws), `due(now)` (pending rows in append order, skipping rows whose next attempt is later, the later rows of their aggregate, and aggregates that are held), `markSent(eventId)`, `failed(eventId, handlerId, error, attempt, nextAttemptAt)` (records the attempt count and when the row is due again), `deadLetter(eventId, handlerId, error, attempt)` (also holds the publishing aggregate). An unknown `eventId` throws |
-| `ReceiptStore` | per module: `has(eventId, handlerId)`, `record(eventId, handlerId)`, which throws `DuplicateReceiptError` when the receipt exists (a SQLite adapter maps its primary-key error to it) |
-| `Transaction` | per module: `<T>(work: () => T) => T`; a handler's effects, its receipt and the events it publishes commit together. **Not reentrant:** calling a module's transaction while it is running throws `NestedTransactionError`, in every adapter (SQLite has no nested `BEGIN`; a use case a handler calls takes the open transaction, it does not open one) |
-| `ModulePorts` | `{ manifest, outbox, receipts, transaction }`, one per module |
-| `createBus({ modules })` | `modules` maps each module name to its `ModulePorts`, the one map both the bus and the dispatcher read. `subscribe({ handlerId, module, component, type }, handler)` where `handler(event)`; `seal()`; `isSealed()`; `publisherFor(module, component)`; `handlersFor(type)` (frozen, in `handlerId` order), `moduleNames()` (sorted) and `ports(module)`, which throw until `seal()` has passed |
-| `createDispatcher({ bus, clock, maxAttempts })` | throws unless the bus is sealed. `dispatchOnce(): number`, the number of handler runs it started |
+The face `apps/node/src/commons/index.ts` re-exports whole modules. The table lists every name it exports, in export
+order, with the members of each object type; it is generated from the face and its modules. <!-- verified-by: tools/verify/commons-exports.test.ts > slice 4d: the commons export table lists every name the face re-exports, in order, with the members of object types -->
 
-Rules the tests pin down:
+<!-- generated:commons-exports -->
+| Export | Kind | Module | Members |
+|---|---|---|---|
+| `DomainEvent` | type | `event.ts` | `eventId`, `type`, `schemaVersion`, `occurredAt`, `aggregateId`, `causationId`, `correlationId`, `payload` |
+| `Manifest` | type | `event.ts` | `publishes`, `handles` |
+| `PublisherIdentity` | type | `event.ts` | `module`, `component` |
+| `OutboxRow` | type | `event.ts` | `seq`, `event`, `publisher`, `attempts` |
+| `OutboxEntry` | type | `event.ts` | `event`, `publisher` |
+| `OutboxStore` | type | `event.ts` | `append`, `due`, `markSent`, `failed`, `deadLetter` |
+| `ReceiptStore` | type | `event.ts` | `has`, `record` |
+| `Transaction` | type | `event.ts` |  |
+| `ModulePorts` | type | `event.ts` | `manifest`, `outbox`, `receipts`, `transaction` |
+| `Clock` | type | `event.ts` | `now` |
+| `IdGenerator` | type | `event.ts` | `next` |
+| `Publisher` | type | `event.ts` |  |
+| `newEvent` | function | `event.ts` |  |
+| `nullableIntegerField` | function | `event.ts` |  |
+| `eventField` | function | `event.ts` |  |
+| `DuplicateReceiptError` | class | `errors.ts` |  |
+| `NestedTransactionError` | class | `errors.ts` |  |
+| `AggregateRootIsStale` | class | `errors.ts` |  |
+| `MalformedEvent` | class | `errors.ts` |  |
+| `Bus` | type | `bus.ts` | `subscribe`, `seal`, `isSealed`, `publisherFor`, `handlersFor`, `moduleNames`, `ports` |
+| `WiringError` | class | `bus.ts` |  |
+| `PublisherError` | class | `bus.ts` |  |
+| `createBus` | function | `bus.ts` |  |
+| `Dispatcher` | type | `dispatcher.ts` | `dispatchOnce` |
+| `createDispatcher` | function | `dispatcher.ts` |  |
+| `FlowRecorder` | type | `flow-recorder.ts` | `record` |
+| `noFlowRecorder` | const | `flow-recorder.ts` |  |
+| `HttpRequest` | type | `http.ts` | `host`, `origin`, `lastEventId`, `method`, `path`, `body` |
+| `HttpResponse` | type | `http.ts` | `contentType`, `status`, `body` |
+| `HttpHandler` | type | `http.ts` |  |
+| `HttpListener` | type | `http.ts` | `port`, `close` |
+| `SqlValue` | type | `statement.ts` |  |
+| `Row` | type | `statement.ts` |  |
+| `Statement` | type | `statement.ts` | `run`, `get`, `all` |
+| `TransactionControls` | type | `statement.ts` | `begin`, `commit`, `rollback`, `isActive` |
+| `SqliteHandle` | type | `statement.ts` | `exec`, `prepare`, `isTransaction`, `close` |
+| `isConstraintError` | function | `statement-stores.ts` |  |
+| `createStatementOutbox` | function | `statement-stores.ts` |  |
+| `createStatementReceiptStore` | function | `statement-stores.ts` |  |
+| `createRefusingReceiptStore` | function | `statement-stores.ts` |  |
+| `createControlledTransaction` | function | `statement-stores.ts` |  |
+| `OwnerSql` | type | `owner-sql.ts` | `sql` |
+| `SqlCapabilityError` | class | `owner-sql.ts` |  |
+| `createOwnerSql` | function | `owner-sql.ts` |  |
+| `Result` | type | `result.ts` |  |
+| `ok` | function | `result.ts` |  |
+| `err` | function | `result.ts` |  |
+| `trimmedNonEmpty` | function | `result.ts` |  |
+| `valueOrThrow` | function | `result.ts` |  |
+| `ValidationError` | class | `result.ts` |  |
+| `RowShapeError` | class | `rows.ts` |  |
+| `readText` | function | `rows.ts` |  |
+| `readInteger` | function | `rows.ts` |  |
+| `readNullableInteger` | function | `rows.ts` |  |
+| `LibraryBranchId` | type | `library-branch-id.ts` |  |
+| `libraryBranchIdOf` | function | `library-branch-id.ts` |  |
+| `ALL_TABLES` | const | `tables.ts` |  |
+<!-- /generated:commons-exports -->
 
-- **Wiring is checked at start-up** (G3's runtime half). `seal()` throws `WiringError` listing every
-  difference between the registered handlers and the manifests' `handles`, in both directions; any
-  `handlerId` used twice; the same `(module, component, type)` registered twice
-  (`duplicate registration: <Event> -> <component> (<module>)`); a handler for a module not in
-  `modules`; and a module whose ports are incomplete (`missing port: <port> (<module>)`).
-  `subscribe` after `seal()` throws. Nothing dispatches before `seal()` has passed: an unsealed bus
-  would see no handlers and mark every row sent, losing it.
-- **Publisher identity.** `publisherFor(module, component)` returns `publish(event)`, which throws
-  `PublisherError` unless the module's manifest lists `event.type` under that component's
-  `publishes`; otherwise it appends to that module's outbox, inside the caller's transaction.
-  Module and component names are looked up as own keys only (`Object.hasOwn`), so `constructor`
-  is an unknown name, not a crash.
-- **Dispatch.** `dispatchOnce()` visits the modules in name order and, for each, takes the rows due
-  when the pass starts (all modules are read before any handler runs, so an event a handler
-  publishes, into any module, waits for the next pass), in that module's append order. For each
-  row it runs the subscribed handlers in `handlerId` order, each in its own module's transaction.
-  Inside that transaction it checks the receipt: with one, the handler is skipped; otherwise it
-  runs and its receipt is recorded. A `DuplicateReceiptError` for this same `(eventId, handlerId)` means another
-  dispatcher got there first: the effects roll back and it counts as delivered, not as a failure.
-  One a handler raises for anything else is an ordinary failure. When every handler
-  has a receipt, the row is marked sent.
-- **Retries belong to the dispatcher.** A throwing handler's transaction is rolled back by the port.
-  The dispatcher computes the attempt number from the row's `attempts` and the next attempt time
-  from the injected clock: after the n-th failure, `now + 2^(n-1) × 100 ms` (100, 200, 400, 800).
-  At attempt `maxAttempts` (5) it calls `deadLetter` instead of `failed`. Only those two counts
-  are per `(event, handler)`; a retry reruns only handlers with no receipt.
-- **Ordering is per publishing aggregate.** A row that did not complete holds its aggregate
-  (publishing module plus `aggregateId`) for the rest of the pass, so no event overtakes an
-  earlier one from the same aggregate; other aggregates and modules carry on. A dead letter holds
-  the aggregate until an operator replays or skips it (P3).
-- A row with no handlers is marked sent at once.
-- **Adapters are tested against the port, not trusted.** In-memory adapters live in
-  `test/support/`, not in `src/`. The rules a store must keep (append order, what `due` skips,
-  attempts, dead letters, duplicate receipts, no nesting) are one contract suite in
-  `test/support/port-contracts.ts`, run against the memory adapters now and against SQLite in J06.
+### Rules the tests pin down
 
-**Known limits (J05).**
+- **Wiring is checked at start-up.** `seal()` throws `WiringError` listing every difference between the registered
+  handlers and the manifests' `handles`, in both directions, and any `handlerId` used twice. <!-- verified-by: apps/node/test/commons/bus.test.ts > seal lists missing, extra and duplicate handlers -->
+- `seal()` also refuses the same `(module, component, type)` registered twice
+  (`duplicate registration: <Event> -> <component> (<module>)`), a handler for a module not in `modules`, and a
+  module whose ports are incomplete (`missing port: <port> (<module>)`). <!-- verified-by: apps/node/test/commons/bus.test.ts > seal rejects the same registration twice --> <!-- verified-by: apps/node/test/commons/bus.test.ts > seal rejects a handler for an unknown module --> <!-- verified-by: apps/node/test/commons/bus.test.ts > seal reports every missing port -->
+- `subscribe` after `seal()` throws. Nothing dispatches before `seal()` has passed: `handlersFor`, `moduleNames` and
+  `ports` throw until then, and `createDispatcher` refuses an unsealed bus and marks nothing sent. <!-- verified-by: apps/node/test/commons/bus.test.ts > subscribe after seal throws --> <!-- verified-by: apps/node/test/commons/bus.test.ts > handlersFor, moduleNames and ports throw before seal --> <!-- verified-by: apps/node/test/commons/bus.test.ts > createDispatcher refuses an unsealed bus and marks nothing sent -->
+- **Publisher identity.** `publisherFor(module, component)` returns `publish(event)`, which throws `PublisherError`
+  unless the module's manifest lists `event.type` under that component's `publishes`. Otherwise it appends the event
+  and its publisher to that module's outbox, inside the caller's transaction. Module and component names are looked
+  up as own keys only, so `constructor` is an unknown name, not a crash. <!-- verified-by: apps/node/test/commons/bus.test.ts > publisherFor appends allowed events and refuses the rest --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler-published event waits a pass and rolls back with the receipt --> <!-- verified-by: apps/node/test/commons/bus.test.ts > publisherFor treats constructor as an ordinary unknown name -->
+- **Dispatch.** `dispatchOnce()` visits the modules in name order and takes, in each module's append order, the rows
+  due when the pass starts, so an event a handler publishes waits for the next pass. For each row it runs the
+  subscribed handlers in `handlerId` order, and it returns how many handler runs it started. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > modules run in name order with FIFO within each module --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > an event a handler publishes is not dispatched in the same pass --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dispatches events in append order and handlers in handlerId order -->
+- **Receipts.** Inside the handler's transaction the dispatcher checks the receipt: with one, the handler is skipped;
+  otherwise it runs and its receipt is recorded. A `DuplicateReceiptError` for this same `(eventId, handlerId)` means
+  another dispatcher got there first: the effects roll back and it counts as delivered, not as a failure. One a
+  handler raises for any other pair is an ordinary failure. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a receipt whose has() missed once still delivers once and marks the row sent --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler raising a DuplicateReceiptError for another pair is a failure -->
+- **Retries belong to the dispatcher.** It computes the attempt number from the row's `attempts` and the handler's
+  next attempt time from the injected clock, doubling the handler's delay after each of its failures (the numbers are
+  in the paragraph under [Event delivery](#event-delivery)). At attempt `maxAttempts` it calls `deadLetter` instead
+  of `failed`. A retry reruns only the handlers with no receipt. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt -->
+- **Ordering is per publishing aggregate.** A row that did not complete holds its aggregate (publishing module plus
+  `aggregateId`) for the rest of the pass, so no event overtakes an earlier one from the same aggregate; other
+  aggregates carry on. A dead letter keeps the aggregate held in later passes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a row waiting for a retry holds later rows of its aggregate only --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+- **A failing store ends the pass.** An error from the outbox's own bookkeeping (`failed`, `markSent`) ends the pass,
+  as a crash would, and the next pass starts again from the receipts. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt -->
 
-- The gates check source references that spell out the factory name. A computed Node member name or a publisher passed on after creation needs wiring review.
-- A row's next attempt is the latest one scheduled for any of its handlers that is not
-  dead-lettered, so backoff is per row; a handler that starts failing late may wait for another
-  handler's longer delay.
-- After a dead letter the handlers after it in `handlerId` order do not run for that row, and the
-  aggregate stays held: replay and skip are operator commands (P3).
-- An error from the stores' own bookkeeping (`failed`, `deadLetter`, `markSent`) ends the pass, as
-  a crash would; the next pass repeats from the receipts. If `deadLetter` throws, that handler
-  runs once more.
-- Two components that publish the same `aggregateId` string in one module share a hold, which
-  holds more than needed, never less.
+### The stores, held to one contract
 
-## SQLite and the pilot slice (J06)
+The memory and SQLite stores run the same contract suite, `apps/node/test/support/port-contracts.ts`; each rule below
+cites the SQLite lending store's run of it and a memory store's. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: append order is due() order --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: append order is due() order -->
 
-J06 puts the commons ports on SQLite and builds the pilot slice. Rulings (owner, 2026-11-27):
+- `due()` returns the unsent rows in append order. It skips a sent row, a dead-lettered row, every row of a held
+  aggregate, and a row waiting for its next attempt together with the later rows of its aggregate. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: append order is due() order --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a sent row --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a dead-lettered row --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips every row of a held aggregate --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a backoff row and the later rows of its aggregate --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: due() skips a backoff row and the later rows of its aggregate -->
+- An unknown `eventId` throws in `markSent`, `failed` and `deadLetter`. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: unknown eventIds throw in markSent, failed and deadLetter --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: unknown eventIds throw in markSent, failed and deadLetter -->
+- A second `record` of the same `(eventId, handlerId)` throws `DuplicateReceiptError` and keeps the receipt; the
+  SQLite store maps its primary-key error to it. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending receipts: a second record of the same pair throws DuplicateReceiptError --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryReceiptStore: a second record of the same pair throws DuplicateReceiptError -->
+- A transaction is not reentrant: calling it while it runs throws `NestedTransactionError`, and the outer
+  transaction still commits. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending transaction: a nested call throws NestedTransactionError and the outer commits --> <!-- verified-by: apps/node/test/support/port-contracts.ts > memory transaction: a nested call throws NestedTransactionError and the outer commits -->
 
-- **One copy of the delivery logic.** Each module's `database.ts` opens its database, creates its
-  tables and prepares its statements as string literals naming its own tables (G4 reads them as
-  owned by the module). It hands the prepared statements, as a small `Statement` port
-  (`run`, `get`, `all`), to commons adapters that implement `OutboxStore`, `ReceiptStore` and
-  `Transaction`. Commons holds no SQL text and imports no built-in. The SQLite adapters pass
-  `test/support/port-contracts.ts` unchanged.
-- **Outbox rows carry their delivery state.** `<module>_outbox` has the event, its publisher, a
-  sent flag, the attempts per handler, the next attempt time and the dead letters per handler
-  (JSON text columns). `due(now)` reads the unsent rows in `seq` order and applies the ordering
-  rules (held aggregates, rows not yet due and the later rows of their aggregate) in commons
-  code, so the rules are written once for every adapter. `lending_dead_letters` stays for the
-  operator's replay and skip commands (P3).
-- **Receipts.** `lending_receipts` serves every lending handler, keyed by `(eventId, handlerId)`
-  as its primary key; the adapter maps the key violation to `DuplicateReceiptError`. `catalogue`
-  handles no events, so its `ReceiptStore` is commons' refusing store: any call throws
-  (`seal()` already guarantees no catalogue handler exists).
-- **Transactions.** `BEGIN IMMEDIATE`, `COMMIT`, `ROLLBACK` come from the factory; the commons
-  adapter refuses nesting with `NestedTransactionError`. Use cases never open a transaction: the
-  dispatcher opens one per handler, and a module's facade opens one per command.
-- **Runtime SQL capability.** Each owner (component, or the module for its own tables) gets
-  `{ sql }`, a tagged template built by a commons function from the owner's table list. It checks
-  every statement at run time with the same rules as G4 (owner's tables only, no `ATTACH`,
-  `PRAGMA` or quoted identifiers, one statement, values only in `${}`), then runs it through the
-  factory's statement port.
-- **Manifests are complete.** G3 compares each module's `module.ts` with that module's whole part
-  of the `events` contract, and `seal()` requires a handler for every `handles` entry. So J06
-  lists every event, and `book` and `dailysheet` get real handlers for every event they handle
-  (small state changes). The publishers of events outside the slice (checkout, return, expiry,
-  overdue) come in P4 and P5; until then nothing publishes them.
-- **Not in J06:** the `patronprofile` HTTP endpoint and the G5 recorder (J07; J06's flow tests
-  drive `patron`'s application API and assert final state only), the two-dispatcher test (J07), and replay or skip of dead letters (P3).
+### Who opens the transaction
 
-| Job | Builds | Done when |
-|---|---|---|
-| J06-A | Commons SQLite adapters over the `Statement` port, the refusing receipt store, the runtime SQL capability | The port contract suite passes on SQLite unchanged; the capability refuses `ATTACH` and another owner's table |
-| J06-B | `catalogue`: database factory, `AddBookInstance`, `module.ts` | Adding a copy persists it and appends one outbox row in one transaction |
-| J06-C | `lending`: database factory, `patron` (`PlaceOnHold`, policies, `CancelDuplicateHold`), `book` (state, `BookDuplicateHoldFound`), `module.ts` | Policy and duplicate tests pass through the ports |
-| J06-D | `dailysheet`, `main.ts` wiring, flow tests for the three pilot flows (final state) | Each flow's final state holds; the stale-view duplicate ends with A holding the book |
+The dispatcher runs each handler in its own module's transaction, and a module's command runs in one transaction, so
+a failed outbox append rolls the stored change back. Because a transaction is not reentrant, a use case a handler or
+a command calls cannot open one of its own: the duplicate-hold flow runs handlers that call lending's use cases and
+completes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() before a handler commit rolls its effect back --> <!-- verified-by: apps/node/test/catalogue/catalogue.test.ts > Event delivery: a failed outbox append rolls the stored instance back --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending transaction: a nested call throws NestedTransactionError and the outer commits --> <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled -->
+
+## SQLite adapters
+
+- The SQLite outbox refuses a second row with the same `eventId`, naming the event, and a dead letter also holds the
+  earlier rows of its aggregate. <!-- verified-by: apps/node/test/commons/sqlite-adapters.test.ts > SQLite outbox: a duplicate append names the event --> <!-- verified-by: apps/node/test/commons/sqlite-adapters.test.ts > SQLite outbox: a later dead letter holds an earlier row of its aggregate -->
+- A SQLite transaction refuses to commit when its work ended the transaction, and refuses asynchronous work, rolling
+  it back. <!-- verified-by: apps/node/test/commons/sqlite-adapters.test.ts > a transaction refuses to commit when its work ended the transaction --> <!-- verified-by: apps/node/test/commons/sqlite-adapters.test.ts > a transaction refuses asynchronous work and rolls it back -->
+- `createRefusingReceiptStore(module)` is the receipt store for a module that handles no events: `has` and `record`
+  throw. <!-- verified-by: apps/node/test/commons/sqlite-adapters.test.ts > createRefusingReceiptStore refuses has and record -->
+- **Runtime SQL capability.** `createOwnerSql` gives an owner a `sql` tagged template that runs one statement on the
+  owner's own tables, with values bound, not spliced into the text. It refuses another owner's table, `ATTACH`,
+  `PRAGMA`, a quoted identifier and two statements. <!-- verified-by: apps/node/test/commons/owner-sql.test.ts > values are bound, not spliced into the statement text --> <!-- verified-by: apps/node/test/commons/owner-sql.test.ts > the capability refuses another owner's table --> <!-- verified-by: apps/node/test/commons/owner-sql.test.ts > the capability refuses ATTACH --> <!-- verified-by: apps/node/test/commons/owner-sql.test.ts > the capability refuses PRAGMA --> <!-- verified-by: apps/node/test/commons/owner-sql.test.ts > the capability refuses a quoted identifier --> <!-- verified-by: apps/node/test/commons/owner-sql.test.ts > the capability refuses two statements -->
+
+[J06 rulings: SQLite and the pilot slice, 2026-11-27](runtime-j06.md)
 
 ## Concurrency: two different tests
 
-1. **Running today: duplicate hold.** Two patrons place a hold while the dispatcher is paused. Once it drains, the first patron keeps the hold and the second patron’s hold is canceled. A single dispatcher makes the message order reproducible. [Duplicate-hold diagram](architecture/flows/duplicate-hold.md)
-2. **Two SQLite dispatchers (J07-6).** Dispatcher A holds the lending writer while handling the second patron’s hold. Dispatcher B tries to drain the same file through a separate connection. SQLite returns error 5 (`SQLITE_BUSY`) before B records a delivery. The same lock prevents B from recording a failed attempt, so the error reaches the caller. A finishes its pass, leaving `BookDuplicateHoldFound` pending. The caller retries B, which cancels the second patron’s hold and leaves the first patron’s hold active. [Node test](../apps/node/test/flows/duplicate-hold.test.ts) · [C# test](../apps/dotnet/tests/Library.Tests/Flows/DuplicateHoldTests.cs)
+1. **Running today: duplicate hold.** Two patrons place a hold while nothing is delivered. Once the dispatcher
+   drains, the first patron keeps the hold and the second patron’s hold is canceled. The flow is recorded and
+   compared with the [duplicate-hold diagram](architecture/flows/duplicate-hold.md). <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled -->
+2. **Two SQLite dispatchers (J07-6).** One dispatcher holds the lending writer while handling the second patron’s
+   hold. The other tries to drain the same file through a separate connection. SQLite returns error 5
+   (`SQLITE_BUSY`) before it records a delivery, and the error reaches the caller. The first
+   finishes its pass, leaving `BookDuplicateHoldFound` pending. The caller retries, which cancels the second patron’s
+   hold and leaves the first patron’s hold active. [Node test](../apps/node/test/flows/duplicate-hold.test.ts) · [C# test](../apps/dotnet/tests/Library.Tests/Flows/DuplicateHoldTests.cs) <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S25: a competing SQLite dispatcher gets busy and completes duplicate-hold compensation on retry -->
 
-The book repository also rejects a save that supplies an old version. The dispatcher reserves SQLite’s writer before reading that version, so the two-connection test exercises writer contention. [Node stale-save test](../apps/node/test/lending/book.test.ts) · [C# stale-save test](../apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs)
-
-## Test layers
-
-| Layer | Scope | Database |
-|---|---|---|
-| Domain | One aggregate or policy; no I/O | none |
-| Application | One use case through its ports, in-memory adapters | none |
-| Module | A module through its `index.ts` | SQLite, temporary file |
-| Flow (G5) | Several components; real bus, outbox and dispatcher | SQLite |
-| HTTP | Patron profile routes over `node:http` | SQLite |
-| Gates | G1–G6 against `src/` and their fixtures | — |
-
-Every ported test names its Java source in a comment.
+The book repository also rejects a save that supplies an old version: it throws `AggregateRootIsStale` and keeps the
+stored version. [Node stale-save test](../apps/node/test/lending/book.test.ts) · [C# stale-save test](../apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs) <!-- verified-by: apps/node/test/lending/book.test.ts > S20/F10: saving from a stale version throws AggregateRootIsStale and keeps the stored version -->

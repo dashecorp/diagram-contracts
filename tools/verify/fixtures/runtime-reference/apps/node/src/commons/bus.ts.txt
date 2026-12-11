@@ -1,0 +1,7 @@
+function hidden(): number {
+  return 1
+}
+
+export class WiringError extends Error {}
+
+export const noBus = hidden()

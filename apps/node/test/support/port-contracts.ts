@@ -109,6 +109,19 @@ export function outboxContract(name: string, make: () => OutboxStore): void {
     assert.deepEqual(ids(outbox.due(50)), ['retry'])
   })
 
+  // Issue #278: backoff is per row. The row is due at the latest next attempt of its handlers, not the last recorded.
+  test(`${name}: a row with two failing handlers is due at the later of their next attempts`, () => {
+    const outbox = make()
+    outbox.append(makeEntry('two-handlers', 'aggregate-two'))
+
+    outbox.failed('two-handlers', 'handler-slow', new Error('temporary'), 3, 400)
+    outbox.failed('two-handlers', 'handler-fast', new Error('temporary'), 1, 100)
+
+    assert.deepEqual(ids(outbox.due(100)), [])
+    assert.deepEqual(ids(outbox.due(399)), [])
+    assert.deepEqual(ids(outbox.due(400)), ['two-handlers'])
+  })
+
   test(`${name}: failed() attempts appear in the due row's attempts`, () => {
     const outbox = make()
     outbox.append(makeEntry('retry', 'aggregate-a'))
