@@ -75,7 +75,7 @@ test('issue #282: the verification README is a current reference: a checked find
   }
 })
 
-test('issue #282: pull requests check the brain at its pinned revision and kit commit; only the weekly workflow requires the latest release', () => {
+test('issue #282: ci.yml checks the brain at its pinned revision and kit commit; the Brain release workflow requires the latest release', () => {
   assert.match(JSON.parse(read('brain/references.json'))['shared-engineering-brain'].revision, /^[0-9a-f]{40}$/)
   const brain = liveCiCommands(read(CI)).filter(command => command.job === 'project-brain')
   const lineOf = (match: (words: string[]) => boolean) => {
@@ -135,7 +135,14 @@ test('issue #282: the CI table lists every step of ci.yml in order by job, and m
     'on: push', 'jobs:', '  build:', '    name: Build it', '    runs-on: x', '    steps:',
     '      - uses: actions/checkout@0123456789abcdef # v6', '      - name: Compile (fast) # a comment', '        run: node a.ts',
     '      - run: node b.ts', '      - name: Maybe', '        if: always()', '        run: node c.ts',
-    '  later:', '    continue-on-error: true', '    steps:', '      - name: Pipes | and <tags>', '        run: node d.ts', '',
+    '      - name: "Gate #1" # quoted, so its # is text', '        run: node e.ts',
+    '  later:', '    continue-on-error: true', '    steps:', '      - name: Pipes | and <tags>', '        run: node d.ts',
+    // Review L1: a job-level if:, and jobs that need a job that may not run (a flow list, a block list) or a missing one.
+    '  gated:', "    if: github.event_name == 'push'", '    steps:', '      - run: node f.ts',
+    '  after:', '    needs: [build, later]', '    steps:', '      - name: After later', '        run: node g.ts',
+    '  chained:', '    needs:', '      - build', '      - gated', '    steps:', '      - name: After gated', '        run: node h.ts',
+    '  orphan:', '    needs: nowhere', '    steps:', '      - name: After a missing job', '        run: node i.ts',
+    '  fine:', '    needs: build # a comment', '    steps:', '      - name: After build', '        run: node j.ts', '',
   ].join('\n')
   const root = tree({ [CI]: workflow })
   try {
@@ -144,8 +151,14 @@ test('issue #282: the CI table lists every step of ci.yml in order by job, and m
       '| `build` (Build it) | `actions/checkout` |',
       '|  | Compile (fast) |',
       '|  | a step with no name |',
-      '|  | Maybe (not live: an `if:` or `continue-on-error:` lets it be skipped or fail) |',
-      '| `later` | Pipes \\| and &lt;tags> (not live: an `if:` or `continue-on-error:` lets it be skipped or fail) |',
+      '|  | Maybe (not live) |',
+      '|  | Gate #1 |',
+      '| `later` | Pipes \\| and &lt;tags> (not live) |',
+      '| `gated` | a step with no name (not live) |',
+      '| `after` | After later (not live) |',
+      '| `chained` | After gated (not live) |',
+      '| `orphan` | After a missing job (not live) |',
+      '| `fine` | After build |',
     ].join('\n'))
   } finally {
     rmSync(root, { recursive: true, force: true })

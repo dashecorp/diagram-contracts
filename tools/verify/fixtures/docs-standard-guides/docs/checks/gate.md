@@ -67,3 +67,29 @@ A fixture named through `..`, even one that exists.
 ```text doc:check=gate-finding fixture=g2/../g2/domain-uses-fs
 G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs
 ```
+
+A finding left out: the gates also print a G3 finding for this fixture.
+
+```text doc:check=gate-finding fixture=g1/commons-imports-catalogue
+G1 src/commons/index.ts:1: import not in modules: commons -> catalogue
+```
+
+A line the gates print that is not a finding.
+
+```text doc:check=gate-finding fixture=g2/domain-uses-fs
+G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs
+G1: 0 violation(s); G2: 1 violation(s); G3: 0 violation(s); G4: 0 violation(s)
+```
+
+The findings in another order.
+
+```text doc:check=gate-finding fixture=g1/commons-imports-catalogue
+G3 src/catalogue/index.ts:1: module.ts missing for catalogue
+G1 src/commons/index.ts:1: import not in modules: commons -> catalogue
+```
+
+An option given twice.
+
+```text doc:check=gate-finding fixture=g2/domain-uses-fs fixture=good
+G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs
+```

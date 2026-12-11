@@ -182,7 +182,7 @@ function gatesTable(repo: string): string {
 const CI_WORKFLOW = '.github/workflows/ci.yml'
 
 /** Issue #282: every step of ci.yml in file order, the job on its first step (with the job's name), each step by its
- * name, or by the action it uses without its pin; a step that is not live (it or its job has an `if:` or a
+ * name, or by the action it uses without its pin; a step that is not live (workflowSteps: it, its job or a job it needs has an `if:` or a
  * `continue-on-error:`) says so. */
 function ciStepsTable(repo: string): string {
   const steps = workflowSteps(readFileSync(path.join(repo, CI_WORKFLOW), 'utf8'))
@@ -191,7 +191,7 @@ function ciStepsTable(repo: string): string {
     const first = steps[index - 1]?.job !== step.job
     const job = first ? `\`${step.job}\`${step.jobName ? ` (${tableCell(step.jobName)})` : ''}` : ''
     const what = step.name ? tableCell(step.name) : step.uses ? `\`${tableCell(step.uses.replace(/@.*$/, ''))}\`` : 'a step with no name'
-    return `| ${job} | ${what}${step.live ? '' : ' (not live: an `if:` or `continue-on-error:` lets it be skipped or fail)'} |`
+    return `| ${job} | ${what}${step.live ? '' : ' (not live)'} |`
   })
   return ['| Job | Step |', '|---|---|', ...rows].join('\n')
 }

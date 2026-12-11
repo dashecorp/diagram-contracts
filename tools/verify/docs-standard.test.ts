@@ -668,6 +668,7 @@ const guideFindings = [
   'DOCS-guide docs/checks/gate.md:55: fixture=../g2 is not a directory name under tools/verify/fixtures (lower-case segments joined by /)',
   'DOCS-guide docs/checks/gate.md:61: doc:check=event-envelope does not take "fixture=g2/domain-uses-fs"',
   'DOCS-guide docs/checks/gate.md:67: fixture=g2/../g2/domain-uses-fs is not a directory name under tools/verify/fixtures (lower-case segments joined by /)',
+  'DOCS-guide docs/checks/gate.md:93: doc:check=gate-finding takes fixture once',
   // Slice 3d: each doc:ci line against the fixture's .github/workflows/ci.yml.
   'DOCS-guide docs/ci/broken.md:12: no live step of .github/workflows/ci.yml runs "npm ci --ignore-scripts" from the repository root',
   'DOCS-guide docs/ci/broken.md:13: no live step of .github/workflows/ci.yml runs "node tools/skipped.mjs" from the repository root',

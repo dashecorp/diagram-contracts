@@ -61,7 +61,7 @@ public abstract class LibraryFlowTest
         return (library, clock, flowLogDirectory);
     }
 
-    // Where RecordFlow writes a flow's C# log (docs/verification/README.md, G5).
+    // Where RecordFlow writes a flow's C# log (docs/verification/notes.md, G5).
     protected static string FlowLogFile(string flowLogDirectory, string flow)
     {
         return Path.Combine(flowLogDirectory, "dotnet", flow + ".jsonl");

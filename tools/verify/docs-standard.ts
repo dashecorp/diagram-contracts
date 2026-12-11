@@ -568,6 +568,8 @@ function readTag(info: string): { role: string; name: string; options: Map<strin
     const [, key = word, value = ''] = /^([a-z]+)=(.*)$/.exec(word) ?? []
     if (!allowed.includes(key) || (!value && key !== 'subset')) {
       problems.push(`${label} does not take "${word}"` + (allowed.length ? ` (it takes ${allowed.join(', ')})` : ''))
+    } else if (options.has(key)) {
+      problems.push(`${label} takes ${key} once`)
     } else options.set(key, value)
   }
   return { role, name: name ?? '', options, problems }

@@ -20,8 +20,17 @@ function inactive(keys: Map<string, string>): boolean {
 export type LiveStep = { job: string; script: string; block: boolean; line: number; cwd: string; env: Map<string, string> }
 
 const unquote = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2')
-/** A `key: value` value without a trailing ` # comment` and its quotes (`uses: x@sha # v6` is `x@sha`). */
-const withoutComment = (value: string) => unquote(value.replace(/\s+#.*$/, ''))
+/** A `key: value` value as YAML reads it, quotes and a trailing ` # comment` removed: a quoted value is the text inside
+ * its quotes (`"Gate #1"` is `Gate #1`), a plain one ends before ` #` (`x@sha # v6` is `x@sha`). Read with one search,
+ * so it cannot backtrack. */
+function withoutComment(value: string): string {
+  const text = value.trim()
+  const quote = text[0] === '"' || text[0] === "'" ? text[0] : ''
+  const close = quote ? text.indexOf(quote, 1) : -1
+  if (close > 0) return text.slice(1, close)
+  const comment = text.search(/\s#/)
+  return comment < 0 ? text : text.slice(0, comment).trimEnd()
+}
 
 /** A working directory as the guide's `cwd=` writes it: relative, no `./`, no trailing `/`, `.` for the root. */
 function normalCwd(value: string): string {
@@ -31,7 +40,7 @@ function normalCwd(value: string): string {
 
 /** One step of a workflow, in file order: its job and the job's `name:`, its own `name:` and `uses:` (as written,
  * without the comment after them), whether it is live (neither it nor its job has an `if:` or a
- * `continue-on-error:`), and its `run:` when it has one that is not folded (`run: >`). */
+ * `continue-on-error:`, and every job its job `needs:` is live and in the workflow), and its `run:` when it has one that is not folded (`run: >`). */
 export type WorkflowStep = { job: string; jobName: string | undefined; name: string | undefined; uses: string | undefined
   live: boolean; run: LiveStep | undefined }
 
@@ -80,6 +89,18 @@ export function workflowSteps(text: string): WorkflowStep[] {
     const defaults = nested(from, to, depth, 'defaults')
     return defaults.to ? nested(defaults.from, defaults.to, defaults.depth, 'run').pairs.get('working-directory') : undefined
   }
+  /** The jobs `needs:` names at `depth` in lines [from, to): one name, a flow list `[a, b]` or a block list. */
+  function needsOf(from: number, to: number, depth: number): string[] {
+    const at = lines.findIndex((line, index) => index >= from && index < to && meaningful(line) && indent(line) === depth &&
+      line.trimStart().startsWith('needs:'))
+    if (at < 0) return []
+    const value = withoutComment((lines[at] ?? '').trimStart().slice('needs:'.length))
+    if (value) return value.replace(/^\[/, '').replace(/\]$/, '').split(',').map(unquote).filter(Boolean)
+    return lines.slice(at + 1, blockEnd(at, depth)).filter(meaningful)
+      .map(line => withoutComment(line.trimStart().replace(/^-\s*/, ''))).filter(Boolean)
+  }
+  /** Each job's own liveness (no `if:` or `continue-on-error:`) and the jobs it needs. */
+  const jobs = new Map<string, { live: boolean; needs: string[] }>()
   const steps: WorkflowStep[] = []
   const jobsAt = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line))
   if (jobsAt < 0) return steps
@@ -95,6 +116,7 @@ export function workflowSteps(text: string): WorkflowStep[] {
     const bodyDepth = firstDepth(job + 1, jobEnd)
     const jobKeys = keysAt(job + 1, jobEnd, bodyDepth)
     const jobLive = !inactive(jobKeys)
+    jobs.set(jobId, { live: jobLive, needs: needsOf(job + 1, jobEnd, bodyDepth) })
     const jobName = jobKeys.has('name') ? withoutComment(jobKeys.get('name') ?? '') : undefined
     const jobEnv = nested(job + 1, jobEnd, bodyDepth, 'env').pairs
     const jobCwd = defaultCwd(job + 1, jobEnd, bodyDepth) ?? workflowCwd
@@ -132,6 +154,12 @@ export function workflowSteps(text: string): WorkflowStep[] {
       entry.run = { job: jobId, script: body.map(line => line.slice(margin)).join('\n'), block: true, line: runAt + 2, cwd, env }
     }
   }
+  // Review L1 (issue #282): a job that needs a job that is not live, or one the workflow lacks, may be skipped too.
+  const resolvedLive = (id: string, path: readonly string[] = []): boolean => {
+    const job = jobs.get(id)
+    return job !== undefined && job.live && !path.includes(id) && job.needs.every(need => resolvedLive(need, [...path, id]))
+  }
+  for (const step of steps) step.live &&= resolvedLive(step.job)
   return steps
 }
 

@@ -3,7 +3,7 @@ title: Verification
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/engine/rule-register.ts, tools/verify/ci-workflow.ts, tools/verify/docs-standard.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/verify/ci-workflow.ts, tools/verify/docs-standard.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
@@ -21,7 +21,7 @@ G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs
 
 That is what the gates print for the broken fixture [domain-uses-fs](../../tools/verify/fixtures/g2/domain-uses-fs): the
 gate, the file and line, and what broke. `G2` holds the [layer contract](../architecture/layers.md): a domain file may
-not import a Node built-in such as `node:fs`. CI runs the block above against that fixture and fails if the gates print anything else. <!-- verified-by: tools/verify/all.test.ts > B: a broken G2 fixture fails with its message --> <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/docs-guides.test.ts > issue #282: gate-finding fails a line the gates do not print, a fixture they pass and a fixture that does not exist -->
+not import a Node built-in such as `node:fs`. CI runs the block above against that fixture and fails unless it shows exactly the findings the gates print, in their order: no other line, and none left out. <!-- verified-by: tools/verify/all.test.ts > B: a broken G2 fixture fails with its message --> <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/docs-guides.test.ts > issue #282: gate-finding fails a line the gates do not print, a fixture they pass and a fixture that does not exist -->
 
 ## Gates
 
@@ -66,8 +66,8 @@ Each domain file is held to that threshold, and a file missing from Node's cover
 npm test
 ```
 
-The mutation smoke test changes one condition at a time in a temporary copy: each scenario must pass on the original
-and fail an assertion on its own mutant. <!-- verified-by: scripts/ci/domain-quality.test.mjs > G7 accepts a mutant kill only from the active scenario’s failed assertion -->
+In the mutation smoke test each policy scenario must pass on the original and, on its mutant, fail with an assertion
+of its own test: a mutant that survives, a missing test or any other failure fails the check. <!-- verified-by: scripts/ci/domain-quality.test.mjs > G7 accepts a mutant kill only from the active scenario’s failed assertion -->
 
 ```sh doc:ci
 npm run test:policies
@@ -85,7 +85,9 @@ have yet, one line each and then their count, and never one outside the design. 
 ## In CI
 
 Every step of `.github/workflows/ci.yml`, in order, read from the workflow; a step name is shown as YAML reads it (a
-` #` starts a comment). all.ts fails when this table is stale. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: a stale gates or CI table fails all.ts -->
+` #` starts a comment). A step is marked not live when it or its job has an `if:` or `continue-on-error:`, or its job
+needs, directly or through other jobs, one that has or that the workflow lacks; the reader evaluates no expression and
+knows no other way a step is skipped. all.ts fails when this table is stale. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: a stale gates or CI table fails all.ts -->
 
 <!-- generated:ci-steps -->
 | Job | Step |
@@ -130,17 +132,16 @@ Every step of `.github/workflows/ci.yml`, in order, read from the workflow; a st
 
 ## Docs Standard
 
-These rules are a pilot in this repository, not a published standard. Each one is held by the test its marker names;
-the explanations, limits and history behind them are in the [verification notes](notes.md#docs-standard), a draft
-page CI does not hold. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: every doc in this repository follows the standard -->
+These rules are a pilot in this repository, not a published standard, and every page here passes them. The
+explanations, limits and history behind them are in the [verification notes](notes.md#docs-standard), a draft page. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: every doc in this repository follows the standard --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the verification README is a current reference: a checked finding, generated tables and the brain pin as CI runs it -->
 
 | Key | Value | Rule |
 |---|---|---|
-| `title`, `owner` | Any text; `owner` is a repository role such as `lead` | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+| `title`, `owner` | Required and not empty | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 | `kind` | `contract`, `reference`, `guide`, `decision`, `illustration` or `working-paper` | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 | `status` | `draft`, `current`, `superseded` (with `superseded_by`) or `historical` | `DOCS-fields` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 | `describes` | The paths a reference, guide or illustration describes, in normal form; each must exist | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 2b review L2: describes and enforced_by paths are in normal form, or declared scope could miss them -->
-| `enforced_by` | Registered rule ids, tests as `<test file> > <title>`, or existing checker, test or workflow files, never a directory, doc or fixture | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > N2: a current decision names rule ids or tests by file and exact title; a missing title fails -->
+| `enforced_by` | Registered rule ids, tests as `<test file> > <title>` that run, or existing checker, test or workflow files; an unknown rule, a test that never runs, a directory, a doc or another file is refused | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 2b review L2: describes and enforced_by paths are in normal form, or declared scope could miss them --> <!-- verified-by: tools/verify/docs-standard.test.ts > N2: a current decision names rule ids or tests by file and exact title; a missing title fails -->
 | `generated_by` | The generator of a generated reference; it must exist | `DOCS-scope` | <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 
 - **Covered pages.** Every page under `docs/`, the root `README.md` and `PRINCIPLES.md`, and nothing else at the
@@ -165,11 +166,13 @@ page CI does not hold. <!-- verified-by: tools/verify/docs-standard.test.ts > M1
   page, and a confirmation line naming no page, or one not asked for, confirms nothing. <!-- verified-by: tools/verify/docs-scope.test.ts > issue #269: only a text change counts as updating a doc; spacing, status, comment and invisible-character edits do not --> <!-- verified-by: tools/verify/docs-scope.test.ts > issue #269: a confirmation line naming no doc, or a doc not in scope, confirms nothing and is counted as unused -->
 - The changed paths come from git, from the merge base to the head, a rename as both paths, and the body is read as
   text only. <!-- verified-by: tools/verify/docs-scope.test.ts > slice 2b: the changed paths come from git, from the merge base to the head, renames as both paths --> <!-- verified-by: tools/verify/docs-scope.test.ts > slice 2b: a hostile pull request body is only text: no expression, command or extra line gets through -->
-- **Current by kind** (`DOCS-current`): a contract only under `docs/architecture/` whose every diagram a gate reads
-  (a flow only as a pilot); a decision whose `enforced_by` names only rule ids CI fails on or tests; a generated
-  reference with its generator's stamp whose `--check` is a live step of `ci.yml`; a hand-written reference with
-  `verified-by` markers. An illustration and a working paper are never current. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
-- A step counts as live only when neither it nor its job has an `if:` or `continue-on-error:`. <!-- verified-by: tools/verify/docs-standard.test.ts > a CI step counts only when it is live: any if: or continue-on-error: on it or its job, and a block run, do not -->
+- **Current by kind** (`DOCS-current`) fails a contract outside `docs/architecture/`, one with no diagram a gate
+  reads, or a flow that is not a pilot; a decision whose `enforced_by` is empty or names a file or a report-only rule;
+  a generated reference without its generator's stamp, on a page its generator does not list, or whose `--check` is
+  no live step of `ci.yml`; a hand-written reference with no `verified-by` marker; and any illustration or working
+  paper. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+- A step counts as live only when neither it nor its job has an `if:` or `continue-on-error:`, and every job its job
+  needs is live. <!-- verified-by: tools/verify/docs-standard.test.ts > a CI step counts only when it is live: any if: or continue-on-error: on it or its job, and a block run, do not --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run -->
 - **The generators map is proven:** each page it lists, changed, fails its generator's check, and it lists every page
   holding a block. <!-- verified-by: tools/verify/docs-standard.test.ts > N1: the generators map is proven: each listed page, changed, fails its generator check --> <!-- verified-by: tools/verify/docs-standard.test.ts > N1: the proof catches a map that lists a page its check never compares -->
 - **Generated blocks** (`DOCS-blocks`): a block names a known generator, is closed and matches what its generator
@@ -201,16 +204,16 @@ page CI does not hold. <!-- verified-by: tools/verify/docs-standard.test.ts > M1
   checked too. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: DOCS-verified fails each broken reference fixture; the good current and draft references pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: a generated block and a doc:check= paragraph need no marker, and a marker inside a generated block is misplaced -->
 - A marker may name a port contract test by the title an instance gives it; the evidence step requires that expanded
   title passed. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4d: a verified-by marker names a port contract test by its expanded title, and the evidence step requires that title passed -->
-- **Existence** (`DOCS-exists`): in a current page every relative link and every backticked path under `apps/`,
-  `tools/`, `docs/` or `scripts/` exists. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
+- **Existence** (`DOCS-exists`): in a current page a relative link to a missing file or anchor, or a backticked
+  repository path that does not exist, fails. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 
 ## The shared brain pin
 
-`brain/references.json` pins the shared engineering brain to one commit. On every pull request the `project-brain`
-job checks the project records against that pin without `--require-current-release`, so a newer upstream release
-fails no pull request; only the weekly Brain release workflow, also run on demand, passes that switch. The same job
+`brain/references.json` pins the shared engineering brain to one commit. In `ci.yml`, on every pull request, the
+`project-brain` job checks the project records against that pin without `--require-current-release`, so a newer upstream release
+fails no pull request there; the Brain release workflow, weekly and on demand, passes that switch. The same job
 fetches the Brain Standard kit at its tag, stops unless the tag is the pinned commit, checks that commit out and runs
-the kit's check on `brain/`. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: pull requests check the brain at its pinned revision and kit commit; only the weekly workflow requires the latest release -->
+the kit's check on `brain/`. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: ci.yml checks the brain at its pinned revision and kit commit; the Brain release workflow requires the latest release -->
 
 ```sh doc:ci job=project-brain
 python3 -I scripts/check-brain.py <evidence>
