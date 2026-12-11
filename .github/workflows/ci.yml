@@ -177,8 +177,9 @@ jobs:
       - name: Check the generated starter docs kit
         run: node --disallow-code-generation-from-strings tools/verify/starter-docs.ts --check
 
-      # Docs Standard slice 2b (issue #250, M168): on a pull request, each draft or current doc whose `describes`
-      # paths the pull request changes is changed too, or re-confirmed by a body line `docs-confirmed: <doc path>`.
+      # Docs Standard slice 2b (issue #250, M168): on a pull request, each current doc whose `describes` paths the pull
+      # request changes is changed in content too, or re-confirmed by a body line `docs-confirmed: <doc path>`; a draft
+      # doc is only listed in the log as not required (issue #269).
       # The body is untrusted: the script reads it from the event file GitHub writes, so it never reaches a shell or an
       # expression, and the diff runs from the merge base (the checkout above has the full history). On push: nothing.
       - name: Docs Standard, declared scope of the pull request

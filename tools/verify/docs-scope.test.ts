@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { baseView, changedFiles, confirmedDocs, fileAt, guideRunLines, mergeBase, pullRequestOf, runLinesReport, scopeProblems, statusIn } from './docs-scope.ts'
+import { baseView, changedFiles, confirmedDocs, contentOf, fileAt, guideRunLines, mergeBase, pullRequestOf, runLinesReport, scopeProblems, statusIn } from './docs-scope.ts'
 import { scopedDocs, type ScopedDoc } from './docs-standard.ts'
 
 const docs: ScopedDoc[] = [
@@ -24,7 +24,7 @@ test('slice 2b: a change under a described path asks for the doc; changing the d
   assert.deepEqual(findings(changed, ''), [runtimeProblem('apps/node/src/commons/clock.ts')])
   assert.deepEqual(findings([...changed, 'docs/runtime.md'], ''), [])
   assert.deepEqual(scopeProblems(changed, docs, 'Summary.\r\n\r\ndocs-confirmed: docs/runtime.md\r\n'),
-    { problems: [], confirmed: ['docs/runtime.md'], drafts: [] })
+    { problems: [], confirmed: ['docs/runtime.md'], drafts: [], cosmetic: [], unused: 0 })
   // A directory covers what is under it, not a sibling that shares its prefix; a file covers itself.
   assert.deepEqual(findings(['apps/node/src/commons-old/x.ts', 'apps/node/src/common.ts'], ''), [])
   assert.deepEqual(findings(['.github/workflows/site.yml'], 'docs-confirmed: docs/brain-site.md'), [])
@@ -48,11 +48,11 @@ test('only a current doc is required: a draft the change touches is listed as no
   assert.deepEqual(result.confirmed, [])
   // Confirming the current doc clears the step; a draft that is confirmed or changed is not listed as not required.
   assert.deepEqual(scopeProblems(changed, scoped, 'docs-confirmed: docs/contract-format.md\ndocs-confirmed: docs/engineering-approach.md'),
-    { problems: [], confirmed: ['docs/contract-format.md', 'docs/engineering-approach.md'], drafts: ['docs/verification/README.md'] })
+    { problems: [], confirmed: ['docs/contract-format.md', 'docs/engineering-approach.md'], drafts: ['docs/verification/README.md'], cosmetic: [], unused: 0 })
   assert.deepEqual(scopeProblems([...changed, 'docs/verification/README.md'], scoped, '').drafts, ['docs/engineering-approach.md'])
   // Only drafts touched: nothing fails.
   assert.deepEqual(scopeProblems(['tools/verify/all.ts'], scoped, ''),
-    { problems: [], confirmed: [], drafts: ['docs/engineering-approach.md', 'docs/verification/README.md'] })
+    { problems: [], confirmed: [], drafts: ['docs/engineering-approach.md', 'docs/verification/README.md'], cosmetic: [], unused: 0 })
 })
 
 test('the stricter of base and head status: a doc current at the merge base stays required after a demotion', () => {
@@ -71,11 +71,11 @@ test('the stricter of base and head status: a doc current at the merge base stay
   assert.equal(statusIn('# no front matter\nstatus: current\n'), undefined)
   // runtime.md is draft at the head but current at the base: a change under it still asks for it.
   const changed = ['apps/node/src/commons/clock.ts', 'package.json']
-  const strict = scopeProblems(changed, scoped, '', baseView(changed, before, config('current')))
+  const strict = scopeProblems(changed, scoped, '', baseView(changed, before, config('current'), () => ''))
   assert.deepEqual(strict.problems.map(problem => problem.file), ['docs/runtime.md', 'README.md'])
   assert.deepEqual(strict.drafts, [])
   // Draft at both: only listed.
-  const drafts = scopeProblems(changed, scoped, '', baseView(changed, () => '', config('draft')))
+  const drafts = scopeProblems(changed, scoped, '', baseView(changed, () => '', config('draft'), () => ''))
   assert.deepEqual([drafts.problems, drafts.drafts], [[], ['docs/runtime.md', 'README.md']])
 })
 
@@ -91,14 +91,14 @@ test('a root page counts as changed when its entry in the docs config changes, a
   const now = config(['package.json', 'tools/verify/all.ts'])
   const before = (file: string) => file === 'tools/verify/config/docs-standard.json' ? old : ''
   const changed = ['tools/verify/config/docs-standard.json', 'package.json', 'starter/README.md']
-  const view = baseView(changed, before, now)
+  const view = baseView(changed, before, now, () => '')
   assert.deepEqual(view.edited, ['README.md'])
   // README's entry changed, so README counts as changed; PRINCIPLES's entry did not, so it is still asked for.
   assert.deepEqual(scopeProblems(changed, scoped, '', view).problems.map(problem => problem.file), ['PRINCIPLES.md'])
   // The same edit without the config file among the changed paths edits nothing.
-  assert.deepEqual(baseView(['package.json'], before, now).edited, [])
+  assert.deepEqual(baseView(['package.json'], before, now, () => '').edited, [])
   // An added config (nothing at the base) counts every root page in it as changed.
-  assert.deepEqual(baseView(changed, () => '', now).edited, ['README.md', 'PRINCIPLES.md'])
+  assert.deepEqual(baseView(changed, () => '', now, () => '').edited, ['README.md', 'PRINCIPLES.md'])
 })
 
 test('slice 2b: only an exact `docs-confirmed: <doc>` line confirms, and only that doc', () => {
@@ -113,6 +113,107 @@ test('slice 2b: only an exact `docs-confirmed: <doc>` line confirms, and only th
     'docs-confirmed:docs/runtime', // a prefix of the path
   ]) assert.deepEqual(findings(changed, body), [runtimeProblem('apps/node/src/commons/clock.ts')], body)
   assert.deepEqual([...confirmedDocs('  docs-confirmed:\tdocs/a.md  \ndocs-confirmed: docs/b.md\r\n')], ['docs/a.md', 'docs/b.md'])
+})
+
+test('issue #269: a confirmation line naming no doc, or a doc not in scope, confirms nothing and is counted as unused', () => {
+  const changed = ['apps/node/src/commons/clock.ts']
+  for (const body of [
+    'docs-confirmed:', // bare
+    'docs-confirmed:   \t', // bare with trailing whitespace
+    '  docs-confirmed:\r\n', // bare, indented, CRLF
+    'docs-confirmed: docs/not-a-doc.md', // a doc that is not scoped at all
+    'docs-confirmed: docs/brain-site.md', // a scoped doc this change does not touch
+  ]) {
+    const result = scopeProblems(changed, docs, body)
+    assert.deepEqual(result.problems.map(({ rule, file }) => `${rule} ${file}`), ['DOCS-scope docs/runtime.md'], JSON.stringify(body))
+    assert.deepEqual([result.confirmed, result.unused], [[], 1], JSON.stringify(body))
+  }
+  assert.equal(confirmedDocs('docs-confirmed:\ndocs-confirmed:  \n').size, 0)
+  // Positive: the line naming the doc in scope confirms it; bare lines next to it are still counted as unused.
+  const mixed = scopeProblems(changed, docs, 'docs-confirmed:\ndocs-confirmed: docs/runtime.md\ndocs-confirmed: docs/runtime.md')
+  assert.deepEqual([mixed.problems, mixed.confirmed, mixed.unused], [[], ['docs/runtime.md'], 2])
+})
+
+test('issue #269: only a text change counts as updating a doc; spacing, status, comment and invisible-character edits do not', () => {
+  const page = (status: string, body: string) => `---\ntitle: Runtime\nkind: reference\nstatus: ${status}\nowner: lead\ndescribes: [apps/node/src/commons]\n---\n\n# Runtime\n\n${body}\n`
+  const base = page('current', 'The outbox is written in one transaction.')
+  const changed = ['apps/node/src/commons/clock.ts', 'docs/runtime.md']
+  const run = (head: string, body = '', status: ScopedDoc['status'] = 'current', from = base) => {
+    const scoped: ScopedDoc[] = [{ doc: 'docs/runtime.md', line: 6, describes: ['apps/node/src/commons'], status }]
+    const before = (file: string) => file === 'docs/runtime.md' ? from : ''
+    const after = (file: string) => file === 'docs/runtime.md' ? head : ''
+    return scopeProblems(changed, scoped, body, baseView(changed, before, '', after))
+  }
+  const cosmeticProblem = 'DOCS-scope docs/runtime.md:6: this pull request changes what the doc describes ' +
+    '(apps/node/src/commons/clock.ts) but the doc has no change in the text beyond spacing, status or invisible characters, which does not count: update it, or add the line "docs-confirmed: docs/runtime.md" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)'
+  const shown = (result: ReturnType<typeof run>) => result.problems.map(({ rule, file, line, message }) => `${rule} ${file}:${line}: ${message}`)
+  // Negative: trailing spaces, a blank line, CRLF line ends, a re-wrapped paragraph; invisible format characters (a
+  // zero-width space, a word joiner, a byte order mark, a soft hyphen); an HTML comment added, or one removed.
+  const commented = base.replace('# Runtime\n', '# Runtime\n<!-- reviewed 2026-12-11 -->\n')
+  for (const [head, from] of [
+    [base.replace('transaction.', 'transaction.   '), base],
+    [base.replace('# Runtime\n', '# Runtime\n\n\n'), base],
+    [base.replace(/\n/g, '\r\n'), base],
+    [base.replace('in one transaction', 'in one\ntransaction'), base],
+    [base.replace('outbox', 'out​box'), base],
+    [base.replace('one', 'one⁠'), base],
+    ['﻿' + base, base],
+    [base.replace('transaction', 'trans­action'), base],
+    [commented, base],
+    [base.replace('# Runtime\n', '# Runtime\n<!-- a comment\nover two lines -->\n'), base],
+    [base, commented],
+  ] as const) {
+    const result = run(head, '', 'current', from)
+    assert.deepEqual(shown(result), [cosmeticProblem], JSON.stringify(head))
+    assert.deepEqual(result.cosmetic, ['docs/runtime.md'])
+  }
+  // Negative: only the status changes (current to draft or stale); the doc is draft at the head, current at the base.
+  for (const status of ['draft', 'stale']) {
+    assert.deepEqual(shown(run(page(status, 'The outbox is written in one transaction.'), '', 'draft')), [cosmeticProblem], status)
+  }
+  // Positive: a real content change counts, with or without a status change.
+  for (const head of [page('current', 'The outbox row is written in the same transaction as the change.'),
+    page('draft', 'The outbox is written in one transaction.\n\nThe dispatcher retries.'),
+    base.replace('describes: [apps/node/src/commons]', 'describes: [apps/node/src/commons, apps/dotnet/src/Library.Commons]')]) {
+    assert.deepEqual(run(head, '', 'draft'), { problems: [], confirmed: [], drafts: [], cosmetic: [], unused: 0 })
+  }
+  // Positive: a whitespace-only edit plus a line naming the doc confirms it.
+  assert.deepEqual(run(base.replace('transaction.', 'transaction. '), 'docs-confirmed: docs/runtime.md'),
+    { problems: [], confirmed: ['docs/runtime.md'], drafts: [], cosmetic: [], unused: 0 })
+  // A doc the pull request adds (nothing at the base) changes in content.
+  const added = baseView(changed, () => '', '', () => base)
+  assert.equal(added.changedContent('docs/runtime.md'), true)
+  // Positive: visible text added next to an invisible character, or text moved out of a comment, still counts.
+  assert.deepEqual(run(base.replace('outbox', 'out​box row')).problems, [])
+  assert.deepEqual(run(base.replace('# Runtime\n', '# Runtime\nreviewed 2026-12-11\n'), '', 'current', commented).problems, [])
+  // contentOf drops only the front matter's status line, comments, format characters and whitespace.
+  assert.equal(contentOf('﻿---\nstatus: current\ntitle: A​\n---\n<!-- x -->B⁠C\n'), '---title:A---BC')
+  assert.equal(contentOf('---\nstatus: current\ntitle: A\n---\n\nstatus: kept in the body\n'), '---title:A---status:keptinthebody')
+  assert.equal(contentOf('no front matter\nstatus: x\n'), 'nofrontmatterstatus:x')
+})
+
+test('issue #269: a root page entry changed only in its status does not count as changing the page', () => {
+  const entry = (status: string, describes: string[]) => JSON.stringify({ schemaVersion: 1, pages: {
+    'README.md': { title: 'R', kind: 'guide', status, owner: 'lead', describes } } }, null, 2)
+  const scoped: ScopedDoc[] = [{ doc: 'README.md', line: 1, describes: ['package.json'], status: 'draft' }]
+  const changed = ['tools/verify/config/docs-standard.json', 'package.json']
+  const old = entry('current', ['package.json'])
+  const before = (file: string) => file === 'tools/verify/config/docs-standard.json' ? old : ''
+  // Negative: current to draft only (and a re-indented config) leaves README required, since it was current at the base.
+  const demoted = baseView(changed, before, JSON.stringify(JSON.parse(entry('draft', ['package.json']))), () => '')
+  assert.deepEqual([demoted.edited, demoted.statusOnly], [[], ['README.md']])
+  const result = scopeProblems(changed, scoped, '', demoted)
+  assert.deepEqual(result.cosmetic, ['README.md'])
+  assert.deepEqual(result.problems.map(({ file, message }) => `${file}: ${message.split(':')[0]}`), ['README.md: this pull request ' +
+    'changes what the doc describes (package.json) but the doc has no change in the text beyond spacing, status or invisible characters, which does not count'])
+  // An untouched entry is neither edited nor status-only.
+  assert.deepEqual([baseView(changed, before, old, () => '').edited, baseView(changed, before, old, () => '').statusOnly], [[], []])
+  // Positive: a change to the entry beyond its status counts.
+  const real = baseView(changed, before, entry('draft', ['package.json', 'tools/verify/all.ts']), () => '')
+  assert.deepEqual(real.edited, ['README.md'])
+  assert.deepEqual(scopeProblems(changed, scoped, '', real).problems, [])
+  // Positive: the body line still confirms it.
+  assert.deepEqual(scopeProblems(changed, scoped, 'docs-confirmed: README.md', demoted).confirmed, ['README.md'])
 })
 
 test('slice 2b: a hostile pull request body is only text: no expression, command or extra line gets through', () => {
@@ -201,6 +302,41 @@ test('slice 2b: the changed paths come from git, from the merge base to the head
     const result = scopeProblems(changedFiles(root, later, head), scoped, '')
     assert.deepEqual(result.problems.map(problem => problem.file), ['docs/runtime.md'])
     assert.deepEqual(result.drafts, ['docs/notes.md'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('issue #269: from git, a doc edited only in whitespace is still required; a content edit answers', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-scope-content-'))
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), text)
+  }
+  const page = (body: string) => `---\ntitle: Runtime\nkind: reference\nstatus: current\nowner: lead\ndescribes: [apps/src]\n---\n\n# Runtime\n\n${body}\n`
+  try {
+    git(root, 'init', '-q', '-b', 'main')
+    write('docs/runtime.md', page('One transaction.'))
+    write('apps/src/a.ts', 'export const a = 1\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'base')
+    const base = git(root, 'rev-parse', 'HEAD')
+    git(root, 'switch', '-q', '-c', 'topic')
+    write('apps/src/a.ts', 'export const a = 2\n')
+    write('docs/runtime.md', page('One  transaction. '))
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'whitespace')
+    const check = (head: string) => {
+      const changed = changedFiles(root, base, head)
+      const view = baseView(changed, file => fileAt(root, base, file), '', file => fileAt(root, head, file))
+      return scopeProblems(changed, scopedDocs(root), '', view)
+    }
+    const cosmetic = check(git(root, 'rev-parse', 'HEAD'))
+    assert.deepEqual([cosmetic.problems.map(problem => problem.file), cosmetic.cosmetic], [['docs/runtime.md'], ['docs/runtime.md']])
+    write('docs/runtime.md', page('One transaction, and a second.'))
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'content')
+    assert.deepEqual(check(git(root, 'rev-parse', 'HEAD')).problems, [])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
