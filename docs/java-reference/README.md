@@ -1,6 +1,10 @@
 ---
 title: Java reference — scenarios and findings
-status: reviewed 2026-11-26 (fact-checked against the source)
+kind: reference
+status: draft
+owner: lead
+describes: [apps/node/test, apps/dotnet/tests/Library.Tests]
+updated: reviewed 2026-11-26 (fact-checked against the source)
 source: ddd-by-examples/library @ 5225ff7 (read only; nothing was built or run)
 ---
 

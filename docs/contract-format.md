@@ -1,3 +1,11 @@
+---
+title: Writing a contract
+kind: guide
+status: draft
+owner: lead
+describes: [tools/verify/contracts.ts, docs/architecture]
+---
+
 # Writing a contract
 
 Give a contract a stable name, an owner, a version, and an example another implementation can test. Use the same names in the diagram, code and tests. Put the expected result beside the diagram. A sequence of messages alone cannot tell you who still holds the book.

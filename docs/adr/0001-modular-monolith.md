@@ -1,6 +1,10 @@
 ---
 title: "ADR 0001: One deployable, modules per bounded context"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: current
+owner: lead
+enforced_by: [tools/verify/g1-modules.ts, tools/verify/g2-layers.ts, tools/verify/g3-events.ts]
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 

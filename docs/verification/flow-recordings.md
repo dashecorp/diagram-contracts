@@ -1,3 +1,11 @@
+---
+title: Reading a flow recording
+kind: reference
+status: draft
+owner: lead
+describes: [tools/verify/flows.ts, tools/verify/engine/flows.ts]
+---
+
 # Reading a flow recording
 
 Each pilot flow test starts a recording through the application and checks the final state after the outbox drains. The application writes one JSON object per message to `<logs>/<app>/<flow>.jsonl`. In the worker VM, the runner clears the log directory at the start of the check and keeps it through the test and comparison stages.

@@ -366,12 +366,18 @@ const DOTNET_NAMED = [DOTNET_EDGE, /^layer reference not in ([a-z0-9-]+): /, / l
 const CONTAINERS_FILE = `${ARCHITECTURE}/README.md`;
 const CONTAINER_FINDING = /^G1-container (.+?):([1-9][0-9]*): (\S.*)$/;
 const RULE_PREFIX = /^G[0-9]+-/;
+// The Docs Standard's lines (tools/verify/docs-standard.ts, issue #239), printed after the container findings: one
+// `DOCS <file>:<line>: <message>` line per finding and one count, `DOCS: N violation(s) in P page(s)`. A run without
+// the count did not check the docs, so the report is refused; the count must match the lines.
+const DOCS_SUMMARY = /^DOCS: ([0-9]+) violation\(s\) in ([1-9][0-9]*) page\(s\)$/;
+const DOCS_DETAIL = /^DOCS (.+?):([1-9][0-9]*): (\S.*)$/;
 
 // The verifier's report (`npm run verify`, tools/verify/all.ts), read strictly. It must have: one inventory line first
 // (with `contracts`, the number of contract diagrams in docs/architecture/); one Node summary with G1-G4, G6 and G8;
 // at most one C# summary (DOTNET and PARITY), with exactly one PARITY "skipped" line; as many violation lines per gate
 // as its count (PARITY: discrepancy records); any number of well-formed G1-container findings in
-// docs/architecture/README.md, each counted against the containers contract; exactly one edge row for each diagram and port in REPORTED_EDGES (C#
+// docs/architecture/README.md, each counted against the containers contract; one Docs Standard count with as many
+// DOCS lines; exactly one edge row for each diagram and port in REPORTED_EDGES (C#
 // only with the C# summary). The rows must agree with each other and with the counts: both ports give a shared
 // diagram the same number of designed edges, and every "not designed" edge is a violation of the diagram's gate (Node:
 // at least that many in G1 or G3; C#: exactly that many DOTNET lines naming the diagram). Fewer edges built than
@@ -402,8 +408,10 @@ export function parseVerify(text, { contracts } = {}) {
   const edges = new Map();
   let skippedLines = 0;
   const containers = [];
+  let docs;
+  let docsLines = 0;
   // Every line must be one of the report's forms: blank, the inventory, a summary, a violation line, a container
-  // finding, a PARITY line or an edge row. Anything else (a `--without …` note, an error) refuses the report.
+  // finding, a PARITY line, a DOCS line or an edge row. Anything else (a `--without …` note, an error) refuses the report.
   for (const line of lines) {
     if (line === '' || line === inventory[0]) continue;
     if (/^G1, G2, G3, G4:/.test(line)) fail('the Node gates did not run (no source)');
@@ -437,6 +445,18 @@ export function parseVerify(text, { contracts } = {}) {
         const edge = DOTNET_EDGE.exec(detail[4])?.[1];
         if (edge) bump(dotnetEdges, edge);
       }
+      continue;
+    }
+    if (line.startsWith('DOCS:')) {
+      const summary = DOCS_SUMMARY.exec(line);
+      if (!summary) fail(`a malformed summary line: ${JSON.stringify(line.slice(0, 80))}`);
+      if (docs) fail('two DOCS counts');
+      docs = { violations: Number(summary[1]), pages: Number(summary[2]) };
+      continue;
+    }
+    if (line.startsWith('DOCS ')) {
+      if (!DOCS_DETAIL.test(line)) fail(`a malformed violation line: ${JSON.stringify(line.slice(0, 80))}`);
+      docsLines++;
       continue;
     }
     if (line.startsWith('PARITY ')) {
@@ -480,7 +500,9 @@ export function parseVerify(text, { contracts } = {}) {
     const named = dotnetEdges.get(name) ?? 0;
     if (notDesigned !== named) fail(`C#:${name}: ${notDesigned} not designed, but ${named} DOTNET edge violation(s) name it`);
   }
-  return { contracts: count, violations, edges, dotnetNamed, containers };
+  if (!docs) fail('no DOCS count (the Docs Standard did not run)');
+  if (docs.violations !== docsLines) fail(`the DOCS count is ${docs.violations}, but the report lists ${docsLines} DOCS line(s)`);
+  return { contracts: count, violations, edges, dotnetNamed, containers, docs };
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

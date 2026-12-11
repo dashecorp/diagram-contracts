@@ -1,3 +1,10 @@
+---
+title: Can the verifier read a JavaScript project?
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # Can the verifier read a JavaScript project?
 
 **Today the repository command verifies TypeScript and C#.** The first candidate worth sizing is a Node project using static ECMAScript modules (`.js` with `"type": "module"`, or `.mjs`). A CLI with two modules, one allowed edge and one forbidden edge is enough to test whether G1 travels. CommonJS, bundler aliases, JSX and mixed module resolution each need their own evidence.

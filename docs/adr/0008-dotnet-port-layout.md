@@ -1,6 +1,10 @@
 ---
 title: "ADR 0008: The .NET port has one project per module"
-status: accepted (owner, 2026-11-29: "One project per module (Recommended)"; tests: "Lead writes scenarios first (Recommended)")
+kind: decision
+status: current
+owner: lead
+enforced_by: [tools/verify/dotnet-extract.ts, tools/verify/dotnet-build-files.ts, CS-layout, CS-module-edge, CS-internals]
+decided: accepted (owner, 2026-11-29: "One project per module (Recommended)"; tests: "Lead writes scenarios first (Recommended)")
 date: 2026-11-29
 ---
 

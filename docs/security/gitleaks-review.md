@@ -1,3 +1,10 @@
+---
+title: gitleaks security review for library-modular-monolith CI
+kind: working-paper
+status: historical
+owner: lead
+---
+
 APPROVE v8.30.1 (conditional: ship it ONLY with the fail-closed wrapper in section 5; the bare binary exits 0 on git errors)
 
 # gitleaks security review for library-modular-monolith CI

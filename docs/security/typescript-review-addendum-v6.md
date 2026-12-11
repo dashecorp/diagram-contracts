@@ -1,3 +1,10 @@
+---
+title: "Addendum to `docs/security/typescript-review.md`: the V-6 parser API (typescript 6.0.3)"
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # Addendum to `docs/security/typescript-review.md`: the V-6 parser API (typescript 6.0.3)
 
 **Verdict: APPROVE-WITH-CONDITIONS.** The extra calls V-6 needs are pure functions on in-memory text.

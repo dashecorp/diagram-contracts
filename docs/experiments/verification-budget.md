@@ -1,3 +1,10 @@
+---
+title: Verification budget (V-2)
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # Verification budget (V-2)
 
 Updated by hand, 2026-11-30, by the lead, from the commits named (line counts of `tools/verify/*.ts`

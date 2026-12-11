@@ -1,6 +1,10 @@
 ---
 title: "ADR 0004: Diagrams are the contract"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: current
+owner: lead
+enforced_by: [tools/verify/contracts.ts, tools/verify/all.ts, tools/verify/flows.ts]
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 

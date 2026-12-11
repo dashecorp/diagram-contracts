@@ -30,7 +30,8 @@ export function checkFreshness(repo: string, today = new Date().toISOString().sl
 
   for (const file of pages) {
     const fields = reviewFields(readFileSync(path.join(repo, file), 'utf8'))
-    if (fields.size === 0) continue
+    // An owner alone is the Docs Standard's key (issue #239); review dates start when a page has either date key.
+    if (!fields.has('checked_on') && !fields.has('review_by')) continue
     const missing = REVIEW_KEYS.filter(key => !fields.get(key))
     if (missing.length) problems.push(`${file}: missing key(s): ${missing.join(', ')}`)
 

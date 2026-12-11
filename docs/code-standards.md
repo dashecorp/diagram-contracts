@@ -1,6 +1,10 @@
 ---
 title: Code standards
-status: updated by hand, 2026-11-30 (V-1 adds each rule's kind and id, D52; J07-4 adds the C# test rule; 2026-11-27, owner: "It is important that we generate quality code")
+kind: reference
+status: draft
+owner: lead
+describes: [tools/verify/engine/rule-register.ts, tools/verify/config/rule-notes.json]
+updated: updated by hand, 2026-11-30 (V-1 adds each rule's kind and id, D52; J07-4 adds the C# test rule; 2026-11-27, owner: "It is important that we generate quality code")
 ---
 
 # Code standards
@@ -46,6 +50,10 @@ summary and motivation; `node tools/verify/all.ts --without worker` leaves out o
 | Markdown prose uses symbols or headings to refer to repository source | DOCS | design | `DOCS-line-numbers` |
 | Hand-maintained review metadata has an owner and valid review dates in order. Overdue pages are report-only | DOCS | design | `DOCS-freshness` |
 | Every fenced diagram has a code gate or an illustrative marker with valid review metadata. Overdue reviews are report-only | DOCS | design | `DOCS-diagrams` |
+| Every doc under docs/, the root README and PRINCIPLES has title, kind, status and owner front matter with a known kind and status; a superseded doc names its successor. Fails all.ts | DOCS | design | `DOCS-fields` |
+| A reference, guide or illustration names the paths it describes; every path in describes, enforced_by, generated_by and superseded_by exists, and enforced_by names only paths or registered rules. Fails all.ts | DOCS | design | `DOCS-scope` |
+| A doc is current only when its kind has a drift mechanism in CI: a contract the gates read, a decision with enforced_by, a reference whose generator runs with --check in ci.yml. Fails all.ts | DOCS | design | `DOCS-current` |
+| Every relative link and every backticked repository path in a current doc exists at the commit. Fails all.ts | DOCS | design | `DOCS-exists` |
 <!-- /generated:docs-rules -->
 
 ## What every review checks

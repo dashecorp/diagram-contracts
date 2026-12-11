@@ -1,6 +1,10 @@
 ---
 title: Engineering approach
-status: updated by hand, 2026-11-28 (after J06, #28, and CI, #32)
+kind: reference
+status: draft
+owner: lead
+describes: [tools/verify, .github/workflows/ci.yml]
+updated: updated by hand, 2026-11-28 (after J06, #28, and CI, #32)
 ---
 
 # Engineering approach

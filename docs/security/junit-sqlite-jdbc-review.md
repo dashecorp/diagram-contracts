@@ -1,9 +1,12 @@
 ---
 title: "Security review: JUnit 6.1.3 (console standalone jar) and xerial sqlite-jdbc 3.54.1.0 for the Java port"
+kind: working-paper
+status: historical
+owner: lead
 description: "Review under the third-party code rule of two Maven Central artifacts for the P10 Java port of library-modular-monolith: the single signed junit-platform-console-standalone 6.1.3 jar as the test framework (JUnit's own assertions, no AssertJ), and xerial sqlite-jdbc 3.54.1.0 (bundling SQLite 3.54.1 as JNI native code) for persistence. Both run offline from hash-checked local jars in the isolated Linux arm64 worker VM as `checker`, and in GitHub Actions ubuntu-24.04 x64 with no secrets, under the accepted Temurin 25.0.5.1+2 / no-build-tool conditions. Both artifacts verify: Central checksums, PGP signatures from cross-checked project keys, and for JUnit a SLSA provenance attestation tied to the r6.1.3 tag. JUnit gets APPROVE-WITH-CONDITIONS: no native code, every auto-registered reporting listener off by default, and a fixed launch command. sqlite-jdbc gets APPROVE-WITH-CONDITIONS with more weight: about 1.1 MB of native C per platform that runs inside the JVM, a patched SQLite with extra C functions registered on every connection (seven unmerged memory-safety PRs against them), extraction to a temp dir and a `uname` subprocess by default, and no build provenance for the jar. The conditions remove the extraction and the subprocess, scope native access to one module, and keep the SQL surface fixed. The owner decides."
 type:     decision
 date:     2026-11-28
-status:   accepted (owner, 2026-11-28: "Approve all four (Recommended)"); both artifacts under the conditions in section 7 (D27)
+decided:   accepted (owner, 2026-11-28: "Approve all four (Recommended)"); both artifacts under the conditions in section 7 (D27)
 recommended: [
   "org.junit.platform:junit-platform-console-standalone 6.1.3: 2,997,949 bytes, SHA-256 e62b96ac475dbcde8599ea905d088f65d90778f86e259b856a49fa5c4ea256ec, Jupiter engine only, fixed command (§7.1)",
   "org.xerial:sqlite-jdbc 3.54.1.0: 12,132,578 bytes, SHA-256 f8dce420a6016278497f4f0560f65602b9db858de141b541cf91a4644ebe4639, loaded from a pre-extracted, hash-checked libsqlitejdbc.so (aarch64 2deb5084...83ee, x86_64 9149f234...b44c), native access for module sqlite.jdbc only (§7.2)"

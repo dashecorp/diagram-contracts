@@ -1,6 +1,9 @@
 ---
 title: "Contract: layers (G2)"
-status: reviewed 2026-11-26
+kind: contract
+status: current
+owner: lead
+updated: reviewed 2026-11-26
 ---
 
 # Layers

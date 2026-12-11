@@ -1,3 +1,10 @@
+---
+title: ASP.NET Core for the local hold demo
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # ASP.NET Core for the local hold demo
 
 The demo uses the ASP.NET Core 10.0.15 shared framework included in the [reviewed SDK 10.0.404](dotnet-sdk-review.md). The host binds one ephemeral IPv4 loopback port. Its two routes expose a disposable sample and the existing patron-profile hold command. It accepts writes from the listener’s own origin and limits request bodies to 65,536 bytes.

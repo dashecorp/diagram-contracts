@@ -1,6 +1,10 @@
 ---
 title: "ADR 0002: No third-party runtime packages; one reviewed dev tool"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: current
+owner: lead
+enforced_by: [tools/verify/lockfile.ts, G7-reviewed-install, G1-scan, NET-lock]
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 

@@ -1,3 +1,11 @@
+---
+title: "Library: a modular monolith in Node and C#"
+kind: guide
+status: draft
+owner: lead
+describes: [apps, tools/verify, docs]
+---
+
 # Library: a modular monolith in Node and C#
 
 What happens when two patrons try to hold the same book? This project implements that scenario in Node/TypeScript and C#/.NET 10. Both apps use SQLite and follow the same sequence diagram. CI checks the messages they send, and the tests check who ends up holding the book. [See the duplicate-hold flow](docs/architecture/flows/duplicate-hold.md)
@@ -63,6 +71,10 @@ and every job are in [the worker page](docs/experiments/worker.md#summary-per-ph
 | [Java reference](docs/java-reference/README.md) | Scenarios to reproduce, and findings in the original |
 | [Experiments](docs/experiments/README.md) | Worker VM, model costs and verifier budget |
 | [Decisions](docs/adr/) and [log](docs/decisions-log.md) | Architecture decisions and who made them |
+
+Each document's front matter gives its kind and status. Only a document CI keeps from drifting says `current`: the
+contracts, the decisions a gate enforces and the generated repository map. The others are drafts or dated records
+([Docs Standard](docs/verification/README.md#docs-standard)).
 
 ## Commands
 

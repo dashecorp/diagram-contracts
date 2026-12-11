@@ -1,7 +1,9 @@
 ---
 title: Worker job records
-status: phase summary checked against the ledger and first-pass table on 2026-11-30
+kind: working-paper
+status: historical
 owner: lead
+updated: phase summary checked against the ledger and first-pass table on 2026-11-30
 checked_on: 2026-11-30
 review_by: 2026-12-30
 ---

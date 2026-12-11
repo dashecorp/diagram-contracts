@@ -1,7 +1,9 @@
 ---
 title: Plan
-status: reviewed 2026-11-26 (four independent reviews merged); decisions in decisions-log.md
+kind: working-paper
+status: draft
 owner: lead
+updated: reviewed 2026-11-26 (four independent reviews merged); decisions in decisions-log.md
 checked_on: 2026-11-26
 review_by: 2026-12-26
 ---

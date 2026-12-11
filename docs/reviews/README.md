@@ -1,6 +1,9 @@
 ---
 title: Review findings
-status: updated by hand, 2026-11-29 (one file per job or prep step; J02-J04 backfilled from the review reports)
+kind: working-paper
+status: historical
+owner: lead
+updated: updated by hand, 2026-11-29 (one file per job or prep step; J02-J04 backfilled from the review reports)
 ---
 
 # Review findings

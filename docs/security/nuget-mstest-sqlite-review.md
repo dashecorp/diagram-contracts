@@ -1,9 +1,12 @@
 ---
 title: "Security review: the NuGet sets for the C#/.NET port (P9): MSTest 4.5.3 on Microsoft.Testing.Platform, and Microsoft.Data.Sqlite 10.0.15 with SQLitePCLRaw"
+kind: working-paper
+status: historical
+owner: lead
 description: "Follows the .NET SDK 10.0.404 review (docs/security/dotnet-sdk-review.md). Set A, MSTest 4.5.3 (MSTest.TestFramework + MSTest.TestAdapter) on Microsoft.Testing.Platform 2.5.3: 14 package ids in the nuspec closure, 9 after the SDK's default package pruning for net10.0, all Microsoft, all author-signed by Microsoft and countersigned by nuget.org (except two pruned 2017 packages), no advisories. APPROVE-WITH-CONDITIONS: run the test app directly with `dotnet exec`, telemetry off (env vars exactly `1`/`true`), a fixed command line, no testconfig.json, TESTINGPLATFORM_* cleared. Set B, Microsoft.Data.Sqlite 10.0.15: as published it pulls SQLitePCLRaw 2.1.13, whose native e_sqlite3 is SQLite 3.53.3, affected by ten CVEs fixed in SQLite 3.54.0. APPROVE-WITH-CONDITIONS only with SQLitePCLRaw.bundle_e_sqlite3 pinned to 2.1.14 (SQLite 3.54.0): 6 packages after pruning. The SQLitePCLRaw packages are repository-signed only, and their native binaries are not built from any public commit. The owner decides."
 type:     decision
 date:     2026-11-28
-status:   accepted (owner, 2026-11-28: "Approve all four (Recommended)"); both sets under the conditions in this review (D27)
+decided:   accepted (owner, 2026-11-28: "Approve all four (Recommended)"); both sets under the conditions in this review (D27)
 recommended: ["MSTest.TestFramework 4.5.3 + MSTest.TestAdapter 4.5.3 (9-package locked closure), run with dotnet exec", "Microsoft.Data.Sqlite 10.0.15 + SQLitePCLRaw.bundle_e_sqlite3 2.1.14 (6-package locked closure; SQLite 3.54.0)"]
 conditional: ["Microsoft.Data.Sqlite.Core 10.0.15 + SQLitePCLRaw.provider.sqlite3 2.1.14 over the OS libsqlite3.so.0 (3 packages, no vendored binary)"]
 rejected: ["Microsoft.Data.Sqlite 10.0.15 with its default SQLitePCLRaw 2.1.13 (SQLite 3.53.3)", "SQLitePCLRaw.bundle_sqlite3 (stuck at 2.1.11)", "MSTest.Sdk", "dotnet test", "Microsoft.NET.Test.Sdk / VSTest mode", "--server, --dotnet-test-pipe, --enable-dynamic-extensions, testconfig.json"]

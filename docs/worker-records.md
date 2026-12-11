@@ -1,7 +1,9 @@
 ---
 title: Worker records
-status: index of worker job records
+kind: working-paper
+status: historical
 owner: lead
+updated: index of worker job records
 checked_on: 2026-12-04
 review_by: 2027-03-04
 ---

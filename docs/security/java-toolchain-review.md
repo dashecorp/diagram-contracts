@@ -1,9 +1,12 @@
 ---
 title: "Security review: the Java toolchain for the P10 port (JDK, build tool, test runner, CI install)"
+kind: working-paper
+status: historical
+owner: lead
 description: "Scope extension of the shipping-reference-platform reviews to Stig-Johnny/library-modular-monolith (D23, P10): a Java port of the pilot slice built and tested by the worker in its isolated Linux arm64 VM (repository code as `checker`) and in GitHub Actions on ubuntu-24.04 x64 (read-only, no secrets). The reviewed Temurin 25.0.5+8 is no longer approvable: OpenJDK's 2026-11-17 advisory lists ten CVEs affecting it, one an 8.1 remote code execution on x64 (java4shell), and Adoptium has shipped 25.0.5.1+2 with the fixes. Gradle 9.8.2 is affected by seven advisories published since its review, one critical. Recommended: Temurin 25.0.5.1+2 (both platforms, hashes and GPG signatures verified here), no build tool (javac, java and jar from the JDK, fixed commands the worker cannot edit), an in-repo JDK-only test runner, and a hash-checked tarball step in CI with no new action. The owner decides."
 type: decision
 date: 2026-11-28
-status:   accepted (owner, 2026-11-28: "Approve both (Recommended)"); Temurin 25.0.5.1+2, no build tool, under the review's conditions
+decided:   accepted (owner, 2026-11-28: "Approve both (Recommended)"); Temurin 25.0.5.1+2, no build tool, under the review's conditions
 recommended: [
   "Eclipse Temurin JDK 25.0.5.1+2 linux-aarch64 (worker VM): OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz, 140,197,557 bytes, SHA-256 c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984",
   "Eclipse Temurin JDK 25.0.5.1+2 linux-x64 (CI): OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz, 141,362,230 bytes, SHA-256 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0",

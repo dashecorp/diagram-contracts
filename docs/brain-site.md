@@ -1,3 +1,11 @@
+---
+title: Diagram Contracts Brain site
+kind: guide
+status: draft
+owner: lead
+describes: [scripts/brain-site-pages.mjs, brain-site, .github/workflows/site.yml]
+---
+
 # Diagram Contracts Brain site
 
 The site shows project decisions and findings alongside their sources. Each Shared evidence row links to the corresponding Engineering Brain page and the file at the revision pinned in the project brain. [Browse the site](https://brains.dashecorp.com/diagram-contracts/)

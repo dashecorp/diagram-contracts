@@ -1,9 +1,12 @@
 ---
 title: "Security review: the .NET 10 SDK (10.0.404) as the toolchain for the C#/.NET port (P9) in the worker VM and CI"
+kind: working-paper
+status: historical
+owner: lead
 description: "Scope extension of two earlier internal dotnet reviews (2026-09-24, 2026-11-24) to Stig-Johnny/library-modular-monolith: Microsoft's official linux-arm64 tarball in the isolated worker VM (run as `checker`) and the linux-x64 tarball in GitHub Actions ubuntu-24.04 (read-only, no secrets). APPROVE-WITH-CONDITIONS for SDK 10.0.404 (runtime 10.0.15) from a SHA-512-checked tarball, installed by a plain run step (no actions/setup-dotnet). The SDK alone can build and run tests with ZERO NuGet packages, but only with an in-repo test harness: every test framework (MSTest, xUnit, NUnit) is a NuGet package, and the smallest (MSTest 4.5.3) is a 14-package, Microsoft-only closure that needs its own review. The owner decides."
 type:     decision
 date:     2026-11-28
-status:   accepted (owner, 2026-11-28: "Approve both (Recommended)"); .NET SDK 10.0.404 under the conditions in section 6
+decided:   accepted (owner, 2026-11-28: "Approve both (Recommended)"); .NET SDK 10.0.404 under the conditions in section 6
 recommended: ["dotnet-sdk-10.0.404-linux-arm64.tar.gz (worker VM) and dotnet-sdk-10.0.404-linux-x64.tar.gz (CI), SHA-512 pinned; no NuGet packages; in-repo test harness"]
 conditional: ["MSTest 4.5.3 closure (14 packages) only after its own review, if the owner prefers a framework"]
 rejected: ["actions/setup-dotnet (unapproved; its install script checks file size, not hash)", "the runner's preinstalled /usr/share/dotnet", "dnx / dotnet tool exec / dotnet tool install|restore", "dotnet workload *", "file-based apps with #:package or #:sdk", "dotnet watch", "dotnet dev-certs"]

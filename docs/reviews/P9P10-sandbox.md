@@ -1,10 +1,14 @@
 ---
 title: "Review findings: .NET and Java check stages in the worker VM"
+kind: working-paper
+status: historical
+owner: lead
 description: "Redacted ledger of six fresh security reviews and the lead's own rounds on the per-app .NET and Java check stages of the isolated worker VM: verdicts, findings R1 to R36 and rulings, how each is tested, and what stays open."
 type: review-record
 audience: owner, reviewers, anyone changing the worker sandbox
 updated: 2026-11-29
 ---
+
 # Review findings: .NET and Java check stages in the worker VM
 
 The isolated worker VM gains per-app check stages for .NET and Java, next to the existing Node stage. The owner's scope decision, verbatim: "Boundary hard, results best-effort (Recommended)" (D28 in `docs/decisions-log.md`). The boundary and the pinned toolchains must hold. Results against a deliberately dishonest worker are best effort, because the lead's read and CI are the hard controls for results.

@@ -1,3 +1,10 @@
+---
+title: AI worker guide
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # AI worker guide
 
 The guide and its evidence now live under [Experiments](experiments/README.md).

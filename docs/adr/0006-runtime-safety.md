@@ -1,6 +1,9 @@
 ---
 title: "ADR 0006: What the gates cannot catch"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: historical
+owner: lead
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 
