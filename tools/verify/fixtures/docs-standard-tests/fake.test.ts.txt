@@ -1,0 +1,16 @@
+import { describe, test } from 'node:test'
+const sample = `
+test('A in a template string', () => {})
+`
+const quote = /'/ /*
+test('B behind a regex quote, inside a block comment', () => {})
+*/
+describe.skip('off', () => {
+  test('C inside describe.skip', () => {})
+})
+const opts = { skip: true }
+test('D with an options variable', opts, () => {})
+test('E skips itself', (t) => { t.skip(); })
+if (false) {
+  test('F never registered', () => {})
+}

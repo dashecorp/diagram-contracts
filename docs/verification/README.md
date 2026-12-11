@@ -63,11 +63,18 @@ and `SECURITY.md` are instructions for agents and GitHub's security policy, and 
 | `kind` | `contract`, `reference`, `guide`, `decision`, `illustration` or `working-paper` | `DOCS-fields` |
 | `status` | `draft`, `current`, `superseded` (with `superseded_by`) or `historical` | `DOCS-fields` |
 | `describes` | The paths a reference, guide or illustration describes, as `[a, b]`; each must exist | `DOCS-scope` |
-| `enforced_by` | Registered rule IDs, tests named as `"<test file> > <title>"` (the file must call `test()` or `it()` at the start of a line, outside comments, with that exact title and no `skip` or `todo` option), or existing checker, test or workflow files (`tools/verify/*.ts`, a test file, `.github/workflows/*.yml`); never a directory, doc or fixture. A current decision takes only rule IDs and named tests | `DOCS-scope`, `DOCS-current` |
+| `enforced_by` | Registered rule IDs, tests named as `"<test file> > <title>"` (see below), or existing checker, test or workflow files (`tools/verify/*.ts`, a test file, `.github/workflows/*.yml`); never a directory, doc or fixture. A current decision takes only rule IDs and named tests | `DOCS-scope`, `DOCS-current` |
 | `generated_by` | The generator of a generated reference; it must exist | `DOCS-scope` |
 
 Keys are written once each, and a list goes on one line as `[a, b]`: a repeated key or a YAML block list fails
 `DOCS-fields`. Quote an entry that holds a comma, such as a test title: `[G1-scan, "tools/verify/x.test.ts > a, b"]`.
+
+A named test counts when reading its file shows node:test would run it: a `test(` or `it(` call with that exact
+title as a string literal, outside comments, templates and regular expressions; at the top level or directly in the
+callback of a top-level `describe(`, inside no other block; with no options, or an options object without `skip`
+or `todo` (an options variable cannot be read, so it does not count); in a file with no `.skip(` or `.todo(` call.
+Reading the file cannot see every way a test skips itself. Slice 2b replaces it with evidence from the CI test run
+(its TAP or spec report: the named test passed, not SKIP or TODO), which needs an owner-gated change to `ci.yml`.
 
 A page may say `current` only when CI keeps it from drifting (owner decision M168, `DOCS-current`):
 

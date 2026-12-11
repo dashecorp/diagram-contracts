@@ -197,6 +197,61 @@ test('N2: a current decision names rule ids or tests by file and exact title; a 
   }
 })
 
+/** The findings for a current decision naming `titles` in a temporary tools/verify/x.test.ts holding `source`. */
+function namedTests(source: string, titles: string[]): string[] {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-named-'))
+  try {
+    mkdirSync(path.join(root, 'docs'))
+    mkdirSync(path.join(root, 'tools/verify'), { recursive: true })
+    writeFileSync(path.join(root, 'tools/verify/x.test.ts'), source)
+    const list = titles.map(title => `"tools/verify/x.test.ts > ${title}"`).join(', ')
+    writeFileSync(path.join(root, 'docs/adr.md'),
+      `---\ntitle: ADR\nkind: decision\nstatus: current\nowner: lead\nenforced_by: [G1-scan, ${list}]\n---\n\n# ADR\n`)
+    return findings(root).map(finding => finding.replace(/^.*: tools\/verify\/x\.test\.ts > /, ''))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('N1 of the re-review: a named test that never runs does not count (the review probe, a fixture)', () => {
+  // The probe as the reviewer wrote it. Its describe.skip and t.skip() calls refuse every title in the file.
+  const probe = readFileSync(path.join(import.meta.dirname, 'fixtures/docs-standard-tests/fake.test.ts.txt'), 'utf8')
+  const refused = ['A in a template string', 'B behind a regex quote, inside a block comment', 'C inside describe.skip', 'D with an options variable', 'E skips itself',
+    'F never registered']
+  assert.deepEqual(namedTests(probe, refused), refused)
+  // Each rule on its own, without a .skip( call in the file: A (a template), D (an options variable) and F (inside an
+  // if) are refused; a top-level test and one directly in a top-level describe still count.
+  const alone = probe.replace(/^const quote[\s\S]*?^\*\/\n/m, '').replace(/^describe\.skip[\s\S]*?^\}\)\n/m, '').replace(/^test\('E .*\n/m, '') + [
+    "test('G runs', () => {})",
+    "describe('a group', () => {",
+    "  test('H in a top-level describe', { timeout: 10 }, async () => {})",
+    "  if (true) {",
+    "    test('I inside an if in a describe', () => {})",
+    '  }',
+    '})',
+    "function later() {",
+    "  test('J inside a function', () => {})",
+    '}',
+    '',
+  ].join('\n')
+  assert.ok(!alone.includes('.skip('), alone)
+  assert.deepEqual(namedTests(alone, ['A in a template string', 'D with an options variable', 'F never registered', 'G runs',
+    'H in a top-level describe', 'I inside an if in a describe', 'J inside a function']),
+  ['A in a template string', 'D with an options variable', 'F never registered', 'I inside an if in a describe',
+    'J inside a function'])
+  // B: a quote inside a regular expression literal opens no string, so the block comment after it is read as one; a
+  // division is not a regular expression. A test that skips itself in another way stays a limit until slice 2b reads
+  // the CI test run's own report instead of the file.
+  assert.deepEqual(namedTests([
+    "const quote = /'/ /*",
+    "test('B in a comment', () => {})",
+    '*/',
+    'const half = 4 / 2 / 1',
+    "test('K after a division', () => {})",
+    '',
+  ].join('\n'), ['B in a comment', 'K after a division']), ['B in a comment'])
+})
+
 test('N2: every current decision in this repository names rule ids or tests that exist, not files', () => {
   const decisions = standardPages(repo).filter(page => page.startsWith('docs/adr/'))
   const current = decisions.filter(page => /^status: current$/m.test(readFileSync(path.join(repo, page), 'utf8')))

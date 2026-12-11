@@ -120,10 +120,20 @@ function enforcement(repo: string, target: string): 'rule' | 'test' | 'file' | u
   return CHECKER.some(pattern => pattern.test(target)) && isFile(target) ? 'file' : undefined
 }
 
-/** `source` with its line and block comments blanked (line breaks kept). String and template literals are kept as
- * written, so a comment marker inside a string is not a comment. A regular expression literal is read as code. */
-function withoutComments(source: string): string {
+/** Whether a `/` after `before` (code, trailing space removed) opens a regular expression literal rather than
+ * dividing: at the start, after an operator or opening bracket, or after a keyword that takes an operand. */
+function regexMayStart(before: string): boolean {
+  return before === '' ||
+    /(?:[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|do|else|in|of|void|yield|await))$/.test(before.slice(-8))
+}
+
+/** Two same-length views of a test file, line breaks kept: `code` blanks comments and the inside of template
+ * literals (a call written in a template is text, not a test); `skeleton` also blanks the inside of quoted strings,
+ * so its brackets are only the code's. A regular expression literal's body is blanked like a string's. */
+function testFileViews(source: string): { code: string; skeleton: string } {
+  const blank = (text: string) => text.replace(/[^\n]/g, ' ')
   let code = ''
+  let skeleton = ''
   let index = 0
   while (index < source.length) {
     const char = source[index] ?? ''
@@ -131,19 +141,49 @@ function withoutComments(source: string): string {
     if (pair === '//' || pair === '/*') {
       const close = pair === '//' ? source.indexOf('\n', index) : source.indexOf('*/', index + 2)
       const stop = close < 0 ? source.length : pair === '//' ? close : close + 2
-      code += source.slice(index, stop).replace(/[^\n]/g, ' ')
+      code += blank(source.slice(index, stop))
+      skeleton += blank(source.slice(index, stop))
       index = stop
+    } else if (char === '/' && regexMayStart(code.trimEnd())) {
+      // A regular expression literal: where an operand may start, `/` opens one. Its body is text, like a string's.
+      let end = index + 1
+      let inClass = false
+      while (end < source.length && source[end] !== '\n' && (inClass || source[end] !== '/')) {
+        if (source[end] === '[') inClass = true
+        else if (source[end] === ']') inClass = false
+        end += source[end] === '\\' ? 2 : 1
+      }
+      const inside = source.slice(index + 1, Math.min(end, source.length))
+      const close = source[end] === '/' ? '/' : ''
+      code += '/' + blank(inside) + close
+      skeleton += '/' + blank(inside) + close
+      index = end + close.length
     } else if (char === "'" || char === '"' || char === '`') {
       let end = index + 1
       while (end < source.length && source[end] !== char) end += source[end] === '\\' ? 2 : 1
-      code += source.slice(index, end + 1)
+      const inside = source.slice(index + 1, Math.min(end, source.length))
+      const close = end < source.length ? char : ''
+      code += char + (char === '`' ? blank(inside) : inside) + close
+      skeleton += char + blank(inside) + close
       index = end + 1
     } else {
       code += char
+      skeleton += char
       index++
     }
   }
-  return code
+  return { code, skeleton }
+}
+
+/** The brackets open at `position` in `skeleton`, each with where it opened. */
+function openBrackets(skeleton: string, position: number): { char: string; at: number }[] {
+  const stack: { char: string; at: number }[] = []
+  for (let index = 0; index < position; index++) {
+    const char = skeleton[index] ?? ''
+    if ('({['.includes(char)) stack.push({ char, at: index })
+    else if (')}]'.includes(char)) stack.pop()
+  }
+  return stack
 }
 
 /** The `{ ... }` that starts `text` (after a comma and spaces), with nested braces, or undefined. */
@@ -158,17 +198,30 @@ function leadingObject(text: string): string | undefined {
   return text.slice(start - 1)
 }
 
-/** Whether `source` runs a test titled `title`: a call `test(` or `it(` at the start of a statement line, outside
- * comments, with that exact string literal as its first argument, and no `skip` or `todo` in an options object. A
- * test reached only through a helper, `test.skip(...)`, or one that skips itself from inside does not count. */
+/** Whether `source` registers a test titled `title` that node:test runs, as far as reading the file can tell:
+ * - a call `test(` or `it(` with that exact string literal as its first argument, outside comments and templates;
+ * - at the top level, or directly in the callback of a `describe(` that starts a line at the top level, inside no
+ *   other block (an `if`, a loop or a function hides it);
+ * - with no options, or an options object without `skip` or `todo` (an options variable cannot be read, so it fails);
+ * - in a file with no `.skip(` or `.todo(` call at all (`describe.skip`, `test.todo`, `t.skip()`).
+ * Slice 2b replaces this reading with the CI test run's own report (passed, not SKIP or TODO). */
 function definesTest(source: string, title: string): boolean {
-  const code = withoutComments(source)
+  const { code, skeleton } = testFileViews(source)
+  if (/\.(?:skip|todo)\s*\(/.test(skeleton)) return false
   return ["'", '"'].some(quote => {
     const literal = quote + title.replace(/\\/g, '\\\\').replaceAll(quote, '\\' + quote) + quote
     const escaped = literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const call = new RegExp('^[ \\t]*(?:test|it)\\(' + escaped, 'gm')
     return [...code.matchAll(call)].some(match => {
-      const options = leadingObject(code.slice(match.index + match[0].length))
+      const stack = openBrackets(skeleton, match.index)
+      const [paren, body] = stack
+      const lineStart = (at: number) => skeleton.lastIndexOf('\n', at) + 1
+      const inDescribe = stack.length === 2 && paren?.char === '(' && body?.char === '{' &&
+        /^describe\($/.test(skeleton.slice(lineStart(paren.at), paren.at + 1)) && openBrackets(skeleton, paren.at).length === 0
+      if (stack.length && !inDescribe) return false
+      const rest = code.slice(match.index + match[0].length)
+      if (/^\s*,\s*(?!async\b|function\b)[A-Za-z_$][\w$]*\s*,/.test(rest)) return false
+      const options = leadingObject(rest)
       return !options || !/\b(?:skip|todo)\b/.test(options)
     })
   })
