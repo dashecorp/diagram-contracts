@@ -1007,6 +1007,17 @@ test('site.yml runs the C# tests and C# G5 with ci.yml\'s dotnet steps, pins and
   const site = workflowJob('site.yml', 'contracts-dotnet');
   assert.ok(jobEnv(ci).includes('DOTNET_CLI_TELEMETRY_OPTOUT'));
   assert.equal(jobEnv(site), jobEnv(ci));
+  // Exactly these job keys: no environment, container, services or anything else that could add secrets or a host.
+  assert.deepEqual(site.filter((line) => /^ {4}[a-z-]+:/.test(line)).map((line) => line.trim().split(':')[0]),
+    ['name', 'runs-on', 'timeout-minutes', 'permissions', 'env', 'steps']);
+  for (const key of ['    runs-on:', '    timeout-minutes:']) assert.equal(site.find((line) => line.startsWith(key)), ci.find((line) => line.startsWith(key)), key);
+  // ci.yml's checkout and Node setup have no name; site.yml's do. The action pins and their `with:` blocks are the same.
+  for (const [action, name] of [['actions/checkout@', 'Check out'], ['actions/setup-node@', 'Set up Node 24']]) {
+    const start = ci.findIndex((line) => line.startsWith(`      - uses: ${action}`));
+    assert.ok(start >= 0, action);
+    const unnamed = ci.slice(start, ci.indexOf('', start)).join('\n').replace('      - uses: ', '        uses: ');
+    assert.equal(stepOf(site, name).split('\n').slice(1).join('\n'), unnamed, name);
+  }
   for (const name of DOTNET_STEPS) assert.equal(stepOf(site, name), stepOf(ci, name), name);
   assert.deepEqual(site.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice('      - name: '.length)), [
     'Check out', 'Set up Node 24', ...DOTNET_STEPS, 'The C# tests left the checkout unchanged',
