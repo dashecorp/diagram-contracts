@@ -16,7 +16,7 @@ Browse project decisions, findings, and their shared evidence on the [Diagram Co
 
 1. See how the catalogue and lending modules fit together in the [architecture overview](docs/architecture/README.md).
 2. Follow a real error from a failed check to the rule it broke in the [verification guide](docs/verification/README.md#reading-a-failure).
-3. Read [finding F2 in the Java comparison](docs/java-reference/README.md#findings). In the original, canceling the second hold made the book available even though the first patron still held it.
+3. Read [finding F2 in the Java comparison](docs/java-reference/findings.md). In the original, canceling the second hold made the book available even though the first patron still held it.
 
 **Use this in another project.** Read the [principles](PRINCIPLES.md), copy the [starter](starter/README.md), and choose one interaction from the [contract guide](docs/contract-format.md).
 
@@ -67,7 +67,7 @@ above P3 is a reviewer's count, typed in the summary.
 | [Architecture](docs/architecture/README.md) | C4 views and the architecture contracts |
 | [Verification](docs/verification/README.md) | Gates, how each can fail, the test layers |
 | [Code standards](docs/code-standards.md) | What every change is held to, by the gates and by review |
-| [Java reference](docs/java-reference/README.md) | Scenarios to reproduce, and findings in the original |
+| [Java reference](docs/java-reference/README.md) | Scenarios to reproduce and the tests that cover them; the [findings in the original](docs/java-reference/findings.md) |
 | [Experiments](docs/experiments/README.md) | Worker VM, model costs and verifier budget |
 | [Decisions](docs/adr/) and [log](docs/decisions-log.md) | Architecture decisions and who made them |
 

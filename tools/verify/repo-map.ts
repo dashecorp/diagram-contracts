@@ -9,6 +9,7 @@ import { filesUnder } from './engine/source-files.ts'
 import { generatedFromInputs } from './generated.ts'
 import { tokenize } from './imports.ts'
 import { repositoryPolicy } from './repository-config.ts'
+import { citedScenarios } from './scenario-coverage.ts'
 
 function link(label: string, file: string): string {
   return `[${label}](../${file})`
@@ -122,7 +123,8 @@ export function repositoryMap(repo: string): string {
     let detail = ''
     if (tests && !project) {
       const titles = ts ? nodeTitles(text, file).titles.map(test => test.title) : csharpNames(text)
-      const ids = new Set(titles.flatMap(title => title.match(/\bS\d+\b/g) ?? []))
+      // Issue #273: a title cites scenarios as the Java reference's coverage table reads them (scenario-coverage.ts).
+      const ids = new Set(titles.flatMap(title => citedScenarios(title)))
       for (const id of ids) {
         const paths = testsByScenario.get(id) ?? new Set<string>()
         paths.add(file)

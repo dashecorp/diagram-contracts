@@ -52,8 +52,9 @@ Updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex (D55).
 3. [Code standards](docs/code-standards.md): what every change is held to.
 4. [Verification](docs/verification/README.md): each gate, how it reads the code, how it can fail;
    the C# rules are in its section "The C# app".
-5. [Java reference](docs/java-reference/README.md): the business rules as scenarios (S1–S26) and the
-   defects found in the original (F1–F13); tests name the scenario they pin.
+5. [Java reference](docs/java-reference/README.md): the business rules as scenarios (S1–S26), pinned in
+   `tools/verify/config/scenario-table.json`, and the tests whose titles cite each one. The defects found in the
+   original (F1–F14) are a dated record in [findings](docs/java-reference/findings.md).
 6. [Decisions log](docs/decisions-log.md): every design decision, who made it, the owner's words.
 
 ## Layout

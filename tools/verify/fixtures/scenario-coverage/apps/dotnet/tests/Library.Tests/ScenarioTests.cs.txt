@@ -1,0 +1,12 @@
+// Fixture for issue #273: renamed to ScenarioTests.cs in a copy; its names are read, never built.
+namespace Library.Tests;
+
+[TestClass]
+public sealed class ScenarioTests
+{
+    [TestMethod(DisplayName = "S1: one scenario")]
+    public void One() { }
+
+    [TestMethod(DisplayName = "S3/R1: a C# test only")]
+    public void Three() { }
+}

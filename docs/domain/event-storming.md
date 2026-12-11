@@ -154,4 +154,4 @@ Optimistic locking (a version per Book) stops two concurrent writers from both w
 | Holds to expire, checkouts to overdue | Lending component **dailysheet** | A read model with its own tables, fed by patron events |
 | One patron's holds and checkouts, HTTP | Lending component **patronprofile** | A query view plus the HTTP entry point |
 
-Each hotspot is a finding in [Java reference](../java-reference/README.md#findings).
+Each hotspot is a finding in [Findings in the Java original](../java-reference/findings.md).

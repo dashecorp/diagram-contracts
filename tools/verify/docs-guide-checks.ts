@@ -6,6 +6,8 @@
 // contract reader the gates use (contracts.ts). docs-standard.ts (all.ts) reads only each checker's name and what it
 // takes; the checks run in the Tests step through docs-guides.ts. A verifier module never imports app code
 // (production-dependencies.test.ts), so the test file that runs the steps hands newEvent() in as AppCode.
+// Slice 4b (issue #273) adds `scenario-table`: the Java reference's scenario table against the test titles that cite
+// its scenarios (scenario-coverage.ts).
 // Plain Node, no package (ADR 0002).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
@@ -208,8 +210,50 @@ async function contractMarkers({ repo, doc, line, lines }: CheckInput): Promise<
   return problems.length ? problems.join('\n') : undefined
 }
 
+/** Slice 4b (issue #273): the hand-written scenario table of the Java reference, which the owner approves. Its rows
+ * are S1, S2, ... in order, each with as many cells as its header and none empty or a placeholder (TBD, TODO, -, ?,
+ * n/a); their count, last id and SHA-256 match the pin in tools/verify/config/scenario-table.json, so any change to
+ * the approved rows (a deleted row, a renumbered table, an edited cell) also changes the pin, which review sees; and
+ * every scenario a Node or C# test title cites is a row, read as the scenario-coverage generator reads the titles
+ * (scenario-coverage.ts). */
+async function scenarioTable({ repo, line, lines }: CheckInput): Promise<string | undefined> {
+  const { citingTests, emptyCell, SCENARIO_PIN, scenarioPin, scenarioRowsHash, tableCells, unlistedCitations } = await import('./scenario-coverage.ts')
+  const [header, delimiter, ...rows] = lines
+  if (!header || !delimiter || !header.text.trimStart().startsWith('|') ||
+    !tableCells(delimiter.text).every(cell => /^:?-+:?$/.test(cell))) {
+    return `line ${line}: the marker is not followed by a table with a header and a delimiter row`
+  }
+  const width = tableCells(header.text).length
+  const problems: string[] = []
+  const ids = rows.map(row => tableCells(row.text)[0] ?? '')
+  for (const row of rows) {
+    const cells = tableCells(row.text)
+    if (cells.length !== width) problems.push(`line ${row.line}: the row has ${cells.length} cells, its header ${width}`)
+    const empty = cells.flatMap((cell, column) => emptyCell(cell) ? [column + 1] : [])
+    if (empty.length) problems.push(`line ${row.line}: cell ${empty.join(', ')} is empty or a placeholder; each cell of a scenario states it`)
+  }
+  const expected = ids.map((_, index) => `S${index + 1}`)
+  if (!rows.length) problems.push(`line ${header.line}: the scenario table has no row`)
+  else if (ids.join() !== expected.join()) {
+    problems.push(`line ${header.line}: the rows are ${ids.join(', ')}; the scenarios are numbered in order, ${expected[0]} to ${expected.at(-1)}`)
+  }
+  const pin = scenarioPin(repo)
+  const hash = scenarioRowsHash(rows.map(row => row.text))
+  if (typeof pin === 'string') problems.push(`line ${header.line}: ${pin}`)
+  else if (pin.rows !== rows.length || pin.last !== ids.at(-1)) {
+    problems.push(`line ${header.line}: the table has ${rows.length} rows, the last ${ids.at(-1) ?? 'none'}; the approved table pinned in ` +
+      `${SCENARIO_PIN} has ${pin.rows}, the last ${pin.last}`)
+  } else if (pin.sha256 !== hash) {
+    problems.push(`line ${header.line}: the rows' SHA-256 is ${hash}, not the approved ${pin.sha256} pinned in ${SCENARIO_PIN}; ` +
+      'a change to the owner-approved scenarios updates the pin in the same pull request')
+  }
+  problems.push(...unlistedCitations(ids, citingTests(repo)))
+  return problems.length ? problems.join('\n') : undefined
+}
+
 /** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
 export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
   'event-envelope': { takes: 'json', check: eventEnvelope },
+  'scenario-table': { takes: 'prose', check: scenarioTable },
 }

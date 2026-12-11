@@ -388,8 +388,8 @@
     },
     {
       "id": "DOCS-blocks",
-      "summary": "Every generated block on a page the Docs Standard covers, the root README included, names a known generator, is closed and matches what its generator writes now; a generator that cannot derive its numbers fails its block. Fails all.ts",
-      "motivatedBy": "issue #244 (Docs Standard slice 2: numbers and tables generated, owner decision M168)"
+      "summary": "Every generated block on a page the Docs Standard covers, the root README included, names a known generator, is closed and matches what its generator writes now; a generator that cannot derive its numbers fails its block. Fails all.ts. In CI each Node test a scenario-coverage block lists (a test whose title cites a scenario of the Java reference) must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
+      "motivatedBy": "issue #244 (Docs Standard slice 2: numbers and tables generated, owner decision M168); issue #273 (slice 4b: the Java reference's generated coverage table)"
     },
     {
       "id": "DOCS-guide",
