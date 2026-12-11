@@ -273,7 +273,7 @@ const VERIFY = [
   'design vs code: 2 designed edge(s) not built',
 ].join('\n');
 // tools/verify/flows.ts --report for the Node app: the three pilots recorded and matching.
-const FLOWS = [
+const NODE_FLOWS = [
   'design vs tests: node flows 3/7',
   'G5 node add-book-instance: matches the diagram',
   'G5 node cancel-hold: no log',
@@ -285,6 +285,8 @@ const FLOWS = [
   'G5 node (full): passed',
   '',
 ].join('\n');
+// The site workflow passes both apps' reports (contracts-verify's and contracts-dotnet's); the C# one has the same shape.
+const FLOWS = `${NODE_FLOWS}${NODE_FLOWS.replaceAll('G5 node', 'G5 dotnet').replace('node flows', 'dotnet flows')}`;
 const CONTRACT_FILES = ['modules', 'layers', 'events', 'data'];
 const FLOW_NAMES = ['add-book-instance', 'cancel-hold', 'checkout-and-return', 'duplicate-hold', 'expire-holds', 'place-on-hold', 'register-overdue'];
 const PILOTS = ['add-book-instance', 'duplicate-hold', 'place-on-hold'];
@@ -314,13 +316,13 @@ test('the Contracts section has an index, four flowchart contracts and one page 
   assert.ok(index.includes('| [Modules and components](modules.md) | G1, DOTNET | modules 6/6 · 6/6; lending-components 15/16 · 15/16 |'));
   assert.ok(index.includes('| [Data ownership](data.md) | G4, DOTNET | data — · 12/12 |'));
   assert.match(index, /^Status: all four enforced, with no violations in this run\. Ports checked: Node and C#\. /m);
-  assert.ok(index.includes('3 of 7 flows are pilots (`pilot: yes` in their front matter). This site run ran the Node flow tests and G5 on this commit: Node G5 passed, 3 of 7 flows recorded. The C# flow logs are compared by G5 in the `ci` workflow\'s dotnet job, not in this site run, so no page shows a C# G5 result.'));
-  assert.ok(index.includes('| Flow | Configuration | Flow test files | Node G5 in this run |'));
+  assert.ok(index.includes('3 of 7 flows are pilots (`pilot: yes` in their front matter). This site run ran the Node and C# flow tests and G5 on this commit: Node G5 passed, 3 of 7 flows recorded; C# G5 passed, 3 of 7 flows recorded.\n'));
+  assert.ok(index.includes('| Flow | Configuration | Flow test files | Node G5 in this run | C# G5 in this run |\n|---|---|---|---|---|'));
   for (const name of FLOW_NAMES) {
-    const status = PILOTS.includes(name) ? 'Pilot \\(`pilot: yes`\\) \\| Node, C# \\| passed' : 'Not a pilot \\(`pilot: no`\\) \\| — \\| not recorded yet';
+    const status = PILOTS.includes(name) ? 'Pilot \\(`pilot: yes`\\) \\| Node, C# \\| passed \\| passed' : 'Not a pilot \\(`pilot: no`\\) \\| — \\| not recorded yet \\| not recorded yet';
     assert.match(index, new RegExp(`\\(flows/${name}\\.md\\) \\| ${status} \\|`), name);
   }
-  assert.match(index, /\| G5 \(Node and C#\) \| [^\n]* \| Node G5 passed, 3 of 7 flows recorded; C# not run here \(the `ci` workflow's dotnet job\) \|/);
+  assert.match(index, /\| G5 \(Node and C#\) \| [^\n]* \| Node G5 passed, 3 of 7 flows recorded; C# G5 passed, 3 of 7 flows recorded \|/);
   // What "N of M edges built" means, and the designed edges not built yet, by name, from the report.
   assert.ok(index.includes('Edges built counts the designed edges the code already has: the gates allow a designed edge before its code exists, but fail on a built edge that the diagram does not have. Designed edges not built yet in this run: lending-components `patron --> dailysheet` (Node and C#).'));
   // No record links to docs/architecture/ as a whole, so the index has no Cited by section.
@@ -367,15 +369,16 @@ test('trust facts: gates linked at the commit, status, ports, edges from the ver
   const pilot = f.page('contracts/flows/place-on-hold.md');
   assert.match(pilot, /\| Checks \| A pilot flow \(`pilot: yes` in its front matter\): G5 fails when an app's flow test writes no log for it or a log that differs from the diagram \|/);
   assert.ok(pilot.includes(`| Flow test files | [Node test file](${BLOB}/apps/node/test/flows/place-on-hold.test.ts) · [C# test file](${BLOB}/apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs) (at this commit) |`));
-  assert.ok(pilot.includes('| Ports checked | Node (its flow tests and G5 ran in this site workflow); C# in the `ci` workflow\'s dotnet job, not in this run |'));
-  assert.ok(pilot.includes('| Status | Node: G5 passed in this run (the recorded log matches the diagram); C#: not run in this site workflow (G5 compares the C# log in the `ci` workflow\'s dotnet job) |'));
+  assert.ok(pilot.includes('| Ports checked | Node and C# (its flow tests and G5 ran in this site workflow) |'));
+  // Each app's own result, each linking the site run that produced it.
+  assert.ok(pilot.includes(`| Status | Node: G5 passed in [this run](${RUN}) (the recorded log matches the diagram); C#: G5 passed in [this run](${RUN}) (the recorded log matches the diagram) |`));
   assert.ok(pilot.includes('| Design vs code | Not an edge count: G5 compares the recorded calls and event deliveries with the diagram, message by message (see Status) |'));
-  assert.ok(pilot.includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6, G8, DOTNET and PARITY; G5 for Node) |`));
+  assert.ok(pilot.includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6, G8, DOTNET and PARITY; G5 for Node and C#) |`));
   assert.doesNotMatch(pilot, /Enforced|Recorded by|flows are recorded|Not run in this site workflow:/);
   const open = f.page('contracts/flows/cancel-hold.md');
   assert.match(open, /\| Checks \| Not a pilot \(`pilot: no` in its front matter\): G5 fails on a recorded log that differs from the diagram, but not on a missing log \|/);
   assert.match(open, /\| Flow test files \| None at this commit \|/);
-  assert.ok(open.includes('| Status | Node: not recorded yet (this run\'s Node flow tests wrote no log for it; G5 requires one only for a pilot flow); C#: not run in this site workflow'));
+  assert.ok(open.includes('| Status | Node: not recorded yet (this run\'s Node flow tests wrote no log for it; G5 requires one only for a pilot flow); C#: not recorded yet (this run\'s C# flow tests wrote no log for it; G5 requires one only for a pilot flow) |'));
   // Every contract page has the same fact rows, in the same order (Cited by only where a record cites it).
   const rows = (page) => [...page.matchAll(/^\| ([A-Za-z ]+) \| /gm)].map((m) => m[1]).filter((key) => key !== 'Fact');
   const order = ['Source', 'Gates', 'Checks', 'Ports checked', 'Status', 'Design vs code', 'Flow test files', 'CI run'];
@@ -394,9 +397,9 @@ test('a pilot flow with one flow test file missing shows only the file that exis
   f.generate();
   const pilot = f.page('contracts/flows/place-on-hold.md');
   assert.ok(pilot.includes(`| Flow test files | [Node test file](${BLOB}/apps/node/test/flows/place-on-hold.test.ts) (at this commit) |`));
-  assert.match(pilot, /\| Status \| Node: G5 passed in this run/);
-  assert.doesNotMatch(pilot, /C# test|Node and C#/);
-  assert.match(f.page('contracts/index.md'), /\(flows\/place-on-hold\.md\) \| Pilot \(`pilot: yes`\) \| Node \| passed \|/);
+  assert.ok(pilot.includes(`| Status | Node: G5 passed in [this run](${RUN}) (the recorded log matches the diagram); C#: G5 passed in [this run](${RUN}) (the recorded log matches the diagram) |`));
+  assert.doesNotMatch(pilot, /C# test/);
+  assert.match(f.page('contracts/index.md'), /\(flows\/place-on-hold\.md\) \| Pilot \(`pilot: yes`\) \| Node \| passed \| passed \|/);
 });
 
 test('C# layer-reference and table-list violations count against the contract they name', (t) => {
@@ -474,7 +477,7 @@ test('a non-pilot flow with flow test files says only what the flag establishes'
   const page = f.page('contracts/flows/place-on-hold.md');
   assert.ok(page.includes('| Checks | Not a pilot (`pilot: no` in its front matter): G5 fails on a recorded log that differs from the diagram, but not on a missing log |'));
   // The report still has this flow's result: its log matched.
-  assert.ok(page.includes('| Status | Node: G5 passed in this run (the recorded log matches the diagram);'));
+  assert.ok(page.includes(`| Status | Node: G5 passed in [this run](${RUN}) (the recorded log matches the diagram); C#: G5 passed in [this run](${RUN}) (the recorded log matches the diagram) |`));
   assert.ok(page.includes('[Node test file]') && page.includes('[C# test file]'));
   assert.doesNotMatch(page, /no app test|records it|nothing fails/);
 });
@@ -552,30 +555,36 @@ test('a failing gate and a missing C# result show in the trust facts', (t) => {
   assert.ok(modules.includes('| Ports checked | Node only (no C# result in this run) |'));
   assert.ok(modules.includes('modules: Node 6 of 6 edges built, C# not reported'));
   assert.ok(f.page('contracts/layers.md').includes('| Status | Enforced: G2 0 violations in this run; no C# result in this run |'));
-  assert.ok(f.page('contracts/flows/place-on-hold.md').includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6 and G8; G5 for Node) |`));
+  assert.ok(f.page('contracts/flows/place-on-hold.md').includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6 and G8; G5 for Node and C#) |`));
 });
 
-test('a failing G5 report shows on the flow pages and the index; a C# G5 report shows as a second port', (t) => {
+test('a failing G5 report shows on the flow pages and the index; without a C# report, no C# result is shown', (t) => {
   const failing = FLOWS.replace('place-on-hold: matches the diagram', 'place-on-hold: does not match the diagram')
     .replace('duplicate-hold: matches the diagram', 'duplicate-hold: no log').replace('G5 node (full): passed', 'G5 node (full): failed')
     .replace('design vs tests: node flows 3/7', 'FLOWS node duplicate-hold: a pilot flow has no log\nFLOWS node place-on-hold: record 1: [x](https://evil.example/) | y\ndesign vs tests: node flows 2/7');
   const f = contractsFixture(t, VERIFY, failing);
   f.generate();
-  assert.ok(f.page('contracts/flows/place-on-hold.md').includes('| Status | Node: G5 failed in this run (the recorded log does not match the diagram);'));
-  assert.ok(f.page('contracts/flows/duplicate-hold.md').includes('| Status | Node: G5 failed in this run (a pilot flow with no log);'));
+  assert.ok(f.page('contracts/flows/place-on-hold.md').includes(`| Status | Node: G5 failed in [this run](${RUN}) (the recorded log does not match the diagram); C#: G5 passed in [this run](${RUN})`));
+  assert.ok(f.page('contracts/flows/duplicate-hold.md').includes(`| Status | Node: G5 failed in [this run](${RUN}) (a pilot flow with no log);`));
   const index = f.page('contracts/index.md');
-  assert.match(index, /\(flows\/place-on-hold\.md\) \(failing\) \| Pilot \(`pilot: yes`\) \| Node, C# \| failed \|/);
-  assert.match(index, /\(flows\/duplicate-hold\.md\) \(failing\) \| Pilot \(`pilot: yes`\) \| Node, C# \| failed \(no log\) \|/);
+  assert.match(index, /\(flows\/place-on-hold\.md\) \(failing\) \| Pilot \(`pilot: yes`\) \| Node, C# \| failed \| passed \|/);
+  assert.match(index, /\(flows\/duplicate-hold\.md\) \(failing\) \| Pilot \(`pilot: yes`\) \| Node, C# \| failed \(no log\) \| passed \|/);
   assert.ok(index.includes('Node G5 failed, 2 of 7 flows recorded'));
   // A finding's text never reaches a page.
   for (const page of ['contracts/index.md', 'contracts/flows/place-on-hold.md']) assert.doesNotMatch(f.page(page), /evil|record 1/, page);
-  const both = `${FLOWS}${FLOWS.replaceAll('G5 node', 'G5 dotnet').replace('node flows', 'dotnet flows')}`;
-  const g = contractsFixture(t, VERIFY, both);
+  // Only the Node report: the pages say C# has no result in this run and never claim one.
+  const g = contractsFixture(t, VERIFY, NODE_FLOWS);
   g.generate();
   const page = g.page('contracts/flows/place-on-hold.md');
-  assert.ok(page.includes('| Ports checked | Node and C# (its flow tests and G5 ran in this site workflow) |'));
-  assert.ok(page.includes('| Status | Node: G5 passed in this run (the recorded log matches the diagram); C#: G5 passed in this run (the recorded log matches the diagram) |'));
-  assert.ok(g.page('contracts/index.md').includes('| Flow | Configuration | Flow test files | Node G5 in this run | C# G5 in this run |\n|---|---|---|---|---|'));
+  assert.ok(page.includes('| Ports checked | Node (its flow tests and G5 ran in this site workflow); C#: no result in this run\'s G5 reports |'));
+  assert.ok(page.includes(`| Status | Node: G5 passed in [this run](${RUN}) (the recorded log matches the diagram); C#: no result in this run's G5 reports, so none is shown |`));
+  assert.ok(page.includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6, G8, DOTNET and PARITY; G5 for Node) |`));
+  assert.ok(g.page('contracts/flows/cancel-hold.md').includes('; C#: no result in this run\'s G5 reports, so none is shown |'));
+  const nodeOnly = g.page('contracts/index.md');
+  assert.ok(nodeOnly.includes('This site run ran the Node flow tests and G5 on this commit: Node G5 passed, 3 of 7 flows recorded. This run\'s G5 reports have no C# result, so no page shows a C# G5 result.'));
+  assert.ok(nodeOnly.includes('| Flow | Configuration | Flow test files | Node G5 in this run |\n|---|---|---|---|\n'));
+  assert.match(nodeOnly, /\| G5 \(Node and C#\) \| [^\n]* \| Node G5 passed, 3 of 7 flows recorded; C#: no result in this run's G5 reports \|/);
+  for (const name of FLOW_NAMES) assert.doesNotMatch(g.page(`contracts/flows/${name}.md`), /C#: (G5 passed|G5 failed|not recorded yet)/, name);
 });
 
 test('a C# violation fails only the contract whose diagram it names; the total stays at gate level', (t) => {
@@ -891,7 +900,8 @@ for (const [name, contracts, error] of [
   ['two G5 results for one flow', { verify: VERIFY, flows: `${FLOWS}G5 node cancel-hold: no log\n`, runUrl: RUN }, /two node results for cancel-hold/],
   ['a passed verdict with a pilot flow that has no log', { verify: VERIFY, flows: FLOWS.replace('place-on-hold: matches the diagram', 'place-on-hold: no log'), runUrl: RUN }, /node passed, but place-on-hold failed/],
   ['a passed verdict with a differing non-pilot log', { verify: VERIFY, flows: FLOWS.replace('cancel-hold: no log', 'cancel-hold: does not match the diagram'), runUrl: RUN }, /node passed, but cancel-hold failed/],
-  ['C# G5 results without a C# verdict', { verify: VERIFY, flows: `${FLOWS}G5 dotnet cancel-hold: no log\n`, runUrl: RUN }, /dotnet results without a dotnet verdict/],
+  ['C# G5 results without a C# verdict', { verify: VERIFY, flows: `${NODE_FLOWS}G5 dotnet cancel-hold: no log\n`, runUrl: RUN }, /dotnet results without a dotnet verdict/],
+  ['the C# G5 report twice', { verify: VERIFY, flows: `${FLOWS}${FLOWS.slice(NODE_FLOWS.length)}`, runUrl: RUN }, /two dotnet "design vs tests" lines/],
   ['a G5 verdict in another comparison mode', { verify: VERIFY, flows: FLOWS.replace('G5 node (full): passed', 'G5 node (from-use-case): passed'), runUrl: RUN }, /the node verdict is in mode from-use-case, not full/],
   ['a G5 verdict that names no comparison mode', { verify: VERIFY, flows: FLOWS.replace('G5 node (full): passed', 'G5 node: passed'), runUrl: RUN }, /the node verdict names no comparison mode, not full/],
   ['a G5 report without its count line', { verify: VERIFY, flows: FLOWS.replace('design vs tests: node flows 3/7\n', ''), runUrl: RUN }, /no "design vs tests: node flows" line/],
@@ -965,4 +975,61 @@ test('every Contracts page has the public navigation and every link is local or 
       if (path) assert.ok(published.has(posix.join(posix.dirname(file), path)), `${file} links to ${target}`);
     }
   }
+});
+
+// site.yml's contracts-dotnet job builds and tests the C# app exactly as ci.yml's dotnet job does: the same job
+// environment and, byte for byte, the same steps from the build-file gate to the Test step (the reviewed SDK and the 15
+// reviewed packages with their hashes, the native SQLite hash, the exact test count). ci.yml's live hold is left out.
+const DOTNET_STEPS = [
+  'Gate the .NET build files before any dotnet command (C8, D30, D31)',
+  'Install the reviewed .NET SDK 10.0.404 (SHA-512-checked tarball)',
+  'Fetch exactly the 15 reviewed packages (SHA-512 each) into the build files\' local feed',
+  'Build (C5\'s command line, locked restore, nothing found above apps/dotnet)',
+  'The reviewed native SQLite 3.54.0 is the one built in (6.2.4)',
+  'Test (MSTest on MTP with dotnet exec; the exact count from tools/verify/expected-tests.json)',
+];
+function workflowJob(workflow, job) {
+  const lines = readFileSync(join(ROOT, '.github/workflows', workflow), 'utf8').split('\n');
+  const start = lines.indexOf(`  ${job}:`);
+  assert.ok(start >= 0, `${workflow} has no job ${job}`);
+  const end = lines.findIndex((line, i) => i > start && /^ {2}[a-z]/.test(line));
+  return lines.slice(start, end === -1 ? undefined : end);
+}
+const jobEnv = (lines) => lines.slice(lines.indexOf('    env:'), lines.indexOf('    steps:')).join('\n');
+function stepOf(lines, name) {
+  const start = lines.indexOf(`      - name: ${name}`);
+  assert.ok(start >= 0, name);
+  return lines.slice(start, lines.indexOf('', start)).join('\n');
+}
+
+test('site.yml runs the C# tests and C# G5 with ci.yml\'s dotnet steps, pins and hashes', () => {
+  const ci = workflowJob('ci.yml', 'dotnet');
+  const site = workflowJob('site.yml', 'contracts-dotnet');
+  assert.ok(jobEnv(ci).includes('DOTNET_CLI_TELEMETRY_OPTOUT'));
+  assert.equal(jobEnv(site), jobEnv(ci));
+  // Exactly these job keys: no environment, container, services or anything else that could add secrets or a host.
+  assert.deepEqual(site.filter((line) => /^ {4}[a-z-]+:/.test(line)).map((line) => line.trim().split(':')[0]),
+    ['name', 'runs-on', 'timeout-minutes', 'permissions', 'env', 'steps']);
+  for (const key of ['    runs-on:', '    timeout-minutes:']) assert.equal(site.find((line) => line.startsWith(key)), ci.find((line) => line.startsWith(key)), key);
+  // ci.yml's checkout and Node setup have no name; site.yml's do. The action pins and their `with:` blocks are the same.
+  for (const [action, name] of [['actions/checkout@', 'Check out'], ['actions/setup-node@', 'Set up Node 24']]) {
+    const start = ci.findIndex((line) => line.startsWith(`      - uses: ${action}`));
+    assert.ok(start >= 0, action);
+    const unnamed = ci.slice(start, ci.indexOf('', start)).join('\n').replace('      - uses: ', '        uses: ');
+    assert.equal(stepOf(site, name).split('\n').slice(1).join('\n'), unnamed, name);
+  }
+  for (const name of DOTNET_STEPS) assert.equal(stepOf(site, name), stepOf(ci, name), name);
+  assert.deepEqual(site.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice('      - name: '.length)), [
+    'Check out', 'Set up Node 24', ...DOTNET_STEPS, 'The C# tests left the checkout unchanged',
+    'Flows (G5, C#), with the per-flow report', 'Upload the C# G5 report',
+  ]);
+  // Read-only contents and nothing else, a checkout without credentials, and no secret.
+  const permissions = site.indexOf('    permissions:');
+  assert.deepEqual(site.slice(permissions + 1, permissions + 3), ['      contents: read', '    env:']);
+  assert.ok(site.includes('          persist-credentials: false'));
+  assert.doesNotMatch(site.join('\n'), /secrets\./);
+  assert.ok(stepOf(site, 'The C# tests left the checkout unchanged').endsWith('test "$(git_clean status --porcelain)" = "?? .reviewed-nuget-feed/"'));
+  assert.ok(stepOf(site, 'Flows (G5, C#), with the per-flow report').includes('tools/verify/flows.ts --logs "$RUNNER_TEMP/tmp/library-flow-logs" --app dotnet=full --report'));
+  // The page step gets both apps' reports.
+  assert.ok(workflowJob('site.yml', 'gather').some((line) => line.includes('--flows "$RUNNER_TEMP/verify/flows.txt" --flows "$RUNNER_TEMP/verify/flows-dotnet.txt"')));
 });
