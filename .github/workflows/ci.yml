@@ -177,6 +177,13 @@ jobs:
       - name: Check the generated starter docs kit
         run: node --disallow-code-generation-from-strings tools/verify/starter-docs.ts --check
 
+      # Docs Standard slice 2b (issue #250, M168): on a pull request, each draft or current doc whose `describes`
+      # paths the pull request changes is changed too, or re-confirmed by a body line `docs-confirmed: <doc path>`.
+      # The body is untrusted: the script reads it from the event file GitHub writes, so it never reaches a shell or an
+      # expression, and the diff runs from the merge base (the checkout above has the full history). On push: nothing.
+      - name: Docs Standard, declared scope of the pull request
+        run: node --disallow-code-generation-from-strings tools/verify/docs-scope.ts --event "$GITHUB_EVENT_PATH"
+
       # Findings are report-only until this command runs with --fail.
       - name: Docs front matter (report-only, issue #195)
         run: node --disallow-code-generation-from-strings tools/verify/frontmatter.ts
@@ -216,11 +223,13 @@ jobs:
           # J07-5: the flow tests' logs land in <TMPDIR>/library-flow-logs for the next step.
           TMPDIR: ${{ runner.temp }}
         # Use Node's default test patterns outside brain-site/. The site workflow tests a staged kit.
+        # The built-in junit reporter also writes this run's results to a file, the evidence the Docs Standard reads.
         run: |
           node --disallow-code-generation-from-strings --test --experimental-test-coverage \
             --test-coverage-include='apps/node/src/**/domain/**/*.ts' \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./scripts/ci/domain-coverage.mjs --test-reporter-destination=stderr \
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/node-tests.junit.xml" \
             '{!(brain-site)/**/,}{test,test/**/*,test-*,*[._-]test}.{js,mjs,cjs,ts,mts,cts}'
 
       # J07-5 (D45, G5): after all tests, every Node flow log against its diagram. The tests ran
@@ -239,6 +248,12 @@ jobs:
           status="$(git_clean status --porcelain)"
           test -z "$status"
           node --disallow-code-generation-from-strings tools/verify/flows.ts --logs "${{ runner.temp }}/library-flow-logs" --app node=full
+
+      # Docs Standard slice 2b (issue #250, M168): each test a current decision names in `enforced_by` must be in the
+      # Tests step's own JUnit report as passed (not skipped, todo, failed or absent). After G5's proof that the tests
+      # left the checkout unchanged, so the checker that runs is the committed one.
+      - name: Docs Standard, the named tests passed in this run
+        run: node --disallow-code-generation-from-strings tools/verify/docs-evidence.ts --junit "$RUNNER_TEMP/node-tests.junit.xml"
 
   # .NET (#45 step 4): the reviewed SDK and packages under docs/security/dotnet-sdk-review.md C1-C9 and
   # nuget-mstest-sqlite-review.md 6.1-6.2. Every download is hash-checked before use; no setup-dotnet action; the

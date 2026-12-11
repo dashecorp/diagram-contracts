@@ -173,6 +173,7 @@ test('N2: a current decision names rule ids or tests by file and exact title; a 
       "contest('through a helper', () => {})",
       "const s = '/* not a comment'; test('after a string with slashes', () => {})",
       "test('after a string with slashes, at line start', () => {})",
+      "test('expected to fail', { expectFailure: true }, () => {})",
       '',
     ].join('\n'))
     const decision = (enforcedBy: string) => writeFileSync(path.join(root, 'docs/adr.md'),
@@ -185,7 +186,7 @@ test('N2: a current decision names rule ids or tests by file and exact title; a 
       `DOCS-scope docs/adr.md:6: enforced_by names no registered rule, no test that runs (\`<file> > <title>\`) and no checker, test or workflow file: ${target}`
     // Review M1: a title in a comment, a skipped or todo test, a helper call and a call not at a line start do not run.
     const notRun = ['no such test', 'only in a line comment', 'only in a block comment', 'skipped', 'to do', 'through a helper',
-      'after a string with slashes'].map(title => `tools/verify/x.test.ts > ${title}`)
+      'after a string with slashes', 'expected to fail'].map(title => `tools/verify/x.test.ts > ${title}`)
     decision(`[${[...notRun, 'tools/verify/gone.test.ts > works'].map(target => `"${target}"`).join(', ')}]`)
     assert.deepEqual(findings(root), [...notRun, 'tools/verify/gone.test.ts > works'].map(missing))
     decision('[tools/verify/x.test.ts]')

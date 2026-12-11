@@ -205,7 +205,8 @@ function leadingObject(text: string): string | undefined {
  * - with no options, or an options object without `skip` or `todo` (an options variable cannot be read, so it fails),
  *   and the same for the enclosing `describe(`;
  * - in a file with no `.skip(` or `.todo(` call at all (`describe.skip`, `test.todo`, `t.skip()`).
- * Slice 2b replaces this reading with the CI test run's own report (passed, not SKIP or TODO). */
+ * A fast pre-check that also runs locally: in CI, docs-evidence.ts further requires each named test to have passed
+ * in the Tests step's own JUnit report (slice 2b). */
 function definesTest(source: string, title: string): boolean {
   const { code, skeleton } = testFileViews(source)
   if (/\.(?:skip|todo)\s*\(/.test(skeleton)) return false
@@ -236,7 +237,8 @@ function definesTest(source: string, title: string): boolean {
 function runnableOptions(rest: string): boolean {
   if (/^\s*,\s*(?!async\b|function\b)[A-Za-z_$][\w$]*\s*,/.test(rest)) return false
   const options = leadingObject(rest)
-  return !options || !/\b(?:skip|todo)\b/.test(options)
+  // expectFailure: node:test reports a throwing test as passed, so neither the file nor the run's report shows it.
+  return !options || !/\b(?:skip|todo|expectFailure)\b/.test(options)
 }
 
 /** Why a current decision's `enforced_by` does not pin what keeps it true, or undefined. A file says where a check
@@ -472,6 +474,61 @@ export function liveRunSteps(text: string): string[] {
     }
   }
   return runs
+}
+
+/** The front matter of every covered page (a root page's from DOCS_CONFIG), problems ignored: checkDocsStandard reports
+ * those. A page without front matter or a config entry is left out. */
+function coveredFields(repo: string): { file: string; fields: Map<string, Field> }[] {
+  const { roots } = readDocsConfig(repo, () => {})
+  const pages: { file: string; fields: Map<string, Field> }[] = []
+  for (const file of standardPages(repo)) {
+    const fields = ROOT_PAGES.includes(file) ? roots.get(file) : frontMatter(readFileSync(path.join(repo, file), 'utf8'), () => {})
+    if (fields) pages.push({ file, fields })
+  }
+  return pages
+}
+
+/** A test a current decision names in `enforced_by`: the decision, its `enforced_by` line, the test file and title. */
+export type DecisionTest = { doc: string; line: number; file: string; title: string }
+
+/** The tests current decisions name, in page order. docs-evidence.ts holds each to the CI run's own test report. */
+export function decisionTests(repo: string): DecisionTest[] {
+  const named: DecisionTest[] = []
+  for (const { file, fields } of coveredFields(repo)) {
+    const enforced = fields.get('enforced_by')
+    if (fields.get('kind')?.value !== 'decision' || fields.get('status')?.value !== 'current' || !enforced) continue
+    for (const target of entries(enforced.value)) {
+      const [, test, title] = TEST_REFERENCE.exec(target) ?? []
+      if (test && title) named.push({ doc: file, line: enforced.line, file: test, title })
+    }
+  }
+  return named
+}
+
+/** A draft or current page and the paths its `describes` names. docs-scope.ts holds a pull request to them. */
+export type ScopedDoc = { doc: string; line: number; describes: string[] }
+
+/** The covered pages with `describes` whose status is draft or current: superseded and historical pages are records,
+ * kept as they were, so a change to what they once described does not ask for them. */
+export function scopedDocs(repo: string): ScopedDoc[] {
+  const scoped: ScopedDoc[] = []
+  for (const { file, fields } of coveredFields(repo)) {
+    const describes = fields.get('describes')
+    if (!describes || !['draft', 'current'].includes(fields.get('status')?.value ?? '')) continue
+    const paths = entries(describes.value).map(entry => entry.replace(/\/+$/, ''))
+    if (paths.length) scoped.push({ doc: file, line: describes.line, describes: paths })
+  }
+  return scoped
+}
+
+/** For docs-evidence.ts and docs-scope.ts: the value of the one `<flag> <value>` pair the command takes; on anything
+ * else, prints `usage`, sets exit code 2 (misuse, not findings) and returns undefined. */
+export function singleOption(flag: string, usage: string): string | undefined {
+  const args = process.argv.slice(2)
+  if (args.length === 2 && args[0] === flag && args[1]) return args[1]
+  console.log(usage)
+  process.exitCode = 2
+  return undefined
 }
 
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
