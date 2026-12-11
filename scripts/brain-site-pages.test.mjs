@@ -451,6 +451,17 @@ test('flow test files come from the %% test: marker, which must be the file name
   assert.equal(existsSync(f.out), false);
 });
 
+test('an indented fence marker inside a contract diagram (the verifier ends the diagram there, the site does not) fails the build', (t) => {
+  // The input of the independent review's probe (review-235/mk2.mjs).
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/modules.md');
+  const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const m = /```mermaid\nflowchart LR\n  %% contract: modules\n[\s\S]*?\n```\n/.exec(text)[0];
+  writeFileSync(file, text.replace(m, m.replace(/\n```\n$/, '\n    ```\n  FAKE --> NEVER_CHECKED\n```\n    ```\n')));
+  assert.throws(f.generate, /docs\/architecture\/modules\.md:\d+: a fence marker inside the diagram that opens at line \d+/);
+  assert.equal(existsSync(f.out), false);
+});
+
 test('a contract diagram in a tilde fence, which the verifier does not read, fails the build', (t) => {
   const f = contractsFixture(t);
   writeFileSync(layersFile(f), layersText(f).replace('```mermaid\nflowchart LR\n  %% contract: layers', '~~~mermaid\nflowchart LR\n  %% contract: layers').replace('  web --> domain\n```', '  web --> domain\n~~~'));

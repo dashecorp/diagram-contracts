@@ -523,6 +523,10 @@ function contractName(inner, file, at) {
 function contractBlocks(lines, file) {
   return fences(lines).filter(({ mermaid }) => mermaid).map((block) => {
     const inner = lines.slice(block.start + 1, block.end);
+    // The verifier closes a fence on any line that is a fence marker after trimming, at any indent; CommonMark only
+    // at up to three spaces. Such a line inside a block would let the page show lines the verifier never read.
+    const inside = inner.findIndex((line) => /^\s*(`{3,}|~{3,})\s*$/.test(line));
+    if (inside >= 0) throw new Error(`${file}:${block.start + 2 + inside}: a fence marker inside the diagram that opens at line ${block.start + 1}; the verifier and the site would end the diagram at different lines`);
     const test = /^%% test: ([a-z][a-z0-9-]*)$/.exec(inner[2]?.trim() ?? '')?.[1] ?? null;
     return { ...block, inner, name: contractName(inner, file, block.start + 1), test };
   });
