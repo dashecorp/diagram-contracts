@@ -944,8 +944,9 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
   out.set(CONTAINERS.page, containerPage.body);
   const containerRow = `| [${label(containerPage.title)}](${relativeLink(CONTRACTS_INDEX, CONTAINERS.page)})${findings.length ? ' (failing)' : ''} | ${CONTAINERS.gate} | ${findings.length ? findingsText(findings) : 'No G1-container line in the report (the check prints findings only, no count)'}${containerPage.skipped.length ? ` (line ${containerPage.skipped.join(', ')} not drawn)` : ''} |`;
 
-  // Flows: G5 for the apps whose flow tests the site workflow ran on this commit (the report of tools/verify/flows.ts
-  // --report), per flow; an app the site run did not run says where its G5 runs, never a result.
+  // Flows: G5 for the apps whose flow tests the site workflow ran on this commit (the reports of tools/verify/flows.ts
+  // --report: Node in contracts-verify, C# in contracts-dotnet), per flow and per app, each result linking this run. An
+  // app with no verdict in the reports says so and shows no result, never a pass.
   const pilots = flows.filter(({ pilot }) => pilot).length;
   const flowRows = [];
   // The gates this run's report counts, in report order.
@@ -954,13 +955,14 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
   const ranApps = Object.keys(G5_APPS).filter((app) => g5.verdicts.has(app));
   const notRun = Object.keys(G5_APPS).filter((app) => !g5.verdicts.has(app));
   const g5Ports = ranApps.map((app) => G5_APPS[app]).join(' and ');
-  const notRunText = (app) => `${G5_APPS[app]}: not run in this site workflow (G5 compares the ${G5_APPS[app]} log in the \`ci\` workflow's ${app} job)`;
+  const notRunText = (app) => `${G5_APPS[app]}: no result in this run's G5 reports, so none is shown`;
+  const thisRunLink = `[this run](${runUrl})`;
   const outcomeText = (app, outcome, pilot) => {
     const port = G5_APPS[app];
-    if (outcome === 'matches the diagram') return `${port}: G5 passed in this run (the recorded log matches the diagram)`;
-    if (outcome === 'does not match the diagram') return `${port}: G5 failed in this run (the recorded log does not match the diagram)`;
+    if (outcome === 'matches the diagram') return `${port}: G5 passed in ${thisRunLink} (the recorded log matches the diagram)`;
+    if (outcome === 'does not match the diagram') return `${port}: G5 failed in ${thisRunLink} (the recorded log does not match the diagram)`;
     return pilot
-      ? `${port}: G5 failed in this run (a pilot flow with no log)`
+      ? `${port}: G5 failed in ${thisRunLink} (a pilot flow with no log)`
       : `${port}: not recorded yet (this run's ${port} flow tests wrote no log for it; G5 requires one only for a pilot flow)`;
   };
   const outcomeShort = (outcome, pilot) => (outcome === 'matches the diagram' ? 'passed'
@@ -974,7 +976,7 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
       : 'Not a pilot (`pilot: no` in its front matter): G5 fails on a recorded log that differs from the diagram, but not on a missing log';
     const status = [...ranApps.map((app) => outcomeText(app, g5.results.get(app).get(flow.name), flow.pilot)), ...notRun.map(notRunText)];
     const ports = [`${g5Ports} (its flow tests and G5 ran in this site workflow)`,
-      ...notRun.map((app) => `${G5_APPS[app]} in the \`ci\` workflow's ${app} job, not in this run`)];
+      ...notRun.map((app) => `${G5_APPS[app]}: no result in this run's G5 reports`)];
     const facts = [
       '| Fact | Value |', '|---|---|',
       sourceRow(flow.file),
@@ -999,7 +1001,7 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
   const thisRun = (gate) => {
     if (gate === CONTAINERS.gate) return findings.length ? plural(findings.length, 'finding') : 'no finding line (it prints findings only, no count)';
     if (result.violations.has(gate)) return plural(result.violations.get(gate), 'violation');
-    if (gate === 'G5') return [...ranApps.map(verdictText), ...notRun.map((app) => `${G5_APPS[app]} not run here (the \`ci\` workflow's ${app} job)`)].join('; ');
+    if (gate === 'G5') return [...ranApps.map(verdictText), ...notRun.map((app) => `${G5_APPS[app]}: no result in this run's G5 reports`)].join('; ');
     return 'not in this run';
   };
   const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${thisRun(gate)} |`);
@@ -1028,7 +1030,7 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
     '| Contract | Check | This run |', '|---|---|---|',
     containerRow, '',
     '## Flows', '',
-    `${pilots} of ${flows.length} flows are pilots (\`pilot: yes\` in their front matter). This site run ran the ${g5Ports} flow tests and G5 on this commit: ${ranApps.map(verdictText).join('; ')}.${notRun.map((app) => ` The ${G5_APPS[app]} flow logs are compared by G5 in the \`ci\` workflow's ${app} job, not in this site run, so no page shows a ${G5_APPS[app]} G5 result.`).join('')}`, '',
+    `${pilots} of ${flows.length} flows are pilots (\`pilot: yes\` in their front matter). This site run ran the ${g5Ports} flow tests and G5 on this commit: ${ranApps.map(verdictText).join('; ')}.${notRun.map((app) => ` This run's G5 reports have no ${G5_APPS[app]} result, so no page shows a ${G5_APPS[app]} G5 result.`).join('')}`, '',
     `| Flow | Configuration | Flow test files | ${ranApps.map((app) => `${G5_APPS[app]} G5 in this run`).join(' | ')} |`, `|---|---|---|${ranApps.map(() => '---|').join('')}`,
     ...flowRows, '',
     '## Gates', '',
@@ -1089,16 +1091,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { values } = parseArgs({
       options: {
         out: { type: 'string' }, root: { type: 'string' }, commit: { type: 'string' },
-        contracts: { type: 'boolean' }, verify: { type: 'string' }, flows: { type: 'string' }, 'run-url': { type: 'string' },
+        contracts: { type: 'boolean' }, verify: { type: 'string' }, flows: { type: 'string', multiple: true }, 'run-url': { type: 'string' },
         repository: { type: 'string' },
       },
     });
-    if (!values.out) throw new Error('usage: node scripts/brain-site-pages.mjs --out <folder> --commit <sha> [--root <repository>] [--contracts --verify <verify output> --flows <G5 report> --run-url <CI run URL> [--repository <owner/repo>, default $GITHUB_REPOSITORY]]');
+    if (!values.out) throw new Error('usage: node scripts/brain-site-pages.mjs --out <folder> --commit <sha> [--root <repository>] [--contracts --verify <verify output> --flows <G5 report> [--flows <G5 report of another app>] --run-url <CI run URL> [--repository <owner/repo>, default $GITHUB_REPOSITORY]]');
     if (!values.contracts && (values.verify || values.flows || values['run-url'] || values.repository)) throw new Error('--verify, --flows, --run-url and --repository go with --contracts');
     const root = resolve(values.root ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
     const repository = values.repository ?? process.env.GITHUB_REPOSITORY;
     const contracts = values.contracts
-      ? { verify: values.verify ? readFileSync(values.verify, 'utf8') : undefined, flows: values.flows ? readFileSync(values.flows, 'utf8') : undefined, runUrl: values['run-url'], ...(repository ? { repository } : {}) }
+      ? { verify: values.verify ? readFileSync(values.verify, 'utf8') : undefined, flows: values.flows ? values.flows.map((file) => readFileSync(file, 'utf8')).join('\n') : undefined, runUrl: values['run-url'], ...(repository ? { repository } : {}) }
       : undefined;
     const pages = writePages(root, resolve(values.out), values.commit, { contracts });
     console.log(`brain-site-pages: ${pages.length} pages written to ${values.out}`);

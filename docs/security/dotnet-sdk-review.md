@@ -23,6 +23,7 @@ the worker and checked by the same gates. That needs the .NET SDK in two places:
    tmpfs (`docs/worker.md`);
 2. **GitHub Actions**, `ubuntu-24.04` **x64**, `permissions: contents: read`, no secrets, SHA-pinned
    actions only (`.github/workflows/ci.yml`).
+   Scope note (2026-12-11, issue #280): also `.github/workflows/site.yml`'s `contracts-dotnet` job, which runs ci.yml's dotnet steps byte for byte and meets C9 and C10 under the same conditions (its own job, `contents: read`, no secrets, `persist-credentials: false`, the build-file gate first); the owner's yes on PR #281 covers it.
 
 Never on a developer Mac or the host. Out of scope and not approved: any NuGet package, `dotnet
 tool`, `dnx`, workloads, `dotnet watch`, `dev-certs`, ASP.NET Core hosting in CI beyond in-process
