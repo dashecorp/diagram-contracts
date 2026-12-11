@@ -38,6 +38,13 @@ export type FlowDifference = {
 
 export type DesignedFlow = { contract: SequenceContract; pilot: boolean }
 
+/**
+ * One designed flow's result in one app's run: its log matched the diagram, did not (a difference, an empty or
+ * unreadable log), or the app wrote no log for it (a failure for a pilot flow, only counted for the others).
+ */
+export type FlowOutcome = 'matches the diagram' | 'does not match the diagram' | 'no log'
+export type FlowResult = { flow: string; pilot: boolean; outcome: FlowOutcome }
+
 /** One entry of an app's log directory; text is null for anything but a regular file. */
 export type LogEntry = { name: string; text: string | null }
 
@@ -237,9 +244,10 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
     mode: FlowMode,
     dir: string,
     entries: LogEntry[] | null,
-  ): { lines: string[]; failed: boolean } {
+  ): { lines: string[]; failed: boolean; results: FlowResult[] } {
     const lines: string[] = []
     const tested = new Set<string>()
+    const differing = new Set<string>()
     const byFlow = new Map(designed.map((flow) => [flow.contract.flow, flow.contract]))
     if (entries === null) lines.push(`FLOWS ${app}: ${dir} does not exist`)
 
@@ -262,13 +270,16 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
       } catch (error) {
         if (!(error instanceof FlowLogError)) throw error
         lines.push(`FLOWS ${app} ${flow}: ${error.message}`)
+        differing.add(flow)
         continue
       }
       if (records.length === 0) {
         lines.push(`FLOWS ${app} ${flow}: the log records nothing`)
+        differing.add(flow)
         continue
       }
       for (const difference of compareFlow(contract, records, mode)) {
+        differing.add(flow)
         lines.push(
           `FLOWS ${app} ${flow}: record ${difference.position}: the diagram expects ` +
             `${difference.expected}, recorded ${difference.recorded}`,
@@ -284,7 +295,11 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
     }
     const failed = lines.length > 0
     lines.push(`design vs tests: ${app} flows ${tested.size}/${designed.length}`)
-    return { lines, failed }
+    const results = designed.map(({ contract: { flow }, pilot }): FlowResult => ({
+      flow, pilot,
+      outcome: !tested.has(flow) ? 'no log' : differing.has(flow) ? 'does not match the diagram' : 'matches the diagram',
+    }))
+    return { lines, failed, results }
   }
 
   return { compareFlow, checkAppFlows }

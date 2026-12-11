@@ -13,7 +13,9 @@ import {
   loadFlows,
   parseFlowArgs,
   readFlowLog,
+  reportLines,
   type FlowMode,
+  type FlowOutcome,
   type FlowRecord,
 } from './flows.ts'
 import type { FlowRecorder } from '../../apps/node/src/commons/index.ts'
@@ -29,6 +31,11 @@ function logText(flow: string, lines: Line[]): string {
     .map(([sender, receiver, kind, name, publication], index) =>
       `${JSON.stringify({ flow, seq: index + 1, sender, receiver, kind, name, publication })}\n`)
     .join('')
+}
+
+/** Each designed flow's result, in the diagrams' order: the outcomes given, and `no log` for every other flow. */
+function results(outcomes: Record<string, FlowOutcome>) {
+  return designed.map(({ contract: { flow }, pilot }) => ({ flow, pilot, outcome: outcomes[flow] ?? 'no log' }))
 }
 
 function diagram(flow: string): SequenceContract {
@@ -244,7 +251,22 @@ test('G5: every pilot log matching its diagram passes, and a missing non-pilot l
     { name: 'duplicate-hold.jsonl', text: logText('duplicate-hold', DUPLICATE_HOLD) },
     { name: 'place-on-hold.jsonl', text: logText('place-on-hold', PLACE_ON_HOLD_HTTP) },
   ])
-  assert.deepEqual(result, { lines: ['design vs tests: node flows 3/7'], failed: false })
+  const matches = 'matches the diagram'
+  assert.deepEqual(result, {
+    lines: ['design vs tests: node flows 3/7'],
+    failed: false,
+    results: results({ 'add-book-instance': matches, 'duplicate-hold': matches, 'place-on-hold': matches }),
+  })
+  assert.deepEqual(reportLines('node', result), [
+    'G5 node add-book-instance: matches the diagram',
+    'G5 node cancel-hold: no log',
+    'G5 node checkout-and-return: no log',
+    'G5 node duplicate-hold: matches the diagram',
+    'G5 node expire-holds: no log',
+    'G5 node place-on-hold: matches the diagram',
+    'G5 node register-overdue: no log',
+    'G5 node: passed',
+  ])
 })
 
 test('G5: a pilot flow without a log fails', () => {
@@ -258,7 +280,9 @@ test('G5: a pilot flow without a log fails', () => {
       'design vs tests: node flows 1/7',
     ],
     failed: true,
+    results: results({ 'place-on-hold': 'matches the diagram' }),
   })
+  assert.equal(reportLines('node', result).at(-1), 'G5 node: failed')
 })
 
 test('G5: an empty log, an unknown flow, a malformed log, a difference and a stray file each fail', () => {
@@ -282,6 +306,12 @@ test('G5: an empty log, an unknown flow, a malformed log, a difference and a str
       'design vs tests: dotnet flows 3/7',
     ],
     failed: true,
+    // The empty and the malformed log count as tested, and as not matching; a stray file is no flow's log.
+    results: results({
+      'add-book-instance': 'does not match the diagram',
+      'duplicate-hold': 'does not match the diagram',
+      'place-on-hold': 'does not match the diagram',
+    }),
   })
 })
 
@@ -295,6 +325,7 @@ test('G5: an app named on the command line whose log directory does not exist fa
       'design vs tests: dotnet flows 0/7',
     ],
     failed: true,
+    results: results({}),
   })
 })
 
@@ -342,13 +373,21 @@ test('G5: the web participants are those of the web row in layers.md', () => {
   assert.deepEqual([...WEB_PARTICIPANTS], ['patronprofile'])
 })
 
-test('G5: the command line takes --logs once and each app once with a mode', () => {
+test('G5: the command line takes --logs once, each app once with a mode, and --report at most once', () => {
   assert.deepEqual(parseFlowArgs(['--logs', 'out', '--app', 'node=full', '--app', 'dotnet=from-use-case']), {
     logs: 'out',
     apps: [{ app: 'node', mode: 'full' }, { app: 'dotnet', mode: 'from-use-case' }],
   })
-  const usage = 'usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...]'
+  assert.deepEqual(parseFlowArgs(['--logs', 'out', '--report', 'flows.txt', '--app', 'node=full']), {
+    logs: 'out',
+    apps: [{ app: 'node', mode: 'full' }],
+    report: 'flows.txt',
+  })
+  const usage = 'usage: node tools/verify/flows.ts --logs <dir> --app <app>=full|from-use-case [--app ...] [--report <file>]'
   for (const args of [
+    ['--logs', 'out', '--app', 'node=full', '--report'],
+    ['--logs', 'out', '--app', 'node=full', '--report', ''],
+    ['--logs', 'out', '--app', 'node=full', '--report', 'a', '--report', 'b'],
     ['--app', 'node=full'],
     ['--logs', 'out'],
     ['--logs', 'out', '--app', 'node=partial'],
