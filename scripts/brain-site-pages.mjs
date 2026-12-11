@@ -186,7 +186,8 @@ const INTERACTION = /^(?:click\s+[^\s\-=.<>]|(?:links?|properties|details)\s+[^\
 export function interactionLines(lines) {
   return lines.flatMap((line, index) => {
     if (/^\s*%%/.test(line)) return [];
-    const statements = line.split(';').map((s) => s.trim());
+    // A quoted label is text, not a statement: `a["Receipt; details follow: paid"]` holds no command.
+    const statements = line.replace(/"[^"]*"/g, '""').split(';').map((s) => s.trim());
     return /\bclick\b/i.test(line) || statements.some((s) => INTERACTION.test(s)) ? [index] : [];
   });
 }
@@ -309,6 +310,8 @@ export const GATES = {
   G2: { name: 'G2 layers', checker: 'tools/verify/g2-layers.ts', port: 'Node' },
   G3: { name: 'G3 events', checker: 'tools/verify/g3-events.ts', port: 'Node' },
   G4: { name: 'G4 data', checker: 'tools/verify/g4-data.ts', port: 'Node' },
+  G6: { name: 'G6 clones', checker: 'tools/verify/g6-clones.ts', port: 'Node' },
+  G8: { name: 'G8 standards', checker: 'tools/verify/g8-standards.ts', port: 'Node' },
   G5: { name: 'G5 flows', checker: 'tools/verify/flows.ts', port: 'Node and C#' },
   DOTNET: { name: 'DOTNET', checker: 'tools/verify/dotnet-extract.ts', port: 'C#' },
   PARITY: { name: 'PARITY', checker: 'tools/verify/test-parity.ts', port: 'Node and C#' },
@@ -336,7 +339,10 @@ const DOTNET_SUMMARY = /^DOTNET: ([0-9]+) violation\(s\); PARITY: ([0-9]+) viola
 const SUMMARY_PREFIX = /^(?:G[0-9]+|DOTNET|PARITY)\s*:/;
 const EDGE_ROW = /^design vs code: (?:(dotnet) )?([a-z0-9-]+) ([0-9]+)\/([0-9]+) edges built(?: \(([1-9][0-9]*) not designed\))?$/;
 // A violation line of a gate: `<gate> <file>:<line>: <message>` (tools/verify/engine/report.ts).
-const DETAIL = /^(G1|G2|G3|G4|G6|G8|DOTNET) \S+:[0-9]+: (.*)$/;
+// A file name may hold spaces. Any line that starts with a gate name and a space is a violation line and must have
+// this form, so a line of another gate (G5, G7) or of another shape is refused rather than ignored.
+const DETAIL = /^(G1|G2|G3|G4|G6|G8|DOTNET) (.+?):([0-9]+): (.*)$/;
+const DETAIL_PREFIX = /^(?:G[0-9]+|DOTNET) /;
 // PARITY's one informational line; every other `PARITY ` line is one discrepancy record (engine/report.ts).
 const PARITY_SKIPPED = /^PARITY skipped [0-9]+ Node tests with computed names$/;
 // A C# violation that names its diagram (engine/dotnet-extraction.ts `judge`): "<kind> edge not in <diagram>: <edge>"
@@ -391,9 +397,10 @@ export function parseVerify(text, { contracts } = {}) {
       continue;
     }
     const detail = DETAIL.exec(line);
+    if (!detail && DETAIL_PREFIX.test(line)) fail(`a malformed violation line: ${JSON.stringify(line.slice(0, 80))}`);
     if (detail) {
       add(detail[1]);
-      const named = detail[1] === 'DOTNET' ? DOTNET_NAMED.exec(detail[2])?.[1] : undefined;
+      const named = detail[1] === 'DOTNET' ? DOTNET_NAMED.exec(detail[4])?.[1] : undefined;
       if (named) dotnetNamed.set(named, (dotnetNamed.get(named) ?? 0) + 1);
       continue;
     }
@@ -516,6 +523,9 @@ function contractBody(file, text, page, facts, { commit, pageOf, after }) {
   const h1 = lines.findIndex((line, index) => index > fmEnd && /^# /.test(line));
   if (h1 < 0) throw new Error(`${file}: no "# " heading`);
   const all = contractBlocks(lines, file);
+  // The page starts at the H1, so a diagram above it would be counted but not shown.
+  const above = all.find(({ start }) => start < h1);
+  if (above) throw new Error(`${file}: the diagram at line ${above.start + 1} is above the page heading, so the page would not show it`);
   const blocks = new Map(all.map((block) => [block.start, block]));
   const out = [''];
   const marked = all.flatMap(({ name }) => (name ? [name] : []));
@@ -700,11 +710,15 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
   }
 
   const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${result.violations.has(gate) ? plural(result.violations.get(gate), 'violation') : (gate === 'G5' ? 'not run here; runs in the `ci` workflow after the app tests' : 'not in this run')} |`);
-  const dotnetAll = result.violations.get('DOTNET') ?? 0;
+  // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, and DOTNET as a whole) still show here when
+  // they count any violation, so the summary never says "no violations" while the report has some.
+  const others = ['G6', 'G8', 'DOTNET', 'PARITY'].filter((g) => result.violations.get(g) > 0)
+    .map((g) => `${g} ${plural(result.violations.get(g), 'violation')}`).join(', ');
+  const elsewhere = others ? `; other gates with violations in this run: ${others} (see Gates)` : '';
   const flowchartStatus = rows.some((r) => r.includes('(failing)'))
-    ? 'enforced; a contract marked failing has violations naming it in this run'
-    : dotnetAll
-      ? `all four enforced, none with a violation naming it in this run; the C# app has ${plural(dotnetAll, 'DOTNET violation')} (see Gates)`
+    ? `enforced; a contract marked failing has violations naming it in this run${elsewhere}`
+    : others
+      ? `all four enforced, none with a violation naming it in this run${elsewhere}`
       : 'all four enforced, with no violations in this run';
   out.set(CONTRACTS_INDEX, [
     '# Contracts', '',

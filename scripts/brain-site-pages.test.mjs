@@ -272,7 +272,7 @@ const PILOTS = ['add-book-instance', 'duplicate-hold', 'place-on-hold'];
 function contractsFixture(t, verify = VERIFY) {
   const f = fixture(t);
   for (const path of ['docs/architecture', 'tools/verify/g1-modules.ts', 'tools/verify/g2-layers.ts', 'tools/verify/g3-events.ts',
-    'tools/verify/g4-data.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts',
+    'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts',
     'apps/node/test/flows', 'apps/dotnet/tests/Library.Tests/Flows']) {
     cpSync(join(ROOT, path), join(f.root, path), { recursive: true });
   }
@@ -363,6 +363,51 @@ test('a pilot flow with one flow test file missing shows only the file that exis
   assert.match(pilot, /\| G5 result \| Not run in this site workflow/);
   assert.doesNotMatch(pilot, /C# test|Node and C#/);
   assert.match(f.page('contracts/index.md'), /\(flows\/place-on-hold\.md\) \| Pilot \(`pilot: yes`\) \| Node \|/);
+});
+
+test('a G8 or G6 violation shows in the index Gates table, and the summary does not say "no violations"', (t) => {
+  const verify = VERIFY.replace('G8: 0 violation(s)', 'G8: 1 violation(s)').replace('G6: 0 violation(s)', 'G6: 2 violation(s)')
+    .replace('contracts: 13 parsed', 'contracts: 13 parsed\nG6 apps/node/src/a.ts:3: a clone\nG6 apps/node/src/b.ts:4: a clone\nG8 apps/node/src/example.ts:2: unused export');
+  const f = contractsFixture(t, verify);
+  f.generate();
+  const index = f.page('contracts/index.md');
+  assert.match(index, /^\| G6 \(Node\) \| \[`tools\/verify\/g6-clones\.ts`\]\([^)]*\) \| 2 violations \|$/m);
+  assert.match(index, /^\| G8 \(Node\) \| \[`tools\/verify\/g8-standards\.ts`\]\([^)]*\) \| 1 violation \|$/m);
+  assert.match(index, /^Status: all four enforced, none with a violation naming it in this run; other gates with violations in this run: G6 2 violations, G8 1 violation \(see Gates\)\. /m);
+  assert.doesNotMatch(index, /with no violations in this run/);
+  const clean = contractsFixture(t);
+  clean.generate();
+  assert.match(clean.page('contracts/index.md'), /^\| G8 \(Node\) \| [^\n]* \| 0 violations \|$/m);
+});
+
+test('a violation line with a space in its file name is counted, not ignored', (t) => {
+  const spaced = 'G3 apps/node/src/late fees.ts:17: event not in events';
+  const f = contractsFixture(t, `${VERIFY}\n${spaced}`);
+  assert.throws(f.generate, /1 G3 violation line\(s\), but the summary counts 0/);
+  const g = contractsFixture(t, `${VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)')}\n${spaced}`);
+  g.generate();
+  assert.ok(g.page('contracts/events.md').includes('| Status | Enforced, failing in this run: G3 1 violation |'));
+  for (const line of ['G3 apps/node/src/a.ts: no line number', 'G5 apps/node/src/a.ts:1: a flow', 'DOTNET something odd']) {
+    assert.throws(() => parseVerify(`${VERIFY}\n${line}`), /a malformed violation line/, line);
+  }
+});
+
+test('a contract diagram above the page heading fails the build, so a page never shows Enforced without its diagram', (t) => {
+  const f = contractsFixture(t);
+  const text = layersText(f);
+  const fence = text.indexOf('```mermaid');
+  const end = text.indexOf('```\n', fence + 3) + 4;
+  writeFileSync(layersFile(f), text.replace('# Layers\n', '').replace(text.slice(fence, end), `${text.slice(fence, end)}\n# Layers\n`));
+  assert.throws(f.generate, /layers\.md: the diagram at line \d+ is above the page heading/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a quoted label with a semicolon and a command word is text, not a statement', (t) => {
+  assert.deepEqual(interactionLines(['  a["Receipt; details follow: paid"] --> b', '  c["x; link y: z"] --> d']), []);
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).concat('\n```mermaid\nflowchart LR\n  a["Receipt; details follow: paid"] --> b\n```\n'));
+  f.generate();
+  assert.match(f.page('contracts/layers.md'), /Receipt; details follow: paid/);
 });
 
 test('a non-pilot flow with flow test files says only what the flag establishes', (t) => {
