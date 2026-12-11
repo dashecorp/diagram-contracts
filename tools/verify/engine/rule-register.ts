@@ -27,7 +27,7 @@ CS-collection-expressions CS-params-span CS-unreadable-code CS-internals CS-sync
 CS-reflection CS-sql-placement`)
 
 register('DOCS', 'design', `DOCS-frontmatter DOCS-links DOCS-decisions DOCS-generated DOCS-line-numbers DOCS-freshness DOCS-diagrams
-DOCS-fields DOCS-scope DOCS-current DOCS-exists DOCS-blocks`)
+DOCS-fields DOCS-scope DOCS-current DOCS-exists DOCS-blocks DOCS-guide`)
 
 export const ruleIds = identities.map(rule => rule.id)
 const kinds = new Map(identities.map(({ id, kind }) => [id, kind]))

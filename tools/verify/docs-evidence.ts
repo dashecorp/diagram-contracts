@@ -2,11 +2,13 @@
 // counts only if the CI run's own test report shows it passed. Reading the test file (docs-standard.ts) stays as a
 // fast pre-check; this reads the JUnit report node:test's built-in reporter writes in ci.yml's Tests step, so a test
 // that skipped itself, was marked todo, failed or did not run at all is caught whatever its source looks like.
+// Slice 3b (issue #252): every step of a draft or current guide is a test in docs-guides.test.ts, and must be passed in
+// the same report, so a runner that skips a step, or a step that failed, fails here too.
 // Plain Node, no package (ADR 0002).
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { decisionTests, singleOption, type DecisionTest, type DocsViolation } from './docs-standard.ts'
+import { decisionTests, GUIDE_RUNNER, guideSteps, singleOption, type DecisionTest, type DocsViolation } from './docs-standard.ts'
 
 export type Outcome = 'passed' | 'skipped' | 'todo' | 'failed'
 
@@ -48,32 +50,44 @@ export function junitOutcomes(xml: string, repo: string): Map<string, Outcome[]>
   return outcomes
 }
 
+/** A test that must have passed: one a current decision names, or a guide step (`step`) the runner defines. */
+export type ProvenTest = DecisionTest & { step?: true }
+
 /** Each named test that the report does not show as passed: absent, or any run of it skipped, todo or failed. */
-export function evidenceProblems(named: DecisionTest[], outcomes: Map<string, Outcome[]>): DocsViolation[] {
+export function evidenceProblems(named: ProvenTest[], outcomes: Map<string, Outcome[]>): DocsViolation[] {
   const problems: DocsViolation[] = []
-  for (const { doc, line, file, title } of named) {
+  for (const { doc, line, file, title, step } of named) {
     const runs = outcomes.get(`${file} > ${title}`) ?? []
     const bad = runs.find(outcome => outcome !== 'passed')
-    const message = !runs.length ? `names a test this run's report does not hold (not run, renamed, or a test with subtests): ${file} > ${title}`
-      : bad ? `names a test this run reports as ${bad}, not passed: ${file} > ${title}` : undefined
-    if (message) problems.push({ rule: 'DOCS-current', file: doc, line, message })
+    const message = step
+      ? !runs.length ? `this run's report does not hold the guide step (not run by ${file}): ${title}`
+        : bad ? `this run reports the guide step as ${bad}, not passed: ${title}` : undefined
+      : !runs.length ? `names a test this run's report does not hold (not run, renamed, or a test with subtests): ${file} > ${title}`
+        : bad ? `names a test this run reports as ${bad}, not passed: ${file} > ${title}` : undefined
+    if (message) problems.push({ rule: step ? 'DOCS-guide' : 'DOCS-current', file: doc, line, message })
   }
   return problems
+}
+
+/** Every step of the draft and current guides, as the test the runner defines for it. */
+export function guideTests(repo: string): ProvenTest[] {
+  return guideSteps(repo).map(({ doc, line, title }) => ({ doc, line, file: GUIDE_RUNNER, title, step: true }))
 }
 
 /** The lines the CI step prints: one per problem and a count. An empty report is a problem in itself. */
 export function evidenceReport(repo: string, xml: string): { lines: string[]; exitCode: number } {
   const outcomes = junitOutcomes(xml, repo)
   const named = decisionTests(repo)
-  const problems = evidenceProblems(named, outcomes)
+  const steps = guideTests(repo)
+  const problems = evidenceProblems([...named, ...steps], outcomes)
   const lines = problems.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
   const cases = [...outcomes.values()].reduce((sum, runs) => sum + runs.length, 0)
   if (cases === 0) lines.push('DOCS evidence: the report holds no test case; was it written by the Tests step?')
-  lines.push(`DOCS evidence: ${problems.length} problem(s) for ${named.length} named test(s) in ${cases} reported test case(s)`)
+  lines.push(`DOCS evidence: ${problems.length} problem(s) for ${named.length} named test(s) and ${steps.length} guide step(s) in ${cases} reported test case(s)`)
   return { lines, exitCode: problems.length || cases === 0 ? 1 : 0 }
 }
 
-/** `--junit <report>`: the named tests against a node:test JUnit report. Exit 1 on any problem, 2 on misuse. */
+/** `--junit <report>`: the named tests and guide steps against a node:test JUnit report. Exit 1 on any problem, 2 on misuse. */
 if (import.meta.main) {
   const junit = singleOption('--junit', 'Usage: node tools/verify/docs-evidence.ts --junit <node:test JUnit report>')
   if (junit !== undefined) {

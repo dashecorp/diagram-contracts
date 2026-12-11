@@ -113,7 +113,7 @@ test('slice 2b: only current decisions name tests to prove; drafts and other kin
     assert.deepEqual(evidenceReport(root, xml), {
       lines: [
         "DOCS docs/adr/current.md:6: names a test this run's report does not hold (not run, renamed, or a test with subtests): apps/node/test/y.test.ts > b",
-        'DOCS evidence: 1 problem(s) for 2 named test(s) in 1 reported test case(s)',
+        'DOCS evidence: 1 problem(s) for 2 named test(s) and 0 guide step(s) in 1 reported test case(s)',
       ],
       exitCode: 1,
     })
