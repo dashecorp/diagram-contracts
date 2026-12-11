@@ -4,15 +4,20 @@
     "README.md": {
       "title": "Library: a modular monolith in Node and C#",
       "kind": "guide",
-      "status": "draft",
+      "status": "current",
       "owner": "lead",
       "describes": [
         "package.json",
         "apps/node/src/main.ts",
         "apps/dotnet/src/Library/Main.cs",
+        "apps/dotnet/Directory.Build.props",
+        "apps/dotnet/global.json",
+        "demo/duplicate-hold.html",
         "tools/verify/all.ts",
+        "tools/verify/docs-generators.ts",
         "tools/verify/dotnet-build-files.ts",
-        "tools/verify/expected-tests.json"
+        "tools/verify/expected-tests.json",
+        "tools/verify/flows.ts"
       ]
     },
     "PRINCIPLES.md": {
