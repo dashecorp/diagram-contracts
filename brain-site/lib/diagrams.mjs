@@ -1,7 +1,7 @@
 // Mermaid diagrams for the brain site, drawn as SVG at build time (kit 1.4.0, option B of the Mermaid security
 // review). The Mermaid code in the brain's Markdown stays the only source. This file is the content gate's part:
 // each ```mermaid fence becomes <sha256>.mmd. Only flowchart, graph and sequenceDiagram are allowed; init directives,
-// front matter, click, href, link and callback lines, shape data (`@{`, which is how image and icon shapes are
+// front matter, click, href, link, callback and actor-menu statements, shape data (`@{`, which is how image and icon shapes are
 // written), url(), HTML tags other than <br> and javascript: are refused. In the page, the fence becomes a light and a
 // dark picture and a "Diagram source" block with the exact code, its file and its revision. The SVG gate is in
 // svg-gate.mjs.
@@ -13,6 +13,45 @@ export const DIAGRAM_TYPES = { flowchart: 'Flowchart', graph: 'Flowchart', seque
 export const MAX_SOURCE = 50000; // Mermaid's default maxTextSize
 export const DIAGRAM_DIR = 'static/diagrams';
 export const SVG_NAME_RE = /^([0-9a-f]{64})-(light|dark)\.svg$/;
+
+// Fenced code blocks as CommonMark reads them (0.31, section 4.5), the one helper every gate step uses (kit 1.4.4).
+// An opener is three or more backticks or tildes at the start of a line (see below), then the info string. A backtick
+// opener whose info string holds a backtick is not a fence in CommonMark but a paragraph, while a looser reader could
+// take it for one; the kit refuses such a line rather than guess. A closer is the same character, at least as long
+// as the opener, with only spaces or tabs after it. A fence left open runs to the end of the text.
+// The kit models top-level fences only. Inside a list item or a block quote, where a fence opens and closes depends
+// on the container's indentation, and a gate that guessed wrong would leave raw HTML unescaped. So outside a fence,
+// a fence marker after a list marker or ">", or after any indentation (a fence at list depth, or a fence line in an
+// indented code block), fails the build. A fence the kit accepts opens at the start of a line, where CommonMark
+// reads it at the top level, and closes with up to three spaces in, as CommonMark's does.
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const CONTAINER_FENCE_RE = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|>[ \t]?)+(`{3,}|~{3,})/;
+const INDENTED_FENCE_RE = /^[ \t]+(`{3,}|~{3,})/;
+export function fenceOpen(line, where = 'a line') {
+  if (CONTAINER_FENCE_RE.test(line)) throw new Error(`${where}: a code fence in a list item or a block quote is refused (the kit reads fences at the top level only; move the code block out of the list or quote)`);
+  if (INDENTED_FENCE_RE.test(line)) throw new Error(`${where}: an indented code fence line is refused (the kit reads fences at the top level only; start the fence at the beginning of the line)`);
+  const m = FENCE_RE.exec(line);
+  if (!m) return null;
+  if (m[1][0] === '`' && m[2].includes('`')) throw new Error(`${where}: a line that starts with backticks and has a backtick after them is refused (CommonMark does not read it as a code fence; write the inline code elsewhere in the line or use a ~~~ fence)`);
+  return { fence: m[1], info: m[2] };
+}
+export function fenceCloses(line, fence) {
+  const m = FENCE_RE.exec(line);
+  return !!m && m[1][0] === fence[0] && m[1].length >= fence.length && /^[ \t]*\r?$/.test(m[2]);
+}
+// For each line of a text, whether it belongs to a fenced code block (its opener, content or closer).
+export function codeLines(text, lineOffset = 0) {
+  let fence = null;
+  return text.split('\n').map((line, i) => {
+    if (fence) {
+      if (fenceCloses(line, fence)) fence = null;
+      return true;
+    }
+    const o = fenceOpen(line, `line ${i + 1 + lineOffset}`);
+    if (o) fence = o.fence;
+    return !!o;
+  });
+}
 const MARK = 'KITDIAGRAM-';
 
 // What is wrong with one diagram's source, or [] when it may be drawn.
@@ -25,10 +64,25 @@ export function diagramProblems(src) {
   if (first === undefined) problems.push('no diagram');
   else if (/^\s*---\s*$/.test(first)) problems.push('front matter (config is the kit\'s)');
   else if (!/^\s*(flowchart|graph|sequenceDiagram)(?=\s|;|$)/.test(first)) problems.push(`type ${JSON.stringify(first.trim().split(/[\s;]/)[0].slice(0, 40))} is not one of ${Object.keys(DIAGRAM_TYPES).join(', ')}`);
+  // Mermaid ends a statement at a newline or a ";", so each statement is checked, not only each line. In a flowchart
+  // a quoted label is one token, so its text is blanked first; in a sequence diagram a message ends at ";" even
+  // inside quotes, so nothing is blanked there.
+  const flow = /^\s*(flowchart|graph)(?=\s|;|$)/.test(first ?? '');
+  const STATEMENT_RE = /^\s*(click|links?|callback|properties|details|href)(?=\s|$)/i;
+  // Statements whose values are CSS. A CSS escape (\75rl( for url() would hide a word from the checks below, so a
+  // backslash in one is refused (kit 1.4.4); the SVG gate refuses one in the drawn CSS too.
+  const CSS_STATEMENT_RE = /^\s*(style|classDef|linkStyle)(?=\s|$)/i;
+  for (const [i, line] of lines.entries()) {
+    if (/^\s*%%/.test(line)) continue;
+    for (const s of (flow ? line.replace(/"[^"\n]*"/g, '""') : line).split(';')) {
+      const k = STATEMENT_RE.exec(s);
+      if (k) problems.push(`line ${i + 1}: a ${k[1].toLowerCase()} statement (links, clicks, callbacks and actor menus are refused)`);
+      const c = CSS_STATEMENT_RE.exec(s);
+      // The whole line, quotes included: a quoted value is blanked above, but still reaches the drawn CSS.
+      if (c && line.includes('\\')) problems.push(`line ${i + 1}: a backslash in a ${c[1]} statement (CSS escapes are refused)`);
+    }
+  }
   const RULES = [
-    [/^\s*click\s/i, 'a click line'],
-    [/^\s*links?\s/i, 'a link or links line'],
-    [/^\s*(properties|details)\s/i, 'an actor menu line'],
     [/\bhref\b/i, 'an href'],
     [/\bcall\s+[A-Za-z_$]/i, 'a callback'],
     [/@\{/, 'shape data (@{ … }: image and icon shapes)'],
@@ -51,7 +105,7 @@ export function altOf(src) {
   return t.replace(/[[\]\\<>`*_]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
-// Takes each ```mermaid fence (at most three spaces in, info string exactly "mermaid") out of a page body and puts a
+// Takes each ```mermaid fence (at the start of a line, info string exactly "mermaid") out of a page body and puts a
 // placeholder line in its place. Fences of any other language, and anything inside them, are left alone. An
 // unclosed mermaid fence is refused. lineOffset is the number of lines before the body (the dropped frontmatter).
 // A page generated from another file names a diagram's real source on the line right before its fence:
@@ -72,31 +126,28 @@ export function extractDiagrams(body, lineOffset = 0) {
   const lines = body.split('\n');
   const out = [], diagrams = [];
   let fence = null, origin = null;
-  const isMermaid = (m) => m && /^\s*mermaid\s*$/.test(m[2]) && !(m[1][0] === '`' && m[2].includes('`'));
+  const isMermaid = (o) => o && /^\s*mermaid\s*$/.test(o.info);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (fence) {
-      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) fence = null;
+      if (fenceCloses(line, fence)) fence = null;
       out.push(line);
       continue;
     }
+    const where = `line ${i + 1 + lineOffset}`;
+    const m = fenceOpen(line, where);
     if (/^\s*<!--\s*diagram-source\b/i.test(line)) {
       const o = ORIGIN_RE.exec(line);
       const parsed = o ? parseOrigin(o[1]) : null;
-      if (!parsed) throw new Error(`line ${i + 1 + lineOffset}: the diagram-source marker is not <!-- diagram-source: <repository path>[#L<line>] --> with a plain relative path`);
-      if (!isMermaid(/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i + 1] ?? ''))) throw new Error(`line ${i + 1 + lineOffset}: a diagram-source marker must be directly before a mermaid fence`);
+      if (!parsed) throw new Error(`${where}: the diagram-source marker is not <!-- diagram-source: <repository path>[#L<line>] --> with a plain relative path`);
+      if (!isMermaid(fenceOpen(lines[i + 1] ?? '', `line ${i + 2 + lineOffset}`))) throw new Error(`${where}: a diagram-source marker must be directly before a mermaid fence`);
       origin = parsed;
       continue;
     }
     if (isMermaid(m)) {
-      const open = m[1];
+      const open = m.fence;
       let j = i + 1;
-      while (j < lines.length) {
-        const c = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[j]);
-        if (c && c[1][0] === open[0] && c[1].length >= open.length) break;
-        j++;
-      }
+      while (j < lines.length && !fenceCloses(lines[j], open)) j++;
       if (j >= lines.length) throw new Error(`line ${i + 1 + lineOffset}: a mermaid fence is not closed`);
       const source = lines.slice(i + 1, j).join('\n');
       diagrams.push({ line: i + 1 + lineOffset, source, fence: open, hash: sha256(source), origin });
@@ -105,7 +156,7 @@ export function extractDiagrams(body, lineOffset = 0) {
       i = j;
       continue;
     }
-    if (m) fence = m[1];
+    if (m) fence = m.fence;
     out.push(line);
   }
   return { body: out.join('\n'), diagrams };
@@ -125,10 +176,14 @@ export function diagramMarkup(d, file, { source, revision, linkFor }) {
   const from = sourceOf(d, source);
   const link = linkFor ? linkFor(from) : null;
   const view = link ? ` · [View the file](${link})` : '';
+  // Kit 1.4.4: a plain link to each picture, so a wide diagram can be opened on its own and zoomed in the browser.
+  // assets/custom.scss shows the one for the reader's colour scheme, as it does for the pictures. Opened on its own,
+  // an SVG gets the /static/diagrams/* policy of headers.mjs (no script, nothing loaded) and nosniff.
+  const full = ['light', 'dark'].map((t) => `[Open full size](${rel}${DIAGRAM_DIR}/${d.hash}-${t}.svg)`).join(' ');
   return [
     `![${alt}](${rel}${DIAGRAM_DIR}/${d.hash}-light.svg)![${alt}](${rel}${DIAGRAM_DIR}/${d.hash}-dark.svg)`,
     '',
-    `Diagram source: \`${from.path.replace(/`/g, '')}\`${from.line ? `, line ${from.line}` : ''}${at}${view}`,
+    `Diagram source: \`${from.path.replace(/`/g, '')}\`${from.line ? `, line ${from.line}` : ''}${at}${view} · ${full}`,
     '',
     `${d.fence}mermaid`,
     d.source,

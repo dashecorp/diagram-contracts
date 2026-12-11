@@ -25,7 +25,11 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname, relative, sep, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { extractDiagrams, putDiagrams, diagramProblems, typeOf, sourceLink, sourceOf, REVISION_RE, DIAGRAM_DIR, SVG_NAME_RE, ORIGIN_PATH_RE } from './diagrams.mjs';
+import { extractDiagrams, putDiagrams, diagramProblems, typeOf, sourceLink, sourceOf, codeLines, REVISION_RE, DIAGRAM_DIR, SVG_NAME_RE, ORIGIN_PATH_RE } from './diagrams.mjs';
+
+// The one CommonMark fence helper (kit 1.4.4). It lives in diagrams.mjs, which imports nothing of the gate's, so the
+// SVG and output gates can use that file without loading this one.
+export { fenceOpen, fenceCloses, codeLines } from './diagrams.mjs';
 
 export const FRONTMATTER_KEYS = ['title', 'tags'];
 export const TAG_RE = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/;
@@ -115,26 +119,15 @@ export function neutraliseLine(line) {
 
 // The body with HTML escaped and remote images and scripted links dropped, outside fenced code blocks.
 export function cleanBody(body) {
-  const lines = body.split('\n');
-  let fence = null;
-  return lines.map((line) => {
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fence) {
-      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && /^ {0,3}(`{3,}|~{3,})\s*\r?$/.test(line)) fence = null;
-      return line;
-    }
-    if (m) { fence = m[1]; return line; }
-    return escapeInline(neutraliseLine(line));
-  }).join('\n');
+  const code = codeLines(body);
+  return body.split('\n').map((line, i) => (code[i] ? line : escapeInline(neutraliseLine(line)))).join('\n');
 }
 
 // The page title: the first `# ` heading outside code, without Markdown marks; else the file name.
 export function titleOf(body, file) {
-  let fence = null;
-  for (const line of body.split('\n')) {
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fence) { if (m && m[1][0] === fence[0]) fence = null; continue; }
-    if (m) { fence = m[1]; continue; }
+  const code = codeLines(body);
+  for (const [i, line] of body.split('\n').entries()) {
+    if (code[i]) continue;
     const h = /^#\s+(.+?)\s*#*\s*\r?$/.exec(line);
     if (h) return h[1].replace(/[`*_]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim();
   }
@@ -205,11 +198,9 @@ export function gatePage(file, text, date = null, info = null) {
 // Relative link targets outside code, as written (anchors and queries kept).
 export function linkTargets(body) {
   const out = [];
-  let fence = null;
-  for (const line of body.split('\n')) {
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fence) { if (m && m[1][0] === fence[0]) fence = null; continue; }
-    if (m) { fence = m[1]; continue; }
+  const code = codeLines(body);
+  for (const [i, line] of body.split('\n').entries()) {
+    if (code[i]) continue;
     for (const l of line.replace(/`[^`]*`/g, '').matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
       const t = l[1];
       if (/^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('/')) continue;
@@ -320,9 +311,14 @@ export function runGate(root, outDir, allow, { dates = {}, site = {}, diagramsDi
     if (DOTDOT_RE.test(file) || file.startsWith('/')) throw new Error(`refusing path ${file}`);
     if (file === 'index.md') throw new Error('index.md is the home page, made by the gate; the allowlist must not name one');
     const src = readFileSync(join(root, file), 'utf8');
-    const ptitle = titleOf(stripFrontmatter(src.replace(/\r\n/g, '\n')), file);
-    if (file === site.home) pages.push({ file: 'index.md', title: ptitle, text: homePage(file, src, title, info), from: file });
-    else pages.push({ file, title: ptitle, text: gatePage(file, src, dates[file] ?? null, info) });
+    // The page first: its diagram step reads the fences with the file's own line numbers.
+    try {
+      const text = file === site.home ? homePage(file, src, title, info) : gatePage(file, src, dates[file] ?? null, info);
+      const ptitle = titleOf(stripFrontmatter(src.replace(/\r\n/g, '\n')), file);
+      pages.push(file === site.home ? { file: 'index.md', title: ptitle, text, from: file } : { file, title: ptitle, text });
+    } catch (e) {
+      throw e.message.startsWith(`${file}, `) || e.message.startsWith(`${file}: `) ? e : new Error(`${file}: ${e.message}`);
+    }
   }
   if (site.home === undefined) pages.push({ file: 'index.md', title, text: indexPage(pages, title) });
   const problems = [];

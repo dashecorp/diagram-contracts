@@ -7,14 +7,21 @@
 //     frame-ancestors there), and X-Frame-Options: DENY for browsers that predate it. Sent as a second policy, it
 //     only adds this one directive: every other directive stays in each page's own <meta> policy, with its hashes;
 //   - X-Content-Type-Options: nosniff;
-//   - for the build-time diagrams in /static/diagrams/* (kit 1.4.0), a second policy that makes an SVG opened on its
-//     own inert: no script, nothing loaded but data: images and fonts, inline styles only. Pages combines it with the
-//     /* rule's, and a browser enforces both. In an <img> an SVG runs no script anyway.
+//   - for the build-time diagrams in /static/diagrams/*, one complete policy that makes an SVG opened on its own
+//     inert: no script, nothing loaded but data: images and fonts, inline styles only, no framing. Kit 1.4.4 first
+//     detaches the policy of the /* rule ("! Content-Security-Policy"; Pages applies rules in file order, so the
+//     detach comes after /*). Before, Pages joined the two policies with a comma, and the live header lost
+//     "default-src 'none'" (seb-source#197): the router in front of Pages re-asserts frame-ancestors, and the comma
+//     put default-src in the same ";" segment as frame-ancestors. Now each directive stands alone between
+//     semicolons. lib/live-headers.mjs checks the live header after a deploy. In an <img> an SVG runs no script anyway.
 // The output gate checks that _headers is exactly this text.
 // Run: node kit/site/lib/headers.mjs <built site folder>
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// The one policy a diagram file gets, whole: what lib/live-headers.mjs expects to read back from the live site.
+export const DIAGRAM_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'";
 
 export const HEADERS = [
   '/*',
@@ -25,7 +32,8 @@ export const HEADERS = [
   '  X-Content-Type-Options: nosniff',
   '',
   '/static/diagrams/*',
-  "  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:",
+  '  ! Content-Security-Policy',
+  `  Content-Security-Policy: ${DIAGRAM_POLICY}`,
   '',
 ].join('\n');
 

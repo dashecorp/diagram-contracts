@@ -8,11 +8,12 @@ import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, readdirSync, exist
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { extractDiagrams, diagramProblems, altOf, sourceLink } from '../lib/diagrams.mjs';
+import { extractDiagrams, diagramProblems, altOf, sourceLink, fenceOpen, fenceCloses, codeLines } from '../lib/diagrams.mjs';
 import { checkSvg, stampSvg, installDiagrams, lockProblems, sizeSvgTag } from '../lib/svg-gate.mjs';
-import { runGate, gatePage, brokenLinks } from '../lib/content-gate.mjs';
+import { runGate, gatePage, brokenLinks, cleanBody, titleOf, linkTargets } from '../lib/content-gate.mjs';
 import { gate, checkHtml } from '../lib/output-gate.mjs';
-import { HEADERS } from '../lib/headers.mjs';
+import { HEADERS, DIAGRAM_POLICY } from '../lib/headers.mjs';
+import { diagramHeaderProblems, checkLive } from '../lib/live-headers.mjs';
 import { POLICY, policyFor } from '../lib/csp.mjs';
 
 const kit = new URL('..', import.meta.url);
@@ -45,13 +46,13 @@ test('diagrams: init directives, front matter, click, href, links, callbacks, sh
     '%%{init: {"securityLevel": "loose"}}%%\nflowchart LR\n  A': /%%\{ directive/,
     'flowchart LR\n  %%{ init: { "theme": "dark" } }%%\n  A': /%%\{ directive/,
     '---\nconfig:\n  securityLevel: loose\n---\nflowchart LR\n  A': /front matter/,
-    'flowchart LR\n  A --> B\n  click A call alert()': /click line/,
-    'flowchart LR\n  A --> B\n  click A "https://evil.example" _blank': /click line/,
+    'flowchart LR\n  A --> B\n  click A call alert()': /click statement/,
+    'flowchart LR\n  A --> B\n  click A "https://evil.example" _blank': /click statement/,
     'flowchart LR\n  A["see href"]': /href/,
     'flowchart LR\n  A --> B\n  call doIt()': /callback/,
-    'sequenceDiagram\n  participant A\n  link A: Dashboard @ https://evil.example': /link or links line/,
-    'sequenceDiagram\n  participant A\n  links A: {"x": "https://evil.example"}': /link or links line/,
-    'sequenceDiagram\n  participant A\n  properties A: {"class": "x"}': /actor menu/,
+    'sequenceDiagram\n  participant A\n  link A: Dashboard @ https://evil.example': /link statement/,
+    'sequenceDiagram\n  participant A\n  links A: {"x": "https://evil.example"}': /links statement/,
+    'sequenceDiagram\n  participant A\n  properties A: {"class": "x"}': /properties statement/,
     'flowchart LR\n  A@{ img: "https://evil.example/x.png", label: "x" }': /shape data/,
     'flowchart LR\n  A@{ icon: "fa:user" }': /shape data/,
     'flowchart LR\n  A:::c\n  classDef c fill:url(http://evil.example/x)': /url\(\)/,
@@ -62,6 +63,90 @@ test('diagrams: init directives, front matter, click, href, links, callbacks, sh
   };
   for (const [src, re] of Object.entries(cases)) assert.match(diagramProblems(src).join('; '), re, src.slice(0, 60));
   assert.deepEqual(diagramProblems('flowchart LR\n  A[one<br>two<br/>three] --> B'), [], '<br> stays allowed');
+});
+
+test('diagrams (1.4.4): each ";" statement is checked, not only the start of a line', () => {
+  const refused = {
+    'flowchart TD\n  a --> b; click a "https://x"': /line 2: a click statement/,
+    'graph TD;a-->b;click a call x()': /click statement/,
+    'flowchart LR\n  a --> b ;  links a: {"x": "https://x"}': /links statement/,
+    'flowchart LR\n  a --> b; callback a': /callback statement/,
+    'sequenceDiagram\n  participant A\n  A->>A: hi; details A: {"x": "y"}': /details statement/,
+    'sequenceDiagram\n  participant A\n  A->>A: "hi; properties A: {}"': /properties statement/,
+    'sequenceDiagram\n  participant A; link A: x @ https://x': /link statement/,
+  };
+  for (const [src, re] of Object.entries(refused)) assert.match(diagramProblems(src).join('; '), re, src);
+  for (const ok of [
+    'sequenceDiagram\n  participant Details\n  participant Book\n  Details->>Book: Get title',
+    'flowchart LR\n  a["x; details x: y"] --> b',
+    'flowchart LR\n  a["one; click b"] --> b; b --> c',
+    'flowchart LR\n  linker --> clicked; detailsPage --> b',
+  ]) assert.deepEqual(diagramProblems(ok), [], ok);
+});
+
+test('CSS escapes (1.4.4): a backslash in a style, classDef or linkStyle statement, or in drawn CSS, is refused', () => {
+  const bs = '\\';
+  for (const src of [
+    `flowchart LR\n  a --> b\n  style a fill:#fff,background-image:${bs}75rl(https://e.example/t.png)`,
+    `flowchart LR\n  a --> b\n  classDef c fill:${bs}75rl(https://e.example/t.png)`,
+    `flowchart LR\n  a --> b; linkStyle 0 stroke:${bs}23f00`,
+    `flowchart LR\n  a --> b\n  style a "fill:${bs}75rl(x)"`,
+  ]) assert.match(diagramProblems(src).join('; '), /backslash in a (style|classDef|linkStyle) statement/, src);
+  assert.deepEqual(diagramProblems('flowchart LR\n  a --> b\n  style a fill:#e8f2f9,stroke:#386783\n  classDef c fill:#fff'), []);
+  const svg = (css) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>${css}</style><rect width="10" height="10"/></svg>`;
+  for (const css of [`rect{fill:${bs}75rl(https://e.example/x)}`, `@${bs}69mport "https://e.example/x.css";`, `@font-face{font-family:x;src:${bs}75rl(https://e.example/f.woff)}`, `rect{content:"${bs}"}`]) {
+    assert.match(checkSvg(svg(css)).join(), /backslash/, css);
+  }
+  assert.match(checkSvg(SVG.replace('<rect ', `<rect style="fill:${bs}75rl(https://e.example/x)" `)).join(), /style>: a backslash/);
+  assert.deepEqual(checkSvg(svg('rect{fill:url(#a);stroke:#386783}')), []);
+});
+
+test('fences (1.4.4): one CommonMark helper; a backtick opener with a backtick in its info string is refused', () => {
+  // ```x`y is a paragraph in CommonMark, so the HTML after it would reach the page unescaped if the gate took it for a
+  // fence. The gate refuses the line.
+  const root = tree({ 'notes/a.md': '# A\n\n```x`y\n<b>bold</b>\n```\n' });
+  assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: join(tmp('d-'), 'd') }), /notes\/a\.md: line 3: a line that starts with backticks/);
+  assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {} }), /notes\/a\.md: line 3: a line that starts with backticks/);
+  assert.throws(() => cleanBody('```x`y\n<b>bold</b>'), /starts with backticks/);
+  assert.throws(() => titleOf('```x`y\n# T', 'a.md'), /starts with backticks/);
+  assert.throws(() => linkTargets('```x`y\n[a](b.md)'), /starts with backticks/);
+  assert.throws(() => extractDiagrams('```x`y\n```mermaid\nflowchart LR\n  A\n```'), /line 1: a line that starts with backticks/);
+  // A tilde fence may have backticks in its info string; inside a fence the line is code.
+  assert.deepEqual(codeLines('~~~x`y\n<b>\n~~~\n<i>'), [true, true, true, false]);
+  assert.deepEqual(codeLines('````\n```x`y\n````\nz'), [true, true, true, false]);
+  // A closer is the same character, at least as long, with only spaces or tabs after it.
+  assert.equal(fenceCloses('```` \t', '```'), true);
+  assert.equal(fenceCloses('``` x', '```'), false);
+  assert.equal(fenceCloses('~~~', '```'), false);
+  assert.equal(fenceCloses('``', '```'), false);
+  assert.equal(fenceCloses('    ```', '```'), false, 'four spaces in is not a closer');
+  assert.deepEqual(fenceOpen('~~~ js `x`'), { fence: '~~~', info: ' js `x`' });
+  assert.equal(fenceOpen('    code'), null);
+  // Fences in containers are refused, not modelled (review of #201, probe k1): a list-item fence closed by an
+  // indented closer would desync the gate, so raw HTML after it would pass unescaped.
+  const k1 = readFileSync(new URL('test/fixtures/fence-in-list.md', kit), 'utf8');
+  const k1root = tree({ 'notes/a.md': k1 });
+  assert.throws(() => runGate(k1root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {} }), /notes\/a\.md: line 6: a code fence in a list item or a block quote is refused/);
+  assert.throws(() => cleanBody(k1), /list item or a block quote/);
+  assert.throws(() => linkTargets(k1), /list item or a block quote/);
+  for (const bad of ['- ```', '* ~~~js', '+ ```', '1. ```', '12) ~~~', '> ```', '>```', '> - ```', '   - ```', '    - ```', '\t- ```', '- > ```']) {
+    assert.throws(() => codeLines(`text\n${bad}\ncode\n${bad.replace(/js$/, '')}`), /list item or a block quote/, JSON.stringify(bad));
+  }
+  for (const bad of [' ```', '  ```', '   ~~~', '    ```', '\t```', '        ~~~ x']) {
+    assert.throws(() => codeLines(`- item\n\n${bad}\ncode`), /indented code fence line/, JSON.stringify(bad));
+  }
+  // Inside a top-level fence, such lines are code and stay allowed; a closer may still be up to three spaces in.
+  assert.deepEqual(codeLines('```\n- ```\n> ~~~\n    ```js\n   ```\n<b>'), [true, true, true, true, true, false]);
+  assert.deepEqual(codeLines('- item\n- `code` and ``` x ``` inline\n> quote'), [false, false, false]);
+  // titleOf and linkTargets no longer close a fence on a shorter or labelled run.
+  assert.equal(titleOf('````\n```js\n# Not the title\n````\n# Title', 'a.md'), 'Title');
+  assert.deepEqual(linkTargets('~~~~\n~~~ x\n[a](in-code.md)\n~~~~\n[b](out.md)'), ['out.md']);
+  const ok = tree({ 'notes/a.md': '# A\n\n````\n```x`y\n<b>code</b>\n````\n\n<b>bold</b>\n' });
+  const out = join(tmp('o-'), 'c');
+  runGate(ok, out, { folders: ['notes'] }, { site: {} });
+  const page = readFileSync(join(out, 'notes', 'a.md'), 'utf8');
+  assert.ok(page.includes('```x`y\n<b>code</b>\n````'), 'code stays byte for byte');
+  assert.ok(page.includes('\n&lt;b>bold&lt;/b>\n'), 'HTML outside code is escaped');
 });
 
 test('diagrams: each mermaid fence is taken out with its line; other fences and their contents are left alone', () => {
@@ -104,12 +189,13 @@ test('diagrams: the content gate writes each .mmd and the list, links home-page 
   assert.equal(list.revision, 'abc1234');
   assert.deepEqual(list.diagrams[sha256(SEQ)], { file: 'notes/a.md', line: 3, type: 'sequenceDiagram' });
   assert.match(readFileSync(join(out, 'index.md'), 'utf8'), new RegExp(`\\(\\./static/diagrams/${sha256(FLOW)}-light\\.svg\\)`), 'home page pictures are linked from the top');
-  assert.match(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /Diagram source: `notes\/a\.md`, line 3 at revision `abc1234`\n/, 'no link without --link');
+  assert.match(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /Diagram source: `notes\/a\.md`, line 3 at revision `abc1234` · \[Open full size\]/, 'no link to the file without --link');
+  assert.doesNotMatch(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /View the file/);
   assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: dia }), /not empty/);
   assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: join(tmp('d-'), 'd'), revision: 'a b' }), /revision/);
   assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: join(tmp('d-'), 'd'), revision: 'abc', link: true }), /sourceUrl/);
   const bad = tree({ 'notes/a.md': `# A\n\n${fence('flowchart LR\n  A --> B\n  click A call x()')}\n` });
-  assert.throws(() => runGate(bad, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: join(tmp('d-'), 'd') }), /notes\/a\.md, line 3: the mermaid diagram is refused: line 3: a click line/);
+  assert.throws(() => runGate(bad, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: join(tmp('d-'), 'd') }), /notes\/a\.md, line 3: the mermaid diagram is refused: line 3: a click statement/);
   const pages = [{ file: 'notes/a.md', text: `![x](../static/diagrams/${sha256(FLOW)}-light.svg) ![y](../static/diagrams/${'0'.repeat(64)}-dark.svg) ![z](../static/diagrams/other.svg)` }];
   assert.deepEqual(brokenLinks(pages, new Map([[sha256(FLOW), {}]])), [`notes/a.md -> ../static/diagrams/${'0'.repeat(64)}-dark.svg`, 'notes/a.md -> ../static/diagrams/other.svg']);
 });
@@ -195,8 +281,89 @@ test('output gate: every SVG is checked, static/diagrams holds only the manifest
 
 test('headers: the diagram folder gets its own restrictive policy; every path keeps the 1.3.2 headers', () => {
   assert.ok(HEADERS.startsWith("/*\n  Referrer-Policy: no-referrer\n  X-Robots-Tag: noindex, nofollow\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n\n"));
-  assert.ok(HEADERS.endsWith("/static/diagrams/*\n  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\n"));
+  assert.ok(HEADERS.endsWith("/static/diagrams/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'\n"));
   assert.equal(HEADERS.split('\n\n').length, 2, 'two rules');
+});
+
+// Cloudflare Pages' _headers rules as its documentation states them (pages/configuration/headers, read 2026-12-11):
+// rules apply in file order, every matching rule adds its headers, a header set twice is joined with ", ", and
+// "! Name" removes what earlier rules added.
+function pagesHeaders(text, path) {
+  const out = new Map();
+  for (const block of text.trim().split(/\n\s*\n/)) {
+    const [pattern, ...lines] = block.split('\n');
+    const re = new RegExp(`^${pattern.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    if (!re.test(path)) continue;
+    for (const line of lines.map((l) => l.trim())) {
+      if (line.startsWith('! ')) { out.delete(line.slice(2).trim().toLowerCase()); continue; }
+      const i = line.indexOf(':');
+      const name = line.slice(0, i).trim().toLowerCase(), value = line.slice(i + 1).trim();
+      out.set(name, out.has(name) ? `${out.get(name)}, ${value}` : value);
+    }
+  }
+  return out;
+}
+// What the live response showed on 2026-12-10 and 2026-12-11 (seb-source#197) is what a layer that cuts the policy at
+// ";", drops the part naming frame-ancestors and appends its own gives for Pages' comma-joined header. The router in
+// front of Pages re-asserts frame-ancestors (plan 3.3 of the public brain plan); this models that observed effect.
+const reassert = (csp) => [...csp.split(';').map((s) => s.trim()).filter((s) => s && !/frame-ancestors/i.test(s)), "frame-ancestors 'none'"].join('; ');
+
+test('headers (1.4.4): a diagram file gets one whole policy through Pages and the router (seb-source#197)', async () => {
+  const before = "/*\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Content-Type-Options: nosniff\n\n/static/diagrams/*\n  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\n";
+  const joined = pagesHeaders(before, '/static/diagrams/x.svg').get('content-security-policy');
+  assert.equal(joined, "frame-ancestors 'none', default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:");
+  assert.equal(reassert(joined), "style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'", 'the live header of #197');
+  const now = pagesHeaders(HEADERS, '/static/diagrams/x.svg');
+  assert.equal(now.get('content-security-policy'), DIAGRAM_POLICY, 'one policy, not joined');
+  assert.equal(now.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(diagramHeaderProblems({ 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff', 'content-security-policy': reassert(now.get('content-security-policy')) }), [], 'the router keeps it whole');
+  assert.equal(pagesHeaders(HEADERS, '/index.html').get('content-security-policy'), "frame-ancestors 'none'", 'pages keep only frame-ancestors');
+  // The post-deploy check: the live header of #197 fails, the fixed one passes.
+  const live = { 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff' };
+  assert.match(diagramHeaderProblems({ ...live, 'content-security-policy': reassert(joined) }).join(), /default-src is null/);
+  assert.match(diagramHeaderProblems({ ...live, 'content-security-policy': joined }).join(), /more than one policy/);
+  assert.match(diagramHeaderProblems({ ...live, 'content-security-policy': `${DIAGRAM_POLICY}; script-src 'self'` }).join(), /extra directive script-src/);
+  assert.match(diagramHeaderProblems({ 'content-type': 'text/html', 'content-security-policy': DIAGRAM_POLICY }).join(), /not image\/svg\+xml.*nosniff/);
+  const h = 'a'.repeat(64);
+  const fake = (responses) => async (url) => { const r = responses[String(url)]; return { status: r ? 200 : 404, headers: new Headers(r?.headers ?? {}), text: async () => r?.body ?? '' }; };
+  const site = 'https://brains.example/b/';
+  const homeHeaders = { 'content-security-policy': "frame-ancestors 'none'", 'x-content-type-options': 'nosniff' };
+  const svgUrl = `${site}static/diagrams/${h}-light.svg`;
+  const ok = await checkLive(site, null, fake({ [site]: { headers: homeHeaders, body: `<img src="./static/diagrams/${h}-light.svg">` }, [svgUrl]: { headers: { ...live, 'content-security-policy': DIAGRAM_POLICY } } }));
+  assert.deepEqual(ok, { problems: [], checked: svgUrl });
+  const bad = await checkLive(site, null, fake({ [site]: { headers: homeHeaders, body: `<img src="./static/diagrams/${h}-light.svg">` }, [svgUrl]: { headers: { ...live, 'content-security-policy': reassert(joined) } } }));
+  assert.match(bad.problems.join(), /default-src is null/);
+  assert.deepEqual(await checkLive(site, null, fake({ [site]: { headers: homeHeaders, body: 'no diagrams' } })), { problems: [], nothing: true });
+  await assert.rejects(checkLive(site, 'https://evil.example/static/diagrams/x.svg', fake({ [site]: { headers: homeHeaders } })), /not a diagram of this site/);
+});
+
+test('diagrams (1.4.4): the caption links each picture at full size; opened on its own it gets the inert policy and nosniff', () => {
+  const info = { diagrams: new Map(), revision: 'abc1234', sourceUrl: 'https://github.com/example/brain/blob', link: true };
+  const h = sha256(FLOW);
+  const page = gatePage('notes/deep/a.md', `# A\n\n${fence(FLOW)}\n`, null, info);
+  const caption = page.split('\n').find((l) => l.startsWith('Diagram source:'));
+  assert.ok(caption.endsWith(` · [View the file](https://github.com/example/brain/blob/abc1234/notes/deep/a.md) · [Open full size](../../static/diagrams/${h}-light.svg) [Open full size](../../static/diagrams/${h}-dark.svg)`), caption);
+  // The home page's links are written from the top, like its pictures.
+  const root = tree({ 'MAP.md': `# Map\n\n${fence(FLOW)}\n` });
+  const out = join(tmp('full-out-'), 'c');
+  runGate(root, out, { files: ['MAP.md'] }, { site: { home: 'MAP.md' }, diagramsDir: join(tmp('full-d-'), 'd') });
+  assert.ok(readFileSync(join(out, 'index.md'), 'utf8').includes(`[Open full size](./static/diagrams/${h}-light.svg) [Open full size](./static/diagrams/${h}-dark.svg)`));
+  // The links are not broken links, and the output gate takes a plain <a> to a diagram of the manifest.
+  assert.deepEqual(brokenLinks([{ file: 'notes/deep/a.md', text: page }, { file: 'index.md', text: '' }], info.diagrams), []);
+  const html = `<html><head><meta http-equiv="Content-Security-Policy" content="x" data-persist="true"><meta name="referrer" content="no-referrer" data-persist="true"><meta name="robots" content="noindex, nofollow" data-persist="true"></head><body><a href="../../static/diagrams/${h}-light.svg" class="internal">Open full size</a></body></html>`;
+  assert.deepEqual(checkHtml(html, HOST, { [`static/diagrams/${h}-light.svg`]: 'x' }), []);
+  // Opened at the top level, the SVG is served under /static/diagrams/*: one policy with no script source at all
+  // (default-src 'none'), nothing loaded but data: images and fonts, inline styles only, no framing; the /* rule adds
+  // nosniff, so the browser keeps the .svg content type.
+  const [all, svgRule] = HEADERS.split('\n\n');
+  assert.match(svgRule, /^\/static\/diagrams\/\*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; /);
+  assert.doesNotMatch(svgRule, /script-src|unsafe-eval|'self'|https?:/);
+  assert.match(svgRule, /frame-ancestors 'none'/);
+  assert.match(all, /^\/\*\n[\s\S]*X-Content-Type-Options: nosniff/);
+  // And the SVG gate refuses what could run in a top-level SVG document.
+  for (const bad of ['<script>x</script>', '<a href="https://x"><text>x</text></a>', '<foreignObject><div/></foreignObject>', '<rect onclick="x"/>', '<set attributeName="href" to="javascript:x"/>']) {
+    assert.notDeepEqual(checkSvg(SVG.replace('</svg>', `${bad}</svg>`)), [], bad);
+  }
 });
 
 test('csp: the page policy is byte-identical to kit 1.3.2\'s', () => {
@@ -241,6 +408,21 @@ test('widths (kit 1.4.1): picture links of installed diagrams get their drawn wi
   assert.equal(tagContent(content, q), 1);
   assert.equal(readFileSync(join(content, 'notes', 'a.md'), 'utf8'), `![a](../static/diagrams/${h}-light.svg#w650)`);
   assert.deepEqual(checkHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="x" data-persist="true"><meta name="referrer" content="no-referrer" data-persist="true"><meta name="robots" content="noindex, nofollow" data-persist="true"></head><body><img src="../static/diagrams/${h}-light.svg#w650"></body></html>`, HOST, { [`static/diagrams/${h}-light.svg`]: 'x' }), [], 'the output gate reads the name without its fragment');
+});
+
+test('render config (1.4.4): each theme\'s SVG carries that theme\'s paper, the colour of its card', async () => {
+  const { THEMES, paperOf } = await import('../render/config.mjs');
+  assert.deepEqual([paperOf('light'), paperOf('dark')], ['#f8fbfd', '#101d28']);
+  for (const t of ['light', 'dark']) assert.equal(THEMES[t].background, paperOf(t));
+  const render = readFileSync(new URL('render/render.mjs', kit), 'utf8');
+  assert.match(render, /backgroundColor: paperOf\(theme\), mermaidConfig: mermaidConfig\(hash, theme\)/, 'the renderer sets it on each SVG');
+  assert.doesNotMatch(render, /'transparent'/);
+  const scss = readFileSync(new URL('assets/custom.scss', kit), 'utf8');
+  assert.match(scss, /--diagram-paper: light-dark\(#f8fbfd, #101d28\);/, 'the card uses the same paper');
+  assert.match(scss, /img\[src\*="static\/diagrams\/"\]\[src\*="-light\.svg"\] \{\n  mix-blend-mode: darken;/);
+  assert.match(scss, /img\[src\*="static\/diagrams\/"\]\[src\*="-dark\.svg"\] \{\n  mix-blend-mode: lighten;/);
+  // What mermaid-cli writes for that option passes the SVG gate.
+  for (const t of ['light', 'dark']) assert.deepEqual(checkSvg(SVG.replace('background-color: transparent;', `background-color: ${paperOf(t)};`)), []);
 });
 
 test('render config: strict, plain SVG labels, deterministic ids, a wrapping width that keeps dotted names whole', async () => {

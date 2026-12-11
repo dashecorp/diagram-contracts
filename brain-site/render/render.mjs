@@ -6,14 +6,15 @@
 // Each <sha256>.mmd in the input folder, whose name must be the SHA-256 of its text, is drawn twice, light and dark,
 // as <sha256>-light.svg and <sha256>-dark.svg. The Mermaid configuration is the kit's alone: securityLevel strict,
 // htmlLabels off (plain SVG text, no foreignObject), deterministic ids, the default size limits, no icon packs, no
-// embedded fonts. One diagram that takes longer than the timeout, or fails to parse, fails the run.
+// embedded fonts. Each SVG carries its theme's paper as its background (kit 1.4.4), so it reads on its own when
+// opened full size and matches the diagram card. One diagram that takes longer than the timeout, or fails to parse, fails the run.
 // Run: node render.mjs <folder of .mmd files> <output folder>
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer';
 import { renderMermaid } from '@mermaid-js/mermaid-cli';
-import { TIMEOUT_MS, THEMES, mermaidConfig } from './config.mjs';
+import { TIMEOUT_MS, THEMES, mermaidConfig, paperOf } from './config.mjs';
 
 const within = (promise, ms, what) => Promise.race([promise,
   new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} took longer than ${ms} ms`)), ms).unref())]);
@@ -40,7 +41,7 @@ try {
   for (const { hash, text } of jobs) {
     for (const theme of Object.keys(THEMES)) {
       const { data } = await within(renderMermaid(browser, text, 'svg', {
-        backgroundColor: 'transparent', mermaidConfig: mermaidConfig(hash, theme), fontEmbed: false, svgId: `d${hash.slice(0, 16)}-${theme}`,
+        backgroundColor: paperOf(theme), mermaidConfig: mermaidConfig(hash, theme), fontEmbed: false, svgId: `d${hash.slice(0, 16)}-${theme}`,
       }), TIMEOUT_MS, `${hash}.mmd (${theme})`);
       writeFileSync(join(outDir, `${hash}-${theme}.svg`), data);
     }

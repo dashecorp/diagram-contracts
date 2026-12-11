@@ -181,7 +181,7 @@ test('every generated diagram passes the site kit diagram rules; the README diag
   assert.equal(blocks.length, 2);
   for (const block of blocks) assert.deepEqual(diagramProblems(block), []);
   const [readme] = mermaidBlocks(readFileSync(join(ROOT, 'brain/README.md'), 'utf8').replace(/\r\n/g, '\n'));
-  assert.match(diagramProblems(readme).join('\n'), /a click line/);
+  assert.match(diagramProblems(readme).join('\n'), /a click statement/);
 });
 
 test('a change to the README diagram reaches the home page', (t) => {
