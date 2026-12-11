@@ -49,7 +49,8 @@ Updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex (D55).
    [events](docs/architecture/events.md) (who publishes and who handles each event),
    [data](docs/architecture/data.md) (who owns which table) and [flows](docs/architecture/flows/)
    (sequence diagrams of the use cases).
-3. [Code standards](docs/code-standards.md): what every change is held to.
+3. [Code standards](docs/code-standards.md) (every rule the gates fail on, generated) and the
+   [review checklist](docs/review-checklist.md) (what every review checks): what every change is held to.
 4. [Verification](docs/verification/README.md): each gate, how it reads the code, how it can fail;
    the C# rules are in its section "The C# app".
 5. [Java reference](docs/java-reference/README.md): the business rules as scenarios (S1–S26), pinned in

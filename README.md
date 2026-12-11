@@ -66,7 +66,8 @@ above P3 is a reviewer's count, typed in the summary.
 | [Event Storming](docs/domain/event-storming.md) | What happens in a library; where the boundary is |
 | [Architecture](docs/architecture/README.md) | C4 views and the architecture contracts |
 | [Verification](docs/verification/README.md) | Gates, how each can fail, the test layers |
-| [Code standards](docs/code-standards.md) | What every change is held to, by the gates and by review |
+| [Code standards](docs/code-standards.md) | Every rule the gates fail on, generated from the rule register |
+| [Review checklist](docs/review-checklist.md) | What every review checks beyond the gates |
 | [Java reference](docs/java-reference/README.md) | Scenarios to reproduce and the tests that cover them; the [findings in the original](docs/java-reference/findings.md) |
 | [Experiments](docs/experiments/README.md) | Worker VM, model costs and verifier budget |
 | [Decisions](docs/adr/) and [log](docs/decisions-log.md) | Architecture decisions and who made them |
