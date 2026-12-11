@@ -22,7 +22,6 @@
   --site-rule: #e5e5ea;
   --site-chrome: #121c20;
   --site-peach: #ffc092;
-  --diagram-scroll-shade-strength: 44%;
 }
 
 :root[saved-theme="dark"] {
@@ -30,7 +29,6 @@
   --site-focus: var(--site-peach);
   --site-panel: #151121;
   --site-rule: #392e4c;
-  --diagram-scroll-shade-strength: 62%;
 }
 
 /* The kit has no theme switcher. Follow the OS when Quartz has no saved mode. */
@@ -52,7 +50,6 @@
     --site-focus: var(--site-peach);
     --site-panel: #151121;
     --site-rule: #392e4c;
-    --diagram-scroll-shade-strength: 62%;
   }
 }
 
@@ -266,111 +263,128 @@ article pre > code:not(.mermaid) {
   overflow: visible;
 }
 
-// Build-time diagram panels and their source.
-// Each SVG carries its theme's paper as its background (render/config.mjs paperOf), the same paper as the card and
-// its scroll covers.
-article p:has(> img[src*="static/diagrams/"]) {
+// The SVGs use the same opaque paper in the card and in the native full-size view.
+.brain-diagram {
   --diagram-paper: light-dark(#f8fbfd, #101d28);
-  --diagram-rule: light-dark(#386783, #8eb7d1);
-  --diagram-edge: light-dark(#36596e, #a1bfd1);
-  --diagram-scroll-shade: color-mix(in srgb, var(--diagram-edge) var(--diagram-scroll-shade-strength), transparent);
+  --diagram-ink: light-dark(#142e43, #eaf4fb);
+  --diagram-edge: light-dark(#386783, #8eb7d1);
+  container: diagram / inline-size;
+  margin: 1.25rem 0 0.375rem;
+  color: var(--diagram-ink);
+}
 
+.diagram-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-inline: 0.75rem 0.25rem;
+  border: 1px solid var(--diagram-edge);
+  border-radius: 0.5rem 0.5rem 0 0;
+  background: var(--diagram-paper);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.diagram-tools button {
+  margin-inline-start: auto;
+  min-height: 44px;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.diagram-tools button:hover { background: var(--highlight); }
+
+.diagram-viewport {
   box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  border: 1px solid var(--diagram-edge);
+  border-top: 0;
+  border-radius: 0 0 0.5rem 0.5rem;
+  background: var(--diagram-paper);
   scrollbar-color: var(--diagram-edge) var(--diagram-paper);
-  margin-bottom: 0.375rem;
-  padding: 0.75rem 0.375rem;
-  border: 1px solid var(--diagram-rule);
-  border-radius: 0.25rem;
-  background-color: var(--diagram-paper);
-
-  // Local covers uncover the fixed edge shades only where there is more to scroll to.
-  background-image:
-    linear-gradient(to right, var(--diagram-paper) 1.5rem, transparent),
-    linear-gradient(to left, var(--diagram-paper) 1.5rem, transparent),
-    linear-gradient(to right, var(--diagram-scroll-shade), transparent),
-    linear-gradient(to left, var(--diagram-scroll-shade), transparent);
-  background-position: left center, right center, left center, right center;
-  background-size: 3rem 100%, 3rem 100%, 1.5rem 100%, 1.5rem 100%;
-  background-repeat: no-repeat;
-  background-attachment: local, local, scroll, scroll;
 }
 
-article p > img[src*="static/diagrams/"] {
+.diagram-viewport:focus-visible, .diagram-tools button:focus-visible {
+  outline: 3px solid var(--diagram-edge);
+  outline-offset: -3px;
+}
+
+article .diagram-viewport > img {
   display: block;
-  content-visibility: visible;
   width: auto;
-  max-width: none;
   height: auto;
-  border-radius: 0;
+  max-width: none;
   margin: 0 auto;
+  border-radius: 0;
+  content-visibility: visible;
 }
 
-// The SVG's paper is opaque, so it would hide the card's edge shades. Blending keeps them: on light paper, darken
-// shows the darker of picture and card at each point; on dark paper, lighten the lighter. Paper over paper stays
-// paper, the drawing stays as drawn, and a shade still shows where there is more to scroll to.
-article p > img[src*="static/diagrams/"][src*="-light.svg"] {
-  mix-blend-mode: darken;
-}
-
-article p > img[src*="static/diagrams/"][src*="-dark.svg"] {
-  mix-blend-mode: lighten;
-}
-
-// Cap the natural width. A rounded bucket can never enlarge a small drawing.
-// The last bucket includes every width >= 2951px. Keep those and untagged images at natural size.
+// Width buckets round UP. The floor keeps the renderer's 18px labels above 12px.
+// A diagram that fits keeps its natural aspect ratio and full height.
 @for $step from 1 through 59 {
   $bucket: $step * 50;
-
-  article p > img[src*="static/diagrams/"][src$="#w#{$bucket}"] {
-    max-width: max(100%, #{$bucket * 0.8px});
+  $floor: $bucket * 0.68px;
+  .brain-diagram[data-width="#{$bucket}"] > .diagram-viewport > img {
+    max-width: max(100%, #{$floor});
+  }
+  @container diagram (min-width: #{$floor + 2px}) {
+    .brain-diagram[data-width="#{$bucket}"] > .diagram-tools .diagram-hint { display: none; }
   }
 }
 
-// Default to light. A saved theme takes precedence over the OS preference.
-article p > img[src*="static/diagrams/"][src*="-dark.svg"],
-:root[saved-theme="dark"] article p > img[src*="static/diagrams/"][src*="-light.svg"] {
-  display: none;
+// Only very wide drawings need a two-axis window. Compact diagrams and tall, narrow schemas stay in flow.
+.brain-diagram:is([data-width="unknown"], [data-width="3000"]) > .diagram-viewport {
+  max-height: min(25rem, 55vh);
+}
+@for $step from 22 through 59 {
+  @container diagram (max-width: #{$step * 50 * 0.68px + 1px}) {
+    .brain-diagram[data-width="#{$step * 50}"] > .diagram-viewport { max-height: min(25rem, 55vh); }
+  }
 }
 
-:root[saved-theme="dark"] article p > img[src*="static/diagrams/"][src*="-dark.svg"] {
-  display: block;
-}
+article .diagram-viewport > img[src*="-dark.svg"],
+:root[saved-theme="dark"] article .diagram-viewport > img[src*="-light.svg"] { display: none; }
+
+:root[saved-theme="dark"] article .diagram-viewport > img[src*="-dark.svg"] { display: block; }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([saved-theme]) article p > img[src*="static/diagrams/"][src*="-light.svg"] {
-    display: none;
-  }
-
-  :root:not([saved-theme]) article p > img[src*="static/diagrams/"][src*="-dark.svg"] {
-    display: block;
-  }
+  :root:not([saved-theme]) article .diagram-viewport > img[src*="-light.svg"] { display: none; }
+  :root:not([saved-theme]) article .diagram-viewport > img[src*="-dark.svg"] { display: block; }
 }
 
-// The caption's "Open full size" link (kit 1.4.4): the same choice, for the picture shown.
-article p > a[href*="static/diagrams/"][href*="-dark.svg"],
-:root[saved-theme="dark"] article p > a[href*="static/diagrams/"][href*="-light.svg"] {
-  display: none;
+.diagram-reader:popover-open {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--diagram-paper);
+  color: var(--diagram-ink);
 }
 
-:root[saved-theme="dark"] article p > a[href*="static/diagrams/"][href*="-dark.svg"] {
-  display: inline;
-}
+.diagram-reader::backdrop { background: var(--diagram-paper); }
+.diagram-reader .diagram-tools { border-radius: 0; }
+.diagram-reader .diagram-viewport { border-radius: 0; overscroll-behavior: contain; }
+html:has(.diagram-reader:popover-open) { overflow: hidden; }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([saved-theme]) article p > a[href*="static/diagrams/"][href*="-light.svg"] {
-    display: none;
-  }
-
-  :root:not([saved-theme]) article p > a[href*="static/diagrams/"][href*="-dark.svg"] {
-    display: inline;
-  }
-}
-
-article p:has(> img[src*="static/diagrams/"]) + p {
+article .brain-diagram + p {
   margin: 0 0 0.375rem;
   color: var(--gray);
   font-size: 0.875rem;
@@ -378,8 +392,10 @@ article p:has(> img[src*="static/diagrams/"]) + p {
   overflow-wrap: anywhere;
 }
 
-article p:has(> img[src*="static/diagrams/"]) + p + pre:has(> code.language-mermaid) {
-  margin-top: 0;
+article .brain-diagram + p + pre:has(> code.language-mermaid) { margin-top: 0; }
+
+@media (max-width: 480px) {
+  .brain-diagram { margin-inline: -0.625rem; }
 }
 
 #quartz-body footer {
@@ -396,5 +412,84 @@ article p:has(> img[src*="static/diagrams/"]) + p + pre:has(> code.language-merm
 
   #quartz-body .page-header {
     margin-top: 0.5rem;
+  }
+}
+
+// Wider desktop layout (kit 1.4.6). On a desktop the left column held only the search box, so search moves above the
+// page and the main column takes that width. The page uses the window's width up to 110rem, so wide screens get no
+// empty margins. Text keeps its measure (40rem, the column it had at 1366px), centred in the column. Diagram cards,
+// tables and code blocks may use the whole column, about 1,030px at 1366px, centred on the same axis. Below 1200px
+// nothing changes.
+@media (min-width: 1200px) {
+  .page {
+    max-width: 110rem;
+  }
+
+  .page > #quartz-body {
+    grid-template:
+      "grid-sidebar-left grid-sidebar-right"
+      "grid-header grid-sidebar-right"
+      "grid-center grid-sidebar-right"
+      "grid-footer grid-sidebar-right" / minmax(0, 1fr) 16rem;
+  }
+
+  // Quartz centres the column with auto margins, which would shrink it to its content.
+  .page > #quartz-body .center {
+    margin-inline: 0;
+  }
+
+  .page > #quartz-body .sidebar.left {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 40rem;
+    margin-inline: auto;
+    padding: 2rem 0 0;
+  }
+
+  // The search row, the tags, the page footer and the site footer line up with the text.
+  .page > #quartz-body .center > :not(article),
+  .page > #quartz-body > footer {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 40rem;
+    margin-inline: auto;
+  }
+
+  .page article {
+    max-width: none;
+  }
+
+  .page article > :not(.markdown-rendered),
+  .page article > .markdown-rendered > :not(.table-container, pre, .brain-diagram) {
+    max-width: 40rem;
+    margin-inline: auto;
+  }
+
+  // A table or code block is as wide as its content needs, at least the text measure, at most the column.
+  .page article > .markdown-rendered > :is(.table-container, pre) {
+    box-sizing: border-box;
+    width: fit-content;
+    min-width: min(100%, 40rem);
+    max-width: 100%;
+    margin-inline: auto;
+  }
+
+  // A card is as wide as its drawing's width bucket (rounded up), at least the text measure, at most the column.
+  .page article .brain-diagram {
+    max-width: 40rem;
+    margin-inline: auto;
+  }
+
+  @for $step from 13 through 59 {
+    .page article .brain-diagram[data-width="#{$step * 50}"] {
+      max-width: min(100%, #{$step * 50 + 2}px);
+    }
+  }
+
+  .page article .brain-diagram:is([data-width="unknown"], [data-width="3000"]) {
+    max-width: 100%;
   }
 }

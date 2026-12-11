@@ -313,6 +313,9 @@ jobs:
       - name: Nothing else in the Quartz tree changed
         run: git -C "$RUNNER_TEMP/q" status --porcelain=v1 --untracked-files=all -- . ':!node_modules' ':!quartz/.quartz-cache' | diff "$RUNNER_TEMP/tree-before.txt" -
 
+      - name: Add static diagram cards and full-size views
+        run: node "$RUNNER_TEMP/h/kit/lib/diagram-views.mjs" "$RUNNER_TEMP/site"
+
       - name: Page policy, no referrer, no indexing (condition 9, second use)
         run: node "$RUNNER_TEMP/h/kit/lib/csp.mjs" "$RUNNER_TEMP/site"
 

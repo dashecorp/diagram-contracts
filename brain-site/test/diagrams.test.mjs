@@ -15,6 +15,7 @@ import { gate, checkHtml } from '../lib/output-gate.mjs';
 import { HEADERS, DIAGRAM_POLICY } from '../lib/headers.mjs';
 import { diagramHeaderProblems, checkLive } from '../lib/live-headers.mjs';
 import { POLICY, policyFor } from '../lib/csp.mjs';
+import { diagramViews, startsAtRight } from '../lib/diagram-views.mjs';
 
 const kit = new URL('..', import.meta.url);
 const pins = JSON.parse(readFileSync(new URL('pins.json', kit), 'utf8'));
@@ -189,7 +190,7 @@ test('diagrams: the content gate writes each .mmd and the list, links home-page 
   assert.equal(list.revision, 'abc1234');
   assert.deepEqual(list.diagrams[sha256(SEQ)], { file: 'notes/a.md', line: 3, type: 'sequenceDiagram' });
   assert.match(readFileSync(join(out, 'index.md'), 'utf8'), new RegExp(`\\(\\./static/diagrams/${sha256(FLOW)}-light\\.svg\\)`), 'home page pictures are linked from the top');
-  assert.match(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /Diagram source: `notes\/a\.md`, line 3 at revision `abc1234` · \[Open full size\]/, 'no link to the file without --link');
+  assert.match(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /^Diagram source: `notes\/a\.md`, line 3 at revision `abc1234`$/m);
   assert.doesNotMatch(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /View the file/);
   assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: dia }), /not empty/);
   assert.throws(() => runGate(root, join(tmp('o-'), 'c'), { folders: ['notes'] }, { site: {}, diagramsDir: join(tmp('d-'), 'd'), revision: 'a b' }), /revision/);
@@ -337,17 +338,17 @@ test('headers (1.4.4): a diagram file gets one whole policy through Pages and th
   await assert.rejects(checkLive(site, 'https://evil.example/static/diagrams/x.svg', fake({ [site]: { headers: homeHeaders } })), /not a diagram of this site/);
 });
 
-test('diagrams (1.4.4): the caption links each picture at full size; opened on its own it gets the inert policy and nosniff', () => {
+test('diagram source captions retain their provenance, and direct SVG requests retain the inert policy', () => {
   const info = { diagrams: new Map(), revision: 'abc1234', sourceUrl: 'https://github.com/example/brain/blob', link: true };
   const h = sha256(FLOW);
   const page = gatePage('notes/deep/a.md', `# A\n\n${fence(FLOW)}\n`, null, info);
   const caption = page.split('\n').find((l) => l.startsWith('Diagram source:'));
-  assert.ok(caption.endsWith(` · [View the file](https://github.com/example/brain/blob/abc1234/notes/deep/a.md) · [Open full size](../../static/diagrams/${h}-light.svg) [Open full size](../../static/diagrams/${h}-dark.svg)`), caption);
+  assert.ok(caption.endsWith(' · [View the file](https://github.com/example/brain/blob/abc1234/notes/deep/a.md)'), caption);
   // The home page's links are written from the top, like its pictures.
   const root = tree({ 'MAP.md': `# Map\n\n${fence(FLOW)}\n` });
   const out = join(tmp('full-out-'), 'c');
   runGate(root, out, { files: ['MAP.md'] }, { site: { home: 'MAP.md' }, diagramsDir: join(tmp('full-d-'), 'd') });
-  assert.ok(readFileSync(join(out, 'index.md'), 'utf8').includes(`[Open full size](./static/diagrams/${h}-light.svg) [Open full size](./static/diagrams/${h}-dark.svg)`));
+  assert.ok(readFileSync(join(out, 'index.md'), 'utf8').includes(`](./static/diagrams/${h}-light.svg)`));
   // The links are not broken links, and the output gate takes a plain <a> to a diagram of the manifest.
   assert.deepEqual(brokenLinks([{ file: 'notes/deep/a.md', text: page }, { file: 'index.md', text: '' }], info.diagrams), []);
   const html = `<html><head><meta http-equiv="Content-Security-Policy" content="x" data-persist="true"><meta name="referrer" content="no-referrer" data-persist="true"><meta name="robots" content="noindex, nofollow" data-persist="true"></head><body><a href="../../static/diagrams/${h}-light.svg" class="internal">Open full size</a></body></html>`;
@@ -364,6 +365,38 @@ test('diagrams (1.4.4): the caption links each picture at full size; opened on i
   for (const bad of ['<script>x</script>', '<a href="https://x"><text>x</text></a>', '<foreignObject><div/></foreignObject>', '<rect onclick="x"/>', '<set attributeName="href" to="javascript:x"/>']) {
     assert.notDeepEqual(checkSvg(SVG.replace('</svg>', `${bad}</svg>`)), [], bad);
   }
+});
+
+test('build: full-size controls use the same gated images, keep source code escaped and return to the opener', () => {
+  const hash = sha256(FLOW);
+  const img = (theme) => `<img src="../../static/diagrams/${hash}-${theme}.svg#w2050" alt="A &quot;label&quot;"/>`;
+  const pair = `<p>${img('light')}${img('dark')}</p>`;
+  const source = '<pre><code>&lt;img src="diagram"&gt;</code></pre>';
+  const read = (h) => { assert.equal(h, hash); return SVG; };
+  const page = diagramViews(pair + source + pair, read);
+  assert.equal(page, diagramViews(pair + source + pair, read));
+  assert.equal(diagramViews(page, read), page, 'a repeated build pass is idempotent');
+  assert.ok(page.includes(source));
+  for (const n of [1, 2]) {
+    const id = `diagram-reader-${hash}-${n}`;
+    assert.ok(page.includes(`popover id="${id}"`));
+    assert.ok(page.includes(`popovertarget="${id}">Open full size</button>`));
+    assert.ok(page.includes(`popovertarget="${id}" popovertargetaction="hide"`));
+  }
+  assert.equal(page.split(img('light')).length - 1, 4);
+  assert.equal(page.split(img('dark')).length - 1, 4);
+  assert.doesNotMatch(page, /<script|on(?:click|load)=/);
+  assert.equal(diagramViews('<p>Ordinary article.</p>', read), '<p>Ordinary article.</p>');
+  assert.equal(diagramViews(pair.replace('-dark.svg', '-light.svg'), read).includes('popover'), false);
+  assert.match(diagramViews(pair.replaceAll('#w2050', ''), read), /data-width="unknown"/);
+});
+
+test('wide maps start on the right only when it has substantially more nodes in the upper half', () => {
+  const nodes = (xs) => `<svg viewBox="4 4 2000 1000">${xs.map(x => `<g class="node default" id="n${x}" transform="translate(${x}, 110)"></g>`).join('')}</svg>`;
+  assert.equal(startsAtRight(nodes([100, 1450, 1550, 1650, 1750])), true);
+  assert.equal(startsAtRight(nodes([100, 200, 1450, 1550, 1650, 1750])), false);
+  assert.equal(startsAtRight(nodes([1500, 1600, 1700]).replaceAll(', 110)', ', 800)')), false);
+  assert.equal(startsAtRight(SVG), false);
 });
 
 test('csp: the page policy is byte-identical to kit 1.3.2\'s', () => {
@@ -419,8 +452,7 @@ test('render config (1.4.4): each theme\'s SVG carries that theme\'s paper, the 
   assert.doesNotMatch(render, /'transparent'/);
   const scss = readFileSync(new URL('assets/custom.scss', kit), 'utf8');
   assert.match(scss, /--diagram-paper: light-dark\(#f8fbfd, #101d28\);/, 'the card uses the same paper');
-  assert.match(scss, /img\[src\*="static\/diagrams\/"\]\[src\*="-light\.svg"\] \{\n  mix-blend-mode: darken;/);
-  assert.match(scss, /img\[src\*="static\/diagrams\/"\]\[src\*="-dark\.svg"\] \{\n  mix-blend-mode: lighten;/);
+  assert.doesNotMatch(scss, /mix-blend-mode:/, 'the scroll cue sits outside the drawing');
   // What mermaid-cli writes for that option passes the SVG gate.
   for (const t of ['light', 'dark']) assert.deepEqual(checkSvg(SVG.replace('background-color: transparent;', `background-color: ${paperOf(t)};`)), []);
 });
