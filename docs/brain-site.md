@@ -62,4 +62,6 @@ A contract diagram with a Mermaid interaction statement fails the build; the ste
 
 A push to `main` deploys the checked artifact to Cloudflare Pages project `diagram-contracts-brain` using the pinned Wrangler CLI. The deploy step uses the `cloudflare` environment, and the public router serves the site under `/diagram-contracts/`. [Public site](https://brains.dashecorp.com/diagram-contracts/)
 
+`deploy/package.json` pins Wrangler and, through `overrides`, one transitive package: `ws` 8.23.2 in place of the 8.21.0 that Miniflare pins (GHSA-37g9-w4hg-h9qr). An override changes only `node_modules`, not the copies bundled inside Wrangler's own files. [Review](security/ws-override-review.md)
+
 Right after the deploy, the same job checks out only `brain-site/lib` and runs the kit's `live-headers.mjs` on the public site: GET requests only, with no secret. It reads the home page's headers and those of the first diagram file the home page names, and fails unless that file is served as `image/svg+xml` with `nosniff` and exactly the kit's diagram policy. It tries up to 5 times, 20 seconds apart, while the new deploy reaches the edge. Every non-zero exit fails the job, including 3 (the home page names no diagram), because this site has diagrams. [Kit README](../brain-site/README.md)
