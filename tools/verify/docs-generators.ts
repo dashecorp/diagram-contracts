@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { REPORT_ONLY_RULES, workflowSteps } from './ci-workflow.ts'
 import { listOf, readConfigFile, record, spelling } from './engine/config-data.ts'
 import { loadFlows } from './engine/flows.ts'
 import { validateRuleNotes } from './engine/policy-data.ts'
@@ -134,6 +135,9 @@ export const generators = new Map<string, (repo: string) => string>([
       `${j07.cost.toFixed(2)} of model requests; across the C# port (P9), ${p9.per100.toFixed(2)} findings per 100 lines.`
   }],
   ['rule-kinds', ruleKinds],
+  // Issue #282: the verification README's gate list and its list of what CI runs.
+  ['verification-gates', gatesTable],
+  ['ci-steps', ciStepsTable],
   ['architecture-flows', repo => {
     const flows = loadFlows(path.join(repo, 'docs/architecture'))
     const pilot = flows.filter(flow => flow.pilot).length
@@ -160,6 +164,36 @@ export const generators = new Map<string, (repo: string) => string>([
 function ruleKinds(): string {
   const design = ruleIds.map(configuredKind('tools/verify')).filter(kind => kind === 'design').length
   return `**Rule kinds (D52):** ${design} design and ${ruleIds.length - design} worker rules.`
+}
+
+/** Issue #282: every rule of the register, by gate in register order, a worker rule marked; the DOCS rules split into
+ * those CI fails on and those it runs report-only (REPORT_ONLY_RULES). A report-only id the register lacks fails. */
+function gatesTable(repo: string): string {
+  const stray = REPORT_ONLY_RULES.filter(id => !ruleIds.includes(id))
+  if (stray.length) throw new Error(`REPORT_ONLY_RULES names rule(s) the register lacks: ${stray.join(', ')}`)
+  const rows = new Map<string, string[]>()
+  for (const rule of configuredRules(validateRuleNotes(readConfigFile(repo, RULE_NOTES), ruleIds))) {
+    const gate = rule.gate !== 'DOCS' ? rule.gate : REPORT_ONLY_RULES.includes(rule.id) ? 'DOCS, report-only in CI' : 'DOCS, fails CI'
+    rows.set(gate, [...rows.get(gate) ?? [], `\`${rule.id}\`${rule.kind === 'worker' ? ' (worker)' : ''}`])
+  }
+  return ['| Gate | Rules |', '|---|---|', ...[...rows].map(([gate, ids]) => `| ${gate} | ${ids.length}: ${ids.join(', ')} |`)].join('\n')
+}
+
+const CI_WORKFLOW = '.github/workflows/ci.yml'
+
+/** Issue #282: every step of ci.yml in file order, the job on its first step (with the job's name), each step by its
+ * name, or by the action it uses without its pin; a step that is not live (it or its job has an `if:` or a
+ * `continue-on-error:`) says so. */
+function ciStepsTable(repo: string): string {
+  const steps = workflowSteps(readFileSync(path.join(repo, CI_WORKFLOW), 'utf8'))
+  if (!steps.length) throw new Error(`${CI_WORKFLOW}: no job with steps`)
+  const rows = steps.map((step, index) => {
+    const first = steps[index - 1]?.job !== step.job
+    const job = first ? `\`${step.job}\`${step.jobName ? ` (${tableCell(step.jobName)})` : ''}` : ''
+    const what = step.name ? tableCell(step.name) : step.uses ? `\`${tableCell(step.uses.replace(/@.*$/, ''))}\`` : 'a step with no name'
+    return `| ${job} | ${what}${step.live ? '' : ' (not live: an `if:` or `continue-on-error:` lets it be skipped or fail)'} |`
+  })
+  return ['| Job | Step |', '|---|---|', ...rows].join('\n')
 }
 
 // Slice 4c (issue #275): docs/code-standards.md is written whole, so no line of it can drift from the register.

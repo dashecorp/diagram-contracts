@@ -147,6 +147,30 @@ test('slice 3c: contract-markers fails a marker the contract reader refuses or n
   assert.equal(await run('docs/checks/markers.md step 7 (check)'), undefined)
 })
 
+// Issue #282: gate-finding runs the gates on the fixture its block names and holds each line to what they print.
+test('issue #282: gate-finding fails a line the gates do not print, a fixture they pass and a fixture that does not exist', async () => {
+  const fixtures = 'tools/verify/fixtures'
+  const finding = 'G2 src/catalogue/domain/a.ts:1: built-in not allowed in domain: node:fs'
+  assert.equal(await run('docs/checks/gate.md step 1 (check)'),
+    `line 14: the gates do not print "${finding.replace('node:fs', 'node:path')}" for ${fixtures}/g2/domain-uses-fs; they print "${finding}"`)
+  assert.equal(await run('docs/checks/gate.md step 2 (check)'), [
+    `line 19: the gates pass on ${fixtures}/good; a finding comes from a fixture they fail`,
+    `line 20: the gates do not print "${finding}" for ${fixtures}/good; they print no finding`,
+  ].join('\n'))
+  assert.equal(await run('docs/checks/gate.md step 3 (check)'), `line 25: fixture=g2/no-such-fixture names no directory with a src/ under ${fixtures}`)
+  // The finding the gates print passes; a block without a fixture, or with one outside the fixtures, is refused.
+  assert.equal(await run('docs/checks/gate.md step 4 (check)'), undefined)
+  assert.equal(await run('docs/checks/gate.md step 5 (check)'), `line 37: fixture= names no directory with a src/ under ${fixtures}`)
+  assert.equal(await run('docs/checks/gate.md step 7 (check)'), `line 55: fixture=../g2 names no directory with a src/ under ${fixtures}`)
+  // A name through .. is refused even where it reaches a fixture that exists.
+  assert.equal(await run('docs/checks/gate.md step 8 (check)'), `line 67: fixture=g2/../g2/domain-uses-fs names no directory with a src/ under ${fixtures}`)
+  // The verification README's example is this check, on the fixture all.test.ts holds to the same line.
+  const readme = guideSteps(repo).filter(step => step.doc === 'docs/verification/README.md')
+  assert.deepEqual(readme.map(step => [step.title, step.check?.name, step.check?.options, step.check?.lines.map(line => line.text)]), [
+    ['docs/verification/README.md step 1 (check)', 'gate-finding', { fixture: 'g2/domain-uses-fs' }, [finding]],
+  ])
+})
+
 test('slice 3c: docs/contract-format.md is a current guide whose two checks run as its steps', () => {
   assert.deepEqual(guideSteps(repo).filter(step => step.doc === 'docs/contract-format.md').map(step => [step.title, step.check?.name]), [
     ['docs/contract-format.md step 1 (check)', 'contract-markers'],

@@ -16,7 +16,7 @@ overruled.
 
 Append supersession markers to the **Decision** cell with `<br>`, using
 `**Supersedes D1, 0001**`, `**Superseded by D2**` or `**Superseded in part by D2 (scope)**`.
-Record both ends and use a four-digit number for an ADR. See the [verification guide](verification/README.md#decision-records).
+Record both ends and use a four-digit number for an ADR. See the [verification guide](verification/notes.md#decision-records).
 
 | # | Decision | Decided | By |
 |---|---|---|---|

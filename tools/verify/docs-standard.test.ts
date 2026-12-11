@@ -647,7 +647,7 @@ const guideFindings = [
   'DOCS-guide docs/broken/tags.md:40: a doc:output block directly follows the doc:run block whose output it shows',
   'DOCS-guide docs/broken/tags.md:45: no live step of .github/workflows/ci.yml runs "npm ci" from the repository root',
   'DOCS-guide docs/broken/tags.md:48: no probe named "live-hold" is registered (probes come in slice 3e)',
-  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, delivery-attempts, event-envelope, scenario-table)',
+  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, delivery-attempts, event-envelope, gate-finding, scenario-table)',
   'DOCS-guide docs/broken/tags.md:58: a doc: comment marker is <!-- doc:check=<name> --> on its own line',
   'DOCS-guide docs/broken/tags.md:60: doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker',
   'DOCS-guide docs/broken/tags.md:68: doc:output takes match=lines or nothing (an exact comparison)',
@@ -661,6 +661,13 @@ const guideFindings = [
   'DOCS-guide docs/broken/untagged.md:13: a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative',
   'DOCS-guide docs/broken/untagged.md:17: a sh block states commands: its role is doc:run, doc:ci or doc:server, not doc:illustrative',
   'DOCS-guide docs/broken/untagged.md:21: doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker',
+  // Issue #282: a checker takes only the options it names, gate-finding needs its fixture= and checks a text block.
+  'DOCS-guide docs/checks/gate.md:37: doc:check=gate-finding names its fixture: fixture=<value>',
+  'DOCS-guide docs/checks/gate.md:43: doc:check=gate-finding does not take "colour=red" (it takes fixture)',
+  'DOCS-guide docs/checks/gate.md:49: doc:check=gate-finding checks a text block: ```text doc:check=gate-finding',
+  'DOCS-guide docs/checks/gate.md:55: fixture=../g2 is not a directory name under tools/verify/fixtures (lower-case segments joined by /)',
+  'DOCS-guide docs/checks/gate.md:61: doc:check=event-envelope does not take "fixture=g2/domain-uses-fs"',
+  'DOCS-guide docs/checks/gate.md:67: fixture=g2/../g2/domain-uses-fs is not a directory name under tools/verify/fixtures (lower-case segments joined by /)',
   // Slice 3d: each doc:ci line against the fixture's .github/workflows/ci.yml.
   'DOCS-guide docs/ci/broken.md:12: no live step of .github/workflows/ci.yml runs "npm ci --ignore-scripts" from the repository root',
   'DOCS-guide docs/ci/broken.md:13: no live step of .github/workflows/ci.yml runs "node tools/skipped.mjs" from the repository root',
@@ -718,10 +725,10 @@ test('slice 3a: a guide\'s steps are its run, server and check blocks and marker
   assert.ok(!steps.some(step => step.doc === 'docs/broken/not-a-guide.md'))
   // Slice 3d: README.md's one run step (its doc:ci blocks are matched in all.ts, not run, so they are no steps).
   // Slice 4b: the Java reference's scenario table is a check step of a reference; slice 4d: so is runtime.md's
-  // paragraph of retry numbers.
+  // paragraph of retry numbers; issue #282: the verification README's gate finding.
   assert.deepEqual(guideSteps(repo).map(step => step.title),
     ['README.md step 1 (run)', 'docs/contract-format.md step 1 (check)', 'docs/contract-format.md step 2 (check)',
-      'docs/java-reference/README.md step 1 (check)', 'docs/runtime.md step 1 (check)'])
+      'docs/java-reference/README.md step 1 (check)', 'docs/runtime.md step 1 (check)', 'docs/verification/README.md step 1 (check)'])
 })
 
 test('slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json', () => {

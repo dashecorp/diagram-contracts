@@ -122,7 +122,7 @@ export async function runGuideStep(repo: string, step: GuideStep, signal?: Abort
     const name = step.check?.name ?? ''
     const checker = Object.hasOwn(GUIDE_CHECKS, name) ? GUIDE_CHECKS[name] : undefined
     if (!checker || !step.check) return `refused: no checker named "${name}" is registered`
-    return checker.check({ repo, doc: step.doc, line: step.line, lines: step.check.lines, code })
+    return checker.check({ repo, doc: step.doc, line: step.line, lines: step.check.lines, code, options: step.check.options })
   }
   if (step.role !== 'run') return `no ${step.role} runner is built yet (slice 3e)`
   if (!step.commands.length) return 'the block holds no command'

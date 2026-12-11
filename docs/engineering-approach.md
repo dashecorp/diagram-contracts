@@ -13,7 +13,7 @@ Seven principles shape this repo. For each one, the table says what it means her
 code to it, and where to check. A **gate** is a check that fails the build. **Review** is a second
 model or a person reading the diff. A principle that only review holds is weaker, and the table
 says which is which. Words such as *outbox* and *receipt* are explained in
-[Verification](verification/README.md#event-delivery).
+[Event delivery](runtime.md#event-delivery).
 
 | Principle | What it means here | Held by | Check it |
 |---|---|---|---|
@@ -47,7 +47,7 @@ The two ports share the contract. [Intended and actual diagrams](verification/RE
 
 These rules are built and tested in `commons`, in memory and over SQLite. The replay and skip
 commands are planned for P3. Details:
-[Event delivery](verification/README.md#event-delivery).
+[Event delivery](runtime.md#event-delivery).
 
 ## Failure paths are part of the design
 
