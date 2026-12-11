@@ -48,14 +48,18 @@ function findingsOf(root: string, rule: string): string[] {
 test('slice 4f: a backticked rule id on a current page must be in the rule register', () => {
   const root = staged()
   try {
-    // Only spans written as rule ids count: a register prefix or G and a digit, a dash, lower-case words.
+    // A span claims a rule id when it starts with a register prefix (in the register's case) or G and a digit, then a
+    // dash and more: whatever follows counts, so a wrong case or punctuation inside the span is refused, not passed over.
     assert.deepEqual(findingsOf(root, 'DOCS-exists'), [
       'docs/ids.md:11: names a rule the register does not hold: G1-scanner',
       'docs/ids.md:11: names a rule the register does not hold: CS-nothing',
       'docs/ids.md:11: names a rule the register does not hold: G5-flow',
+      'docs/ids.md:12: names a rule the register does not hold: G1-Scan',
+      'docs/ids.md:12: names a rule the register does not hold: G4-scan.',
     ])
-    assert.deepEqual(unknownRuleIds('`G4-table-owner`, `G4-table-owners` and `DOCS-verified`.\n`NET-pin-` and `PARITY-x`'), [
+    assert.deepEqual(unknownRuleIds('`G4-table-owner`, `G4-table-owners` and `DOCS-verified`.\n`NET-pin-`, `PARITY-x` and `NET-`'), [
       { line: 1, target: 'G4-table-owners' },
+      { line: 2, target: 'NET-pin-' },
       { line: 2, target: 'PARITY-x' },
     ])
   } finally {

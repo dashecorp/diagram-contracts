@@ -13,6 +13,10 @@ issue #283 when that page became a current reference: the C# extractor's rules, 
 scanner's history and limits, and what review and the runtime hold beyond G3 and G4. It is a draft: each rule id in
 [Code standards](../code-standards.md) is what CI enforces.
 
+## Contract grammar: what the arrows mean
+
+In a sequence contract, `a->>b: Message` is a command or a port query and `a-->>b: Message` an event delivery.
+
 ## The Node scanner: history and limits
 
 **What the scanner reads.** Since V-6 step 4 (D52, D53) a parser reads the code: every gate parses each file
@@ -117,6 +121,9 @@ gate cannot read fails as well: `describe(`, `it(`, `suite(`, `test.skip/only/to
 
 ## Beyond G3 and G4: review and the runtime
 
+**Event manifest (G3).** Keys of `publishes` and `handles` are components of that module (`catalogue` for catalogue); values
+are arrays of event names as string literals. G3 reads it with the scanner's tokens and does not
+run it; any other shape fails, as do a template literal anywhere in the file and a component listed
 twice in one section (JavaScript would keep only the last). Once a module's `index.ts` exists, its
 `module.ts` must exist too. G1 rejects direct re-exports of `module.ts` and `database.ts`, including a local export of an imported binding under another name. Review checks indirect value flow through objects or functions. G3 fails when the manifests and the `events` contract differ in
 either direction: a publish or handle edge in one and not the other, a component that is not in the

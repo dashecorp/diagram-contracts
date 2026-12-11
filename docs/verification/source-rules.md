@@ -3,7 +3,7 @@ title: How the gates read source code
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/contracts.ts, tools/verify/imports.ts, tools/verify/source.ts, tools/verify/layout.ts, tools/verify/g1-modules.ts, tools/verify/g2-layers.ts, tools/verify/g3-events.ts, tools/verify/g4-data.ts, tools/verify/engine/node-structure.ts, tools/verify/engine/node-events.ts, tools/verify/engine/manifest-grammar.ts, tools/verify/engine/node-data.ts, tools/verify/engine/sql-statement.ts]
+describes: [tools/verify/contracts.ts, tools/verify/imports.ts, tools/verify/source.ts, tools/verify/layout.ts, tools/verify/g1-modules.ts, tools/verify/g2-layers.ts, tools/verify/g3-events.ts, tools/verify/g4-data.ts, tools/verify/engine/node-structure.ts, tools/verify/engine/node-events.ts, tools/verify/engine/manifest-grammar.ts, tools/verify/engine/node-data.ts, tools/verify/engine/sql-statement.ts, tools/verify/engine/containers.ts, tools/verify/engine/publisher-owner.ts, tools/verify/config/library.json, docs/architecture/layers.md]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide, DOCS-exists]
 ---
 
@@ -42,8 +42,6 @@ statement ends with the test that asserts it; the table is generated from the ru
 | `G4-table-owner` | G4 | SQL names only its owner's tables from data.md; a CTE does not shadow a table |
 <!-- /generated:source-rules -->
 
-[Source rules: the C# app and background](source-rules-notes.md)
-
 ## Contract grammar v1
 
 The contract reader runs before any gate: a contract it refuses fails all.ts with no gate run. It has no rule id. <!-- verified-by: tools/verify/all.test.ts > D: broken contracts fail before any gate runs -->
@@ -80,10 +78,10 @@ nothing else. The paths below are relative to `apps/node/`. <!-- verified-by: to
 | `src/lending/<component>/<layer>/**` | `lending` | `<component>` | `<layer>` | <!-- verified-by: tools/verify/g1-modules.test.ts > A: locate follows the source layout table -->
 
 `<component>` is `patron`, `book`, `dailysheet` or `patronprofile`; `<layer>` is `domain`, `application`,
-`infrastructure` or `web`. <!-- verified-by: tools/verify/config.test.ts > V-7: each configured Node path matches the role and owner reported by the shipped gate --> <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation -->
+`infrastructure` or `web`, and no other. <!-- verified-by: tools/verify/config.test.ts > V-7: each configured Node path matches the role and owner reported by the shipped gate -->
 
-Any other file under `src/`, a non-`.ts` file or a symlink included, fails `G1-source-layout` ("file outside the source
-layout"). <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g1-modules.test.ts > E: a symlink under src is outside the source layout -->
+Any other file under `src/`, a non-`.ts` file, a symlink or a directory named `*.ts` included, fails `G1-source-layout`
+("file outside the source layout"). <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g1-modules.test.ts > F: main.ts may read process.env and process.argv, nothing else of process, and a directory named *.ts is outside the layout --> <!-- verified-by: tools/verify/g1-modules.test.ts > E: a symlink under src is outside the source layout -->
 
 ### What the scanner reads
 
@@ -97,8 +95,9 @@ fails it ("character not allowed"), and so does a backslash in code ("backslash 
 The scanner reads `import ... from '<spec>'`, `import '<spec>'`, `import type ... from '<spec>'`,
 `export ... from '<spec>'` (a re-export counts as an import) and `import('<literal>')`, also after a spread. <!-- verified-by: tools/verify/imports.test.ts > A: side-effect and dynamic imports --> <!-- verified-by: tools/verify/imports.test.ts > A: static imports and type-only detection --> <!-- verified-by: tools/verify/imports.test.ts > A: re-exports, and other exports are ignored --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 4: an import or require after a spread is read, not taken for a property (#144) -->
 
-It refuses `require(` wherever it is written, `import(` with anything but one string literal, `import x = ...`,
-`import defer`, `import.<name>` other than `import.meta`, and a decorated import or export declaration. <!-- verified-by: tools/verify/imports.test.ts > A: require and unrecognised import tokens fail --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: a dynamic import is accepted only with exactly one string literal --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: import x = require(...) and import x = A.B are refused as unrecognised imports --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: import defer is refused as an unrecognised import --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: import.source(...), import.defer(...) and any import.<name> but meta are refused --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 4: a decorated import or export declaration is refused (review P3-1) -->
+It refuses a `require(...)` call in code (a property such as `x.require(...)` is not one), `import(` with anything but
+one string literal, `import x = ...`,
+`import defer`, `import.<name>` other than `import.meta`, and a decorated import or export declaration. <!-- verified-by: tools/verify/imports.test.ts > A: require and unrecognised import tokens fail --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 4: an import or require after a spread is read, not taken for a property (#144) --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: a dynamic import is accepted only with exactly one string literal --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: import x = require(...) and import x = A.B are refused as unrecognised imports --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: import defer is refused as an unrecognised import --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 3: import.source(...), import.defer(...) and any import.<name> but meta are refused --> <!-- verified-by: tools/verify/source.test.ts > V-6 step 4: a decorated import or export declaration is refused (review P3-1) -->
 
 A relative `<spec>` uses only `A-Z a-z 0-9 . _ / -` and names an existing `.ts` file inside `src/`, exactly as it is
 spelled on disk and through no symlink; a `%`, a backslash or a tab fails first. A bare package name fails (no
@@ -110,10 +109,11 @@ dependencies, ADR 0002). <!-- verified-by: tools/verify/imports.test.ts > B: res
 `createRequire` and `dlopen`, on `.constructor`, a `constructor:` key or `['constructor']`, and on
 regular-expression literals (use `new RegExp(...)`); the loading names count in bracket strings and after `...` too. <!-- verified-by: tools/verify/imports.test.ts > A: scanSource reports each hazard and ignores property access and strings --> <!-- verified-by: tools/verify/imports.test.ts > A: spread and constructor keys are hazards --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
 
-`main.ts`, the composition root, may read `process.env` and `process.argv` and nothing else on this list. <!-- verified-by: tools/verify/imports.test.ts > A: spread and constructor keys are hazards --> <!-- verified-by: tools/verify/g1-modules.test.ts > B: the good project has no G1 violations --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
+`main.ts`, the composition root, may read `process.env` and `process.argv`; any other use of `process` there fails,
+`process.binding(...)` and `process['env']` included. <!-- verified-by: tools/verify/g1-modules.test.ts > F: main.ts may read process.env and process.argv, nothing else of process, and a directory named *.ts is outside the layout --> <!-- verified-by: tools/verify/imports.test.ts > A: spread and constructor keys are hazards --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
 
-Every check runs Node with `--disallow-code-generation-from-strings`, so `eval` and `new Function` from strings throw
-however they are reached; a test fails when its run lacks the flag. <!-- verified-by: tools/verify/runtime.test.ts > code generation from strings is disabled -->
+The tests run Node with `--disallow-code-generation-from-strings`: there `Function` from a string throws, and a test
+fails when its run lacks the flag. <!-- verified-by: tools/verify/runtime.test.ts > code generation from strings is disabled -->
 
 ### G1: modules, components and faces
 
@@ -123,8 +123,8 @@ import count as imports. <!-- verified-by: tools/verify/g1-modules.test.ts > C: 
 `G1-past-face`: an import between modules, or between lending components, targets the other side's `index.ts`
 (`commons/index.ts` for `commons`). <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
 
-`G1-component-edge`: inside `lending`, an import between components, or from a component (`root` included) to another
-module, is an edge of `lending-components`. <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
+`G1-component-edge`: an import between lending components, `root` included, is an edge of `lending-components`, and so
+is an import from `root` to another module. <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
 
 `G1-database-import`: a module's face imports its `database.ts` and wires it, and its infrastructure may import it as
 `import type`; an import of another module's `database.ts`, and a re-export of one, fail. <!-- verified-by: tools/verify/g1-modules.test.ts > B: the good project has no G1 violations --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation -->
@@ -141,6 +141,8 @@ export or as its default export. <!-- verified-by: tools/verify/g1-modules.test.
 
 `G2-layer-edge`: inside one component, an import from one layer to another is an edge of `layers`. <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation -->
 
+The public face and the database factory are not layers: the source layout gives them no layer. <!-- verified-by: tools/verify/g1-modules.test.ts > A: locate follows the source layout table -->
+
 `G2-builtin`: each layer uses only the built-ins [layers](../architecture/layers.md) allows it; `infrastructure` may
 import `node:sqlite` only as `import type`, and `database.ts` may not re-export `node:sqlite`. Outside the layers,
 `commons` imports no built-in and `main.ts` only `node:fs` (D46). <!-- verified-by: tools/verify/all.test.ts > E: the real repository parses its contracts and passes --> <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g2-layers.test.ts > A: the good project has no G2 violations -->
@@ -152,9 +154,9 @@ through it would hide a layer violation. <!-- verified-by: tools/verify/g2-layer
 
 ### Event manifest (G3)
 
-`G3-manifest-shape`: each module has a `module.ts` that holds one literal and nothing else, in this shape. The block
+`G3-manifest-shape`: a module's `module.ts` holds one literal in this shape and nothing else, not even an import. The block
 below is a step of this page: G3's own manifest reader reads it, and a module's real manifest lists each of its
-entries. <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: the g3-manifest check reads the example with the G3 reader and holds it to a real manifest -->
+entries. <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: the g3-manifest check reads the example with the G3 reader and holds it to a real manifest -->
 
 ```ts doc:check=g3-manifest
 export const manifest = {
@@ -174,7 +176,8 @@ and not the other fails. <!-- verified-by: tools/verify/g3-events.test.ts > B: e
 
 `G3-module-missing`: once a module's `index.ts` exists, its `module.ts` must exist too. <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation -->
 
-`G3-publisher-owner`: a production file may request only the publisher its grant names, with two literal owner names. <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation -->
+`G3-publisher-owner`: a production file may request only the publisher its grant names, with two literal owner names;
+a name in a variable fails even in a granted file, and so does the factory read as a value or by a bracket string. <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/configured-node.test.ts > a change only to newsroom source trips the corresponding configured gate -->
 
 ### SQL (G4)
 

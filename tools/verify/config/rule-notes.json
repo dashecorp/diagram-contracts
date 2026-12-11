@@ -383,7 +383,7 @@
     },
     {
       "id": "DOCS-exists",
-      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit, and every backticked rule id (a gate prefix the register uses, or G and a digit, then a dash and lower-case words) is a rule of the register. Fails all.ts",
+      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit, and every backticked span that claims a rule id (it starts with a gate prefix in the register's case, or G and a digit, then a dash and more; a wrong case or punctuation inside the span counts, a lower-case prefix does not) is a rule of the register. Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #283 (slice 4f: rule ids named in a current doc)"
     },
     {

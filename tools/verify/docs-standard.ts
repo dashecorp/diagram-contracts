@@ -397,12 +397,14 @@ function missingPaths(repo: string, text: string): { line: number; target: strin
 /** Slice 4f (issue #283): the gate prefixes the register spells its ids with (`G1`, `CS`, `DOCS` ...). */
 const RULE_PREFIXES = new Set(ruleIds.map(id => id.slice(0, id.indexOf('-'))))
 
-/** Whether a code span is written as a rule id: a prefix the register uses, or G and a digit, then `-` and lower-case
- * words joined by `-` (read word by word, so it cannot backtrack). */
+/** Whether a code span claims to be a rule id: it starts with a prefix the register uses (case as the register writes
+ * it), or G and a digit, then `-` and at least one more character. Whatever follows counts, so a wrong case
+ * (`G1-Scan`) or trailing punctuation inside the span (`G1-scan.`) is refused as an unknown id, not passed over. A
+ * span whose prefix is in another case (`g1-scan`) does not claim to be one. */
 function ruleLike(span: string): boolean {
-  const [prefix = '', ...words] = span.split('-')
-  return (RULE_PREFIXES.has(prefix) || /^G\d$/.test(prefix)) && /^[a-z]/.test(words[0] ?? '') &&
-    words.every(word => /^[a-z0-9]+$/.test(word))
+  const dash = span.indexOf('-')
+  const prefix = span.slice(0, dash)
+  return dash > 0 && dash < span.length - 1 && (RULE_PREFIXES.has(prefix) || /^G\d$/.test(prefix))
 }
 
 /** The code spans of a page written as a rule id (`G1-scan`) that the register does not hold, with their lines. */
