@@ -1,14 +1,14 @@
 ---
-title: "ADR 0002: No third-party runtime packages; one reviewed dev tool"
+title: "ADR 0002: Packages only from a reviewed, pinned list; none at runtime in the Node app"
 kind: decision
 status: current
 owner: lead
-enforced_by: [G7-reviewed-install, G1-scan, G2-builtin, NET-project, NET-lock, CS-sqlite-extension, "tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation", "tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g4-data.test.ts > B: each broken fixture reports exactly one violation"]
-decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
+enforced_by: [G7-reviewed-install, G1-scan, G2-builtin, NET-project, NET-lock, CS-sqlite-extension, "tools/verify/lockfile.test.ts > 6.15: the real package.json and package-lock.json install exactly the reviewed typescript", "tools/verify/source.test.ts > V-6: exactly one module loads typescript, by its explicit path (addendum 6.12)", "tools/verify/dotnet-build-files.test.ts > the project allow-list refuses imports, targets, conditions, expansions and unreviewed packages", "tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation", "tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g4-data.test.ts > B: each broken fixture reports exactly one violation"]
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule); amended 2026-11-27 (D20) and 2026-11-28 (D24, D27); rewritten to what holds today on 2026-12-11
 date: 2026-11-26
 ---
 
-# ADR 0002: No third-party runtime packages; one reviewed dev tool
+# ADR 0002: Packages only from a reviewed, pinned list; none at runtime in the Node app
 
 ## Context
 
@@ -17,81 +17,52 @@ ORM, web framework, architecture linter, clone detector) brings hundreds of tran
 
 ## Decision
 
-At runtime, use only what ships with Node 24 LTS:
+Every package tree in the repository is pinned: each package to one version with its hash. What each tree
+allows today, and what holds it:
 
-| Need | Built-in |
-|---|---|
-| TypeScript | Native type stripping (erasable syntax only: no `enum`, no `namespace`, no parameter properties) |
-| Tests and coverage | `node:test`, `node:assert`, `--experimental-test-coverage` |
-| Database | `node:sqlite` |
-| HTTP | `node:http` |
-| Architecture gates, clone detection, Mermaid parsing | Our own code in `tools/verify/` |
+| Where | Allowed | Held by |
+|---|---|---|
+| Node app, runtime | Nothing: only what ships with Node (`node:test`, `node:sqlite`, `node:http`, type stripping) | G7-reviewed-install (no `dependencies`), G1-scan (no package import or `require`), G2-builtin (each file uses only the built-ins its place allows) |
+| Node, development | Exactly one package, **`typescript` 6.0.3**, from the npm registry with its integrity hash; no other package, no `.npmrc`, shrinkwrap or other lockfile | G7-reviewed-install and its test; one module loads it, by its explicit path |
+| .NET projects (app, demo, tests) | Only the reviewed packages (MSTest on Microsoft.Testing.Platform, Microsoft.Data.Sqlite with the pinned SQLitePCLRaw bundle), each at its reviewed content hash; no SQLite extension loading | NET-project, NET-lock, CS-sqlite-extension |
+| Site deploy tool, `deploy/` | `wrangler` 4.166.0 and its tree from a full lockfile, with `ws` overridden to 8.23.2 ([review](../security/ws-override-review.md)); used only by the site workflow's `deploy-tool` and `deploy` jobs | Site workflow steps, not registered rules: `npm ci --ignore-scripts` from the lockfile in a step with no secret |
+| Site diagram renderer, `brain-site/render/` (the vendored kit) | `mermaid` 12.3.0, `@mermaid-js/mermaid-cli` 12.2.0 and `puppeteer` 25.19.0 and their tree from the kit's lockfile; used only in the site workflow's contained `render` job | Site workflow steps, not registered rules: the kit's `svg-gate.mjs check-lock` (the lockfile against `pins.json`), `npm ci --ignore-scripts`, `npm audit signatures` and `npm audit --audit-level=high` |
 
-One dev dependency: **`typescript`**, one exact version, pinned with its integrity hash, after a
-security review. It runs `tsc --noEmit --strict` and provides the parser the import-graph gate uses,
-so the gate does not rely on regular expressions.
+The last two rows are held by workflow steps, which a current decision cannot name in `enforced_by`; this
+decision's `enforced_by` holds the first three rows only.
+
+A new package, or a new version of one, is a pull request that changes the rule holding its row, after its
+own review and the owner's approval.
 
 ## Consequences
 
-- `package.json` has **no** `dependencies` and exactly one `devDependency`.
+- The Node port uses `node:test`, `node:sqlite` and `node:http` instead of a test runner, ORM or web
+  framework, and the architecture gates, clone detection and Mermaid parsing are our own code in
+  `tools/verify/`.
 - This follows our security policy. It is not a claim that fewer packages is better engineering: in
   a team we would review and adopt dependency-cruiser (imports) and jscpd (clones) instead of
-  writing our own.
-- A second candidate, the PostgreSQL driver `pg`, follows the same path: security review, then the
-  owner's approval (P7).
-- We write the gates ourselves, and each is tested with broken inputs. G1-G4 each have a fixture
-  test named in `enforced_by`; the other gates' tests build their broken inputs inline, and nothing checks
-  that every gate has one. They are not small: after V-6, 6,479
-  lines of gate code and 4,743 of gate tests against 9,119 app lines (the plan's V-2 budget; counted
-  then, not kept current). Zero
-  third-party code is this experiment's constraint, not advice; a team would keep custom code only for
-  the contracts, the neutral model and the comparer (D54).
+  writing our own. Zero third-party code is this experiment's constraint, not advice (D54).
+- We write the gates ourselves. G1-G4 each have a fixture test with broken inputs, named in
+  `enforced_by`; the other gates' tests build their broken inputs inline, and nothing checks that every
+  gate has one.
+- The .NET port has runtime packages and the Node port has none; the title says both.
+- **Not adopted:** the linter Biome (approved in D20) is not installed, and G7-reviewed-install refuses it
+  like any package but `typescript`, so nothing here runs it. Adopting it is a pull request that changes
+  that rule. The PostgreSQL driver `pg` (P7) would take the same path.
 
-## Amendment, 2026-11-27: a linter (D20)
+## Then (history, not kept current)
 
-The owner approved a second dev dependency, **`@biomejs/biome` 2.6.9** (linter and formatter),
-after security reviews of it and of ESLint with typescript-eslint
-([Biome](../security/biome-review.md), [ESLint](../security/eslint-review.md)). It is adopted on
-or after **2026-12-01**, when the release is a week old and its advisories have been checked
-again, under the review's conditions: exact pin and integrity, `npm ci --ignore-scripts`, the
-platform binary run by path (never `npx`), only `biome lint`, `biome format` or `biome ci` with
-`--config-path`, no plugins and no package `extends`, a protected `biome.json`, the worker VM and
-CI only. Until then the strict `tsc` flags and gates G6 and G8 hold the standards. Not adopted yet:
-G7-reviewed-install still refuses any package but `typescript`, so adopting Biome is a pull request that
-changes that rule with it.
-
-## Amendment, 2026-11-28: the .NET and Java toolchains (D24)
-
-For the .NET and Java ports (D23, ADR 0007) the owner approved, after fresh security reviews
-([.NET](../security/dotnet-sdk-review.md), [Java](../security/java-toolchain-review.md)):
-
-- **.NET SDK 10.0.404** (LTS), Microsoft's linux-arm64 and linux-x64 tarballs pinned by SHA-512,
-  installed by a hash-checked download step (not `actions/setup-dotnet`), built offline with no build
-  servers, no NuGet sources and locked, protected build configuration files.
-- **Eclipse Temurin JDK 25.0.5.1+2** (LTS), SHA-256 pinned and GPG verified, installed the same way
-  (not `actions/setup-java`), with **no build tool**: `javac` and `java` with fixed commands in a
-  protected path.
-
-Both run only in the worker VM and CI. A test framework and a database driver for each port are
-separate decisions, each with its own review. The SDK and JDK pins are held by the hash checks in
-the `dotnet` and `jdk` jobs of `.github/workflows/ci.yml`, not by a rule.
-
-
-## Amendment, 2026-11-28: test and database packages for the .NET and Java ports (D27)
-
-The owner approved four packages after fresh security reviews
-([.NET packages](../security/nuget-mstest-sqlite-review.md),
-[Java packages](../security/junit-sqlite-jdbc-review.md)):
-
-| Port | Need | Package | Main conditions |
-|---|---|---|---|
-| .NET | Tests | **MSTest.TestFramework + MSTest.TestAdapter 4.5.3** on Microsoft.Testing.Platform (9-package locked closure) | Run with `dotnet exec`, a fixed command line, telemetry off, no `testconfig.json` or `.runsettings`, the expected test count checked |
-| .NET | Database | **Microsoft.Data.Sqlite 10.0.15** with **SQLitePCLRaw.bundle_e_sqlite3 pinned to 2.1.14** (SQLite 3.54.0) | The default 2.1.13 ships SQLite 3.53.3 with ten CVEs. Native binary pinned by SHA-256; extension loading banned |
-| Java | Tests | **JUnit console-standalone 6.1.3** (one jar, SHA-256 pinned) | Jupiter engine only, reporting listeners off, a fixed command, the expected test count checked |
-| Java | Database | **xerial sqlite-jdbc 3.54.1.0** (SHA-256 pinned) | A pre-extracted, hash-checked native library (no temp-dir extraction or `uname` call), native access for that module only, a fixed URL, and gates that ban `ATTACH`, backup and restore, and extension loading |
-
-So these ports have runtime packages. The Node port keeps none: this ADR's title still holds for it.
-No Java port exists yet (`apps/` holds `node` and `dotnet`), so the Java rows are approvals that nothing
-enforces until it does; NET-project and NET-lock hold the .NET rows.
-Each package is pinned by hash, served offline from a local feed or jar in the worker VM and CI,
-and a new version needs a new review.
+- **2026-11-26:** the decision was "no third-party runtime packages; one reviewed dev tool". After V-6 the
+  gates were about as large as the app they check; the numbers, counted then, are in
+  [the verification budget](../experiments/verification-budget.md) and D54.
+- **2026-11-27 (D20):** the owner approved Biome 2.6.9 after reviews of it and of ESLint with
+  typescript-eslint ([Biome](../security/biome-review.md), [ESLint](../security/eslint-review.md)), to be
+  adopted on or after 2026-12-01 under the review's conditions. As of 2026-12-11 it has not been adopted.
+- **2026-11-28 (D24, D27):** the owner approved, after fresh reviews, the .NET SDK 10.0.404 and Temurin JDK
+  25.0.5.1+2 toolchains ([.NET](../security/dotnet-sdk-review.md), [Java](../security/java-toolchain-review.md))
+  and test and database packages for the .NET and Java ports
+  ([.NET packages](../security/nuget-mstest-sqlite-review.md),
+  [Java packages](../security/junit-sqlite-jdbc-review.md)). The .NET packages are the ones the table holds.
+- **As of 2026-12-11:** D54 dropped the Java port, so the Java packages (JUnit, sqlite-jdbc) are not used.
+  The JDK still is: `ci.yml`'s `jdk` job checks the pinned Temurin toolchain for the Java extractor (P10).
+  The SDK and JDK pins live in CI's install steps, not in a rule this decision names.

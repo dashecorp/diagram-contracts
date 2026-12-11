@@ -187,6 +187,36 @@ test('S5: a researcher can hold a circulating book', () => {
   opened.close()
 })
 
+test('Event delivery: placing a hold appends exactly one outbox row from the patron component', () => {
+  const { opened, lending } = createApp()
+  addBook(opened)
+  const patron = lending.createPatron({ patronType: 'Regular' })
+  assert.deepEqual(eventsOf(opened).map((event) => event.type), ['PatronCreated'])
+
+  const result = lending.placeOnHold({
+    patronId: patron.patronId,
+    bookId: bookId('book-1'),
+    holdDays: 7,
+  })
+  if (!result.ok) assert.fail('expected the hold to be placed')
+
+  const rows = opened.ports.outbox.due(0)
+  assert.equal(rows.length, 2)
+  const stored = rows[1]
+  assert.ok(stored !== undefined)
+  assert.equal(stored.publisher.module, 'lending')
+  assert.equal(stored.publisher.component, 'patron')
+  assert.equal(stored.event.type, 'BookPlacedOnHold')
+  assert.equal(stored.event.aggregateId, patron.patronId)
+  assert.deepEqual(stored.event.payload, {
+    patronId: patron.patronId,
+    bookId: 'book-1',
+    libraryBranchId: 'branch-1',
+    till: 1000 + 7 * 86_400_000,
+  })
+  opened.close()
+})
+
 test('S6: a regular patron with five holds cannot hold another book', () => {
   const { opened, lending } = createApp()
   const patron = lending.createPatron({ patronType: 'Regular' })

@@ -778,8 +778,9 @@ export function decisionTests(repo: string): DecisionTest[] {
   return named
 }
 
-/** A draft or current page and the paths its `describes` names. docs-scope.ts holds a pull request to them. */
-export type ScopedDoc = { doc: string; line: number; describes: string[] }
+/** A draft or current page and the paths its `describes` names. docs-scope.ts holds a pull request to the current
+ * ones and lists the drafts. */
+export type ScopedDoc = { doc: string; line: number; describes: string[]; status: 'draft' | 'current' }
 
 /** The covered pages with `describes` whose status is draft or current: superseded and historical pages are records,
  * kept as they were, so a change to what they once described does not ask for them. */
@@ -787,10 +788,11 @@ export function scopedDocs(repo: string): ScopedDoc[] {
   const scoped: ScopedDoc[] = []
   for (const { file, fields } of coveredFields(repo)) {
     const describes = fields.get('describes')
-    if (!describes || !['draft', 'current'].includes(fields.get('status')?.value ?? '')) continue
+    const status = fields.get('status')?.value
+    if (!describes || (status !== 'draft' && status !== 'current')) continue
     // A path not in normal form fails DOCS-scope in all.ts; it is compared here as written.
     const paths = entries(describes.value)
-    if (paths.length) scoped.push({ doc: file, line: describes.line, describes: paths })
+    if (paths.length) scoped.push({ doc: file, line: describes.line, describes: paths, status })
   }
   return scoped
 }
