@@ -9,7 +9,9 @@ import { docsPages, entryAt, markdownBody } from './docs-check.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
 import { ruleIds } from './engine/rule-register.ts'
+import { scanGeneratedBlocks } from './generated-blocks.ts'
 import { linkProblems } from './links.ts'
+import { repositoryPolicy } from './repository-config.ts'
 
 export const DOC_KINDS = ['contract', 'reference', 'guide', 'decision', 'illustration', 'working-paper'] as const
 export const DOC_STATUSES = ['draft', 'current', 'superseded', 'historical'] as const
@@ -23,6 +25,11 @@ const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
 /** A path a doc names in backticks: under one of these roots, letters, digits, `.`, `_`, `-` and `/` only. */
 const REPO_PATH = /^(?:apps|tools|docs|scripts)\/[A-Za-z0-9._/-]*$/
 const DECISION_ID = /^(?:D\d+|\d{4})$/
+/** Rules CI runs report-only (ci.yml, issues #195-#200): they cannot be what keeps a current decision true. */
+export const REPORT_ONLY_RULES = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-decisions', 'DOCS-generated', 'DOCS-line-numbers',
+  'DOCS-freshness', 'DOCS-diagrams']
+/** A named test: `<test file> > <title>`, where the file calls test() or it() with exactly that title. */
+const TEST_REFERENCE = /^((?:apps|scripts|tools|demo)\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.test\.(?:ts|mjs)) > (\S.*)$/
 /** What may enforce a decision besides a registered rule: a checker, a test or a workflow file, never a fixture. */
 const CHECKER = [
   /^tools\/verify\/(?:engine\/)?[A-Za-z0-9_-]+\.ts$/,
@@ -77,11 +84,11 @@ function frontMatter(text: string, report: Report): Map<string, Field> | undefin
   return fields
 }
 
-/** A one-line list (`[a, b]`) or a single value, as its entries. */
+/** A one-line list (`[a, b, "c, d"]`) or a single value, as its entries. A comma inside quotes is not a separator. */
 function entries(value: string): string[] {
   const list = /^\[(.*)\]$/.exec(value)?.[1]
-  return (list === undefined ? [value] : list.split(','))
-    .map(entry => entry.trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean)
+  const parts = list === undefined ? [value] : [...list.matchAll(/\s*("[^"]*"|'[^']*'|[^,]*)\s*(?:,|$)/g)].map(match => match[1] ?? '')
+  return parts.map(entry => entry.trim().replace(/^(['"])(.*)\1$/, '$2')).filter(Boolean)
 }
 
 /** The entry at `relative`, reached without following a link, or undefined. */
@@ -103,11 +110,34 @@ function exists(repo: string, relative: string): boolean {
   return entryInside(repo, relative) !== undefined
 }
 
-/** A registered rule, or an existing checker, test or workflow file outside the fixtures. */
-function enforces(repo: string, target: string): boolean {
-  if (ruleIds.includes(target)) return true
-  if (target.split('/').includes('fixtures') || !CHECKER.some(pattern => pattern.test(target))) return false
-  return entryInside(repo, target)?.isFile() === true
+/** What an `enforced_by` entry names: a registered rule, a test by its title, an existing checker, test or workflow
+ * file outside the fixtures, or nothing that enforces anything. */
+function enforcement(repo: string, target: string): 'rule' | 'test' | 'file' | undefined {
+  if (ruleIds.includes(target)) return 'rule'
+  const isFile = (relative: string) => !relative.split('/').includes('fixtures') && entryInside(repo, relative)?.isFile() === true
+  const [, file, title] = TEST_REFERENCE.exec(target) ?? []
+  if (file && title) return isFile(file) && definesTest(readFileSync(path.join(repo, file), 'utf8'), title) ? 'test' : undefined
+  return CHECKER.some(pattern => pattern.test(target)) && isFile(target) ? 'file' : undefined
+}
+
+/** Whether `source` calls test() or it() with `title` as its first argument, in either quote style. */
+function definesTest(source: string, title: string): boolean {
+  return ["'", '"'].some(quote => {
+    const literal = quote + title.replace(/\\/g, '\\\\').replaceAll(quote, '\\' + quote) + quote
+    return source.includes(`test(${literal}`) || source.includes(`it(${literal}`)
+  })
+}
+
+/** Why a current decision's `enforced_by` does not pin what keeps it true, or undefined. A file says where a check
+ * lives, not that it covers the decision: only a rule CI fails on, or a named test, does. */
+function weakEnforcement(repo: string, value: string): string | undefined {
+  const targets = entries(value)
+  if (!targets.length) return 'a current decision names the gate, test or rule that enforces it in `enforced_by`'
+  const files = targets.filter(target => enforcement(repo, target) === 'file')
+  if (files.length) return `a current decision names rule ids or tests (\`<file> > <title>\`), not a file: ${files.join(', ')}`
+  const reportOnly = targets.filter(target => REPORT_ONLY_RULES.includes(target))
+  if (reportOnly.length) return `CI runs ${reportOnly.join(', ')} report-only, so it cannot keep a current decision true`
+  return undefined
 }
 
 /** The first two non-blank lines after the front matter: the page title, then the generator's own stamp. */
@@ -119,8 +149,8 @@ function stampAfterTitle(text: string): string | undefined {
 }
 
 /** Why `status: current` is not allowed for this page today, or undefined when its kind's mechanism is in place. */
-function notCurrent(page: Page, kind: string, gated: GatedContracts, generators: Map<string, Generator>,
-  workflow: string[]): string | undefined {
+function notCurrent(repo: string, page: Page, kind: string, gated: GatedContracts,
+  generators: Map<string, Generator>, workflow: string[]): string | undefined {
   const fields = page.fields ?? new Map<string, Field>()
   switch (kind) {
     case 'contract': {
@@ -141,7 +171,7 @@ function notCurrent(page: Page, kind: string, gated: GatedContracts, generators:
       return undefined
     }
     case 'decision':
-      return fields.get('enforced_by') ? undefined : 'a current decision names the gate, test or rule that enforces it in `enforced_by`'
+      return weakEnforcement(repo, fields.get('enforced_by')?.value ?? '')
     case 'reference': {
       const name = fields.get('generated_by')?.value
       if (!name) return 'a hand-written reference has no drift mechanism yet (slice 1): it stays draft; a generated one names `generated_by`'
@@ -152,7 +182,9 @@ function notCurrent(page: Page, kind: string, gated: GatedContracts, generators:
       if (!stamp?.startsWith(`Generated by ${name} (`) || !stamp.endsWith('Do not edit; regenerate it.')) {
         return `the line under the title is not the "Generated by ${name} (...) Do not edit; regenerate it." stamp its generator writes`
       }
-      if (!workflow.includes(`run: ${generator.check}`)) return `${CI_WORKFLOW} has no step \`run: ${generator.check}\``
+      if (!workflow.includes(generator.check)) {
+        return `${CI_WORKFLOW} has no live step \`run: ${generator.check}\` (one with \`if: false\` or \`continue-on-error: true\` does not count)`
+      }
       return undefined
     }
     case 'guide':
@@ -196,9 +228,9 @@ function fieldProblems(repo: string, page: Page, report: Report): void {
   }
   const enforcedBy = fields.get('enforced_by')
   for (const target of entries(enforcedBy?.value ?? '')) {
-    if (!enforces(repo, target)) {
+    if (!enforcement(repo, target)) {
       report('DOCS-scope', enforcedBy?.line ?? 1,
-        `enforced_by names neither a registered rule nor an existing checker, test or workflow file: ${target}`)
+        `enforced_by names no registered rule, no test that exists (\`<file> > <title>\`) and no checker, test or workflow file: ${target}`)
     }
   }
   const generatedBy = fields.get('generated_by')
@@ -270,12 +302,74 @@ function readDocsConfig(repo: string, report: (message: string) => void) {
   return { roots, generators }
 }
 
+/** A step or job is off when its `if:` is the constant false, and cannot fail the run with `continue-on-error: true`. */
+function inactive(keys: Map<string, string>): boolean {
+  const unquoted = (value: string | undefined) => (value ?? '').replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim()
+  const condition = unquoted(keys.get('if')).replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1')
+  return condition === 'false' || unquoted(keys.get('continue-on-error')) === 'true'
+}
+
+/** The one-line `run:` commands of the workflow's live steps: in a job and a step that are neither switched off
+ * (`if: false`) nor allowed to fail (`continue-on-error: true`). Reads the block structure by indentation; a
+ * multi-line `run: |` is not a one-line command and is skipped. Read only, never written. */
+export function liveRunSteps(text: string): string[] {
+  const lines = text.split(/\r?\n/)
+  const indent = (line: string) => line.length - line.trimStart().length
+  const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
+  /** The `key: value` pairs at exactly `depth` in lines [from, to), skipping deeper (nested or block) lines. */
+  function keysAt(from: number, to: number, depth: number, first?: string): Map<string, string> {
+    const keys = new Map<string, string>()
+    const add = (entry: string) => {
+      const [, key, value = ''] = /^([A-Za-z_-]+):(?:\s+(.*))?$/.exec(entry) ?? []
+      if (key && !keys.has(key)) keys.set(key, value.trim())
+    }
+    if (first !== undefined) add(first)
+    for (let index = from; index < to; index++) {
+      const line = lines[index] ?? ''
+      if (meaningful(line) && indent(line) === depth) add(line.trim())
+    }
+    return keys
+  }
+  /** The end of the block that starts at `start`: the next meaningful line at `depth` or less. */
+  function blockEnd(start: number, depth: number): number {
+    const next = lines.findIndex((line, index) => index > start && meaningful(line) && indent(line) <= depth)
+    return next < 0 ? lines.length : next
+  }
+  const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
+  const runs: string[] = []
+  const jobsAt = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line))
+  if (jobsAt < 0) return runs
+  const jobsEnd = blockEnd(jobsAt, 0)
+  const jobDepth = firstDepth(jobsAt + 1, jobsEnd)
+  for (let job = jobsAt + 1; job < jobsEnd; job++) {
+    const header = lines[job] ?? ''
+    if (!meaningful(header) || indent(header) !== jobDepth) continue
+    const jobEnd = blockEnd(job, jobDepth)
+    const bodyDepth = firstDepth(job + 1, jobEnd)
+    if (inactive(keysAt(job + 1, jobEnd, bodyDepth))) continue
+    const stepsAt = lines.findIndex((line, index) =>
+      index > job && index < jobEnd && indent(line) === bodyDepth && /^\s*steps:\s*$/.test(line))
+    if (stepsAt < 0) continue
+    const stepsEnd = blockEnd(stepsAt, bodyDepth)
+    const itemDepth = firstDepth(stepsAt + 1, stepsEnd)
+    for (let step = stepsAt + 1; step < stepsEnd; step++) {
+      const item = lines[step] ?? ''
+      if (!meaningful(item) || indent(item) !== itemDepth || !/^\s*-(?:\s|$)/.test(item)) continue
+      const stepEnd = blockEnd(step, itemDepth)
+      const keys = keysAt(step + 1, stepEnd, itemDepth + 2, item.trim().replace(/^-\s*/, ''))
+      const run = keys.get('run')
+      if (run && !/^[|>]/.test(run) && !inactive(keys)) runs.push(run.replace(/^(['"])(.*)\1$/, '$2'))
+    }
+  }
+  return runs
+}
+
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
 export function checkDocsStandard(repo: string, gated: GatedContracts): { pages: number; violations: DocsViolation[] } {
   const files = standardPages(repo)
   const workflowFile = path.join(repo, CI_WORKFLOW)
-  const workflow = entryAt(workflowFile)?.isFile()
-    ? readFileSync(workflowFile, 'utf8').split(/\r?\n/).map(line => line.trim().replace(/^-[ \t]+/, '')) : []
+  const workflow = entryAt(workflowFile)?.isFile() ? liveRunSteps(readFileSync(workflowFile, 'utf8')) : []
+  const blocks = new Map<string, string>()
   const violations: DocsViolation[] = []
   const current: string[] = []
   const { roots, generators } = readDocsConfig(repo, message =>
@@ -284,6 +378,13 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     const text = readFileSync(path.join(repo, file), 'utf8')
     const report: Report = (rule, line, message) => violations.push({ rule, file, line, message })
     const page: Page = { file, text, fields: frontMatter(text, report) }
+    // Generated blocks (numbers and tables) on every covered page, drafts and the root README included: a stale one
+    // fails here, in all.ts, where the separate generated-blocks.ts step only reports it.
+    const scan = scanGeneratedBlocks(repo, text, blocks)
+    for (const { index, message } of scan.problems) report('DOCS-blocks', index + 1, message)
+    for (const { name, start } of scan.stale) {
+      report('DOCS-blocks', start, `stale generated block "${name}"; run node tools/verify/generated-blocks.ts --write`)
+    }
     if (ROOT_PAGES.includes(file)) {
       if (page.fields) report('DOCS-fields', 1, `GitHub renders front matter here as a table: move its keys to ${DOCS_CONFIG}`)
       page.fields = roots.get(file)
@@ -298,7 +399,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     if (status?.value !== 'current') continue
     current.push(file)
     const reason = (DOC_KINDS as readonly string[]).includes(kind)
-      ? notCurrent(page, kind, gated, generators, workflow) : 'a current doc has a known kind'
+      ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
     for (const { line, target } of missingPaths(repo, text)) report('DOCS-exists', line, `names a missing path: ${target}`)
   }
@@ -316,4 +417,17 @@ export function docsReport(repo: string, gated: GatedContracts): { lines: string
   const lines = violations.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS: ${violations.length} violation(s) in ${pages} page(s)`)
   return { lines, exitCode: violations.length ? 1 : 0 }
+}
+
+/** `--check`: the Docs Standard on this checkout, as all.ts runs it; the generators map names this command for the
+ * pages whose generated blocks it compares. Exit 1 on any finding, 2 on misuse. */
+if (import.meta.main) {
+  if (process.argv.slice(2).join(' ') !== '--check') {
+    console.log('Usage: node tools/verify/docs-standard.ts --check')
+    process.exitCode = 2
+  } else {
+    const report = docsReport(path.resolve(import.meta.dirname, '../..'), gatedContracts(repositoryPolicy().library))
+    for (const line of report.lines) console.log(line)
+    process.exitCode = report.exitCode
+  }
 }

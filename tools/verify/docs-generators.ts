@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { listOf, readConfigFile, record, spelling } from './engine/config-data.ts'
@@ -22,7 +23,89 @@ const readDomainPolicy = record({
   })),
 })
 
+/** The rows of the first table under `## <heading>` in `text`, as cells keyed by the header's names. */
+export function tableUnder(text: string, heading: string, file: string): Record<string, string>[] {
+  const lines = text.split(/\r?\n/)
+  const at = lines.findIndex(line => line.trimEnd() === `## ${heading}`)
+  if (at < 0) throw new Error(`${file}: no "## ${heading}" section`)
+  const start = lines.findIndex((line, index) => index > at && line.startsWith('|'))
+  const next = lines.findIndex((line, index) => index > at && line.startsWith('## '))
+  if (start < 0 || (next >= 0 && start > next)) throw new Error(`${file}: no table under "## ${heading}"`)
+  const end = lines.findIndex((line, index) => index > start && !line.startsWith('|'))
+  const cells = (line: string) => line.replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
+  const header = cells(lines[start] ?? '')
+  return lines.slice(start + 2, end < 0 ? undefined : end).map((line, index) => {
+    const row = cells(line)
+    if (row.length !== header.length) {
+      throw new Error(`${file}: row ${index + 1} under "## ${heading}" has ${row.length} cells, its header ${header.length}`)
+    }
+    return Object.fromEntries(header.map((name, column) => [name, row[column] ?? '']))
+  })
+}
+
+/** The number a cell starts with ("1,224 (and 6 plans)" is 1224). */
+function leadingNumber(cell: string | undefined, label: string): number {
+  const match = /^(\d{1,3}(?:,\d{3})*|\d+)(\.\d+)?(?:\s|$)/.exec(cell ?? '')
+  if (!match) throw new Error(`${label}: expected a number, found "${cell}"`)
+  return Number(match[1]?.replace(/,/g, '') + (match[2] ?? ''))
+}
+
+const WORKER_RECORDS = 'docs/experiments/worker-records.md'
+/** The phases the README quotes, and the ledger and first-pass rows that belong to each. */
+const QUOTED_PHASES = [
+  { phase: /^J07 /, jobs: /^J07-/ },
+  { phase: /^P9 /, jobs: /^(?:P9\b|C# )/ },
+]
+
+/** The phase summary's rows the README quotes, each checked against the rows it was summed from: jobs and rework
+ * (fix and sweep rows) and requests and cost from the job ledger, first-pass lines from the first-pass table, the
+ * rate per 100 lines from its own columns. Only "Findings above P3" is a reviewer's count and is taken as typed. */
+export function workerPhases(repo: string) {
+  const text = readFileSync(path.join(repo, WORKER_RECORDS), 'utf8')
+  const ledger = tableUnder(text, 'Job ledger', WORKER_RECORDS)
+  const firstPass = tableUnder(text, 'First-pass quality', WORKER_RECORDS)
+  const summary = tableUnder(text, 'Summary per phase', WORKER_RECORDS)
+  return QUOTED_PHASES.map(({ phase, jobs }) => {
+    const row = summary.find(candidate => phase.test(candidate['Phase'] ?? ''))
+    if (!row) throw new Error(`${WORKER_RECORDS}: no phase row matching ${phase}`)
+    const label = `${WORKER_RECORDS} "${row['Phase']}"`
+    const own = ledger.filter(entry => jobs.test(entry['Job'] ?? ''))
+    const passes = firstPass.filter(entry => jobs.test(entry['Job'] ?? ''))
+    if (!own.length || !passes.length) throw new Error(`${label}: no ledger or first-pass rows for its jobs`)
+    const sum = (rows: Record<string, string>[], column: string) =>
+      rows.reduce((total, entry) => total + leadingNumber(entry[column], `${label}, ${entry['Job']}, ${column}`), 0)
+    const rework = own.filter(entry => /\b(?:fix|sweep)\b/.test(entry['Job'] ?? '')).length
+    const derived = {
+      jobs: `${own.length} (${rework})`,
+      requests: sum(own, 'Worker requests'),
+      cost: Math.round(sum(own, 'Worker cost (USD)') * 100) / 100,
+      lines: sum(passes, 'Changed lines (first patch)'),
+    }
+    const findings = leadingNumber(row['Findings above P3'], `${label}, Findings above P3`)
+    const typed = {
+      jobs: row['Jobs (rework)'],
+      requests: leadingNumber(row['Worker requests'], `${label}, Worker requests`),
+      cost: leadingNumber(row['Worker cost (USD)'], `${label}, Worker cost (USD)`),
+      lines: leadingNumber(row['First-pass lines'], `${label}, First-pass lines`),
+    }
+    for (const key of Object.keys(derived) as (keyof typeof derived)[]) {
+      if (typed[key] !== derived[key]) throw new Error(`${label}: ${key} is ${typed[key]}, but its rows sum to ${derived[key]}`)
+    }
+    const per100 = Math.round(findings * 10000 / derived.lines) / 100
+    const typedPer100 = leadingNumber(row['Per 100 lines'], `${label}, Per 100 lines`)
+    if (typedPer100 !== per100) throw new Error(`${label}: per 100 lines is ${typedPer100}, but ${findings} in ${derived.lines} lines is ${per100}`)
+    return { ...derived, findings, per100 }
+  })
+}
+
 export const generators = new Map<string, (repo: string) => string>([
+  ['worker-evidence', repo => {
+    const [j07, p9] = workerPhases(repo)
+    if (!j07 || !p9) throw new Error('internal: two quoted phases')
+    const j07Findings = j07.findings === 0 ? 'had no finding above P3' : `had ${j07.findings} finding(s) above P3`
+    return `Across the J07 jobs so far, ${j07.lines} worker lines ${j07Findings} at their first review, for USD ` +
+      `${j07.cost.toFixed(2)} of model requests; across the C# port (P9), ${p9.per100.toFixed(2)} findings per 100 lines.`
+  }],
   ['rule-kinds', () => {
     const design = ruleIds.map(configuredKind('tools/verify')).filter(kind => kind === 'design').length
     return `**Rule kinds (D52):** ${design} design and ${ruleIds.length - design} worker rules.`

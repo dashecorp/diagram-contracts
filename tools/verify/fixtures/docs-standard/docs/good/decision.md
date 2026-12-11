@@ -3,7 +3,7 @@ title: A decision
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/check.ts, .github/workflows/ci.yml, DOCS-current]
+enforced_by: [DOCS-current, "G1-scan"]
 ---
 
 # A decision

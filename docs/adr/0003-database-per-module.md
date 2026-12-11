@@ -3,7 +3,7 @@ title: "ADR 0003: One database per module"
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/g4-data.ts, G4-table-owner, G1-database-import]
+enforced_by: [G4-table-owner, G4-factory-call, G4-sql-unreadable, G1-database-import, CS-factory-sql, CS-data-edge, CS-module-edge, "apps/node/test/commons/owner-sql.test.ts > the capability refuses ATTACH", "apps/node/test/commons/owner-sql.test.ts > the capability refuses another owner's table"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
@@ -16,8 +16,8 @@ The most common way a modular monolith decays is a quick join across another mod
 
 ## Decision
 
-- Each module owns **one SQLite database file** (`data/catalogue.db`, `data/lending.db`) and its own
-  migrations. A module receives only its own connection; there is no shared connection object.
+- Each module owns **one SQLite database file** (for example `data/catalogue.db` and `data/lending.db`;
+  the caller chooses the paths and nothing checks their names) and its own migrations. A module receives only its own connection; there is no shared connection object.
 - Cross-module data moves only as events. Lending keeps its own copy of what it needs from
   Catalogue (book id, type, branch), built from `BookInstanceAddedToCatalogue`. `LibraryBranchId`
   lives in `commons`, because both contexts use it.

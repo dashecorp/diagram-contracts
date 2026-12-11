@@ -44,10 +44,17 @@ Storming, contracts kept as diagrams, gates that hold the code to them, and even
 
 ## Evidence so far
 
-Whether rules and tests-first make a low-cost model (DeepSeek) write code we keep (D19): across the
-J07 jobs so far, 552 worker lines had no finding above P3 at their first review, for USD 1.18 of model
-requests; across the C# port (P9), 0.37 findings per 100 lines. The per-phase summary, its baseline
-and every job are in [the worker page](docs/experiments/worker.md#summary-per-phase); updated by hand.
+Whether rules and tests-first make a low-cost model (DeepSeek) write code we keep (D19):
+
+<!-- generated:worker-evidence -->
+Across the J07 jobs so far, 552 worker lines had no finding above P3 at their first review, for USD 1.18 of model requests; across the C# port (P9), 0.37 findings per 100 lines.
+<!-- /generated:worker-evidence -->
+
+The per-phase summary, its baseline and every job are in [the worker page](docs/experiments/worker.md#summary-per-phase).
+The numbers above are generated from the [job records](docs/experiments/worker-records.md#summary-per-phase): jobs,
+requests, cost, first-pass lines and the rate per 100 lines are summed from the job ledger and the first-pass table,
+and `npm run verify` fails when the paragraph or the phase summary disagrees with them. Only the count of findings
+above P3 is a reviewer's count, typed in the summary.
 
 ## All documents
 

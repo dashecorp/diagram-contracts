@@ -3,7 +3,7 @@ title: "ADR 0001: One deployable, modules per bounded context"
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/g1-modules.ts, tools/verify/g2-layers.ts, tools/verify/g3-events.ts]
+enforced_by: [G1-container, G1-source-layout, G1-module-edge, G1-past-face, G1-manifest-import, G3-module-missing, G3-event-edge, G4-table-owner, G2-layer-edge, "apps/node/test/catalogue/catalogue.test.ts > Event delivery: adding an instance appends exactly one outbox row with its event"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---

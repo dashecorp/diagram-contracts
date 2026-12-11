@@ -31,6 +31,62 @@ function proseProblems(lines: string[], report: (line: number, message: string) 
   }
 }
 
+type BlockScan = {
+  /** Problems with the page's generated blocks, at 0-based line indexes. */
+  problems: { index: number; message: string }[]
+  /** Each stale block's content lines (between its markers) and what its generator writes now. */
+  stale: { name: string; start: number; end: number; expected: string }[]
+  /** The prose with every marker and block blanked, for the line-number check. */
+  prose: string[]
+}
+
+/** The generated blocks of one page compared with their generators. `cache` keeps one output per generator. A
+ * generator that throws is a problem of its block, not a crash, so one bad input does not hide the others. */
+export function scanGeneratedBlocks(repo: string, text: string, cache = new Map<string, string>()): BlockScan {
+  const lines = text.split('\n')
+  const prose = markdownBody(text)
+  const markers = maskCodeSpans(prose.join('\n')).replace(COMMENT, comment =>
+    MARKER.test(comment) ? comment : blankComment(comment)).split('\n')
+  const problems: BlockScan['problems'] = []
+  const stale: BlockScan['stale'] = []
+  let open: { index: number; name: string } | undefined
+  for (const [index, line] of markers.entries()) {
+    if (line !== prose[index]) continue
+    const [, closing, name] = MARKER.exec(line) ?? []
+    if (!name) continue
+    prose[index] = ''
+    if (!closing) {
+      if (open) problems.push({ index: open.index, message: `unclosed generated block "${open.name}"` })
+      open = { index, name }
+      if (!generators.has(name)) problems.push({ index, message: `unknown generator "${name}"` })
+      continue
+    }
+    if (open?.name !== name) {
+      problems.push({ index, message: `unexpected closing marker for "${name}"` })
+      continue
+    }
+    const start = open.index
+    open = undefined
+    prose.fill('', start, index)
+    const generate = generators.get(name)
+    if (!generate) continue
+    let expected = cache.get(name)
+    if (expected === undefined) {
+      try {
+        expected = generate(repo)
+      } catch (error) {
+        problems.push({ index: start, message: `generator "${name}" failed: ${error instanceof Error ? error.message : String(error)}` })
+        continue
+      }
+      cache.set(name, expected)
+    }
+    const actual = lines.slice(start + 1, index).map(line => line.replace(/\r$/, '')).join('\n')
+    if (actual !== expected) stale.push({ name, start: start + 1, end: index, expected })
+  }
+  if (open) problems.push({ index: open.index, message: `unclosed generated block "${open.name}"` })
+  return { problems, stale, prose }
+}
+
 export function checkGeneratedBlocks(repo: string, write = false): string[] {
   const problems: string[] = []
   const cache = new Map<string, string>()
@@ -39,47 +95,18 @@ export function checkGeneratedBlocks(repo: string, write = false): string[] {
     const file = path.join(repo, page)
     const text = readFileSync(file, 'utf8')
     const lines = text.split('\n')
-    const prose = markdownBody(text)
-    const markers = maskCodeSpans(prose.join('\n')).replace(COMMENT, comment =>
-      MARKER.test(comment) ? comment : blankComment(comment)).split('\n')
-    const findings: { index: number; rule: string; message: string }[] = []
-    const blockProblem = (index: number, message: string) => findings.push({ index, rule: BLOCK_RULE, message })
+    const scan = scanGeneratedBlocks(repo, text, cache)
+    const findings = scan.problems.map(({ index, message }) => ({ index, rule: BLOCK_RULE, message }))
     const edits: { start: number; end: number; content: string[] }[] = []
-    let open: { index: number; name: string } | undefined
-
-    for (const [index, line] of markers.entries()) {
-      if (line !== prose[index]) continue
-      const [, closing, name] = MARKER.exec(line) ?? []
-      if (!name) continue
-      prose[index] = ''
-      if (!closing) {
-        if (open) blockProblem(open.index, `unclosed generated block "${open.name}"`)
-        open = { index, name }
-        if (!generators.has(name)) blockProblem(index, `unknown generator "${name}"`)
-        continue
-      }
-      if (open?.name !== name) {
-        blockProblem(index, `unexpected closing marker for "${name}"`)
-        continue
-      }
-      const start = open.index
-      open = undefined
-      prose.fill('', start, index)
-      const generate = generators.get(name)
-      if (!generate) continue
-      const expected = cache.get(name) ?? generate(repo)
-      cache.set(name, expected)
-      const actual = lines.slice(start + 1, index).map(line => line.replace(/\r$/, '')).join('\n')
-      if (actual === expected) continue
+    for (const { name, start, end, expected } of scan.stale) {
       if (write) {
-        const ending = lines[start]?.endsWith('\r') ? '\r' : ''
-        edits.push({ start: start + 1, end: index, content: expected.split('\n').map(line => line + ending) })
+        const ending = lines[start - 1]?.endsWith('\r') ? '\r' : ''
+        edits.push({ start, end, content: expected.split('\n').map(line => line + ending) })
       } else {
-        blockProblem(start, `stale generated block "${name}"; run with --write`)
+        findings.push({ index: start - 1, rule: BLOCK_RULE, message: `stale generated block "${name}"; run with --write` })
       }
     }
-    if (open) blockProblem(open.index, `unclosed generated block "${open.name}"`)
-    proseProblems(prose, (index, message) => findings.push({ index, rule: PROSE_RULE, message }))
+    proseProblems(scan.prose, (index, message) => findings.push({ index, rule: PROSE_RULE, message }))
 
     // Work back from the last block so an edit cannot shift the next range.
     for (const { start, end, content } of edits.reverse()) lines.splice(start, end - start, ...content)

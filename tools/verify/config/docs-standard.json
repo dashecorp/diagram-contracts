@@ -29,6 +29,15 @@
         "docs/repo-map.md"
       ],
       "check": "node --disallow-code-generation-from-strings tools/verify/repo-map.ts --check"
+    },
+    "tools/verify/docs-standard.ts": {
+      "pages": [
+        "README.md",
+        "docs/architecture/README.md",
+        "docs/code-standards.md",
+        "docs/verification/README.md"
+      ],
+      "check": "node --disallow-code-generation-from-strings tools/verify/docs-standard.ts --check"
     }
   }
 }

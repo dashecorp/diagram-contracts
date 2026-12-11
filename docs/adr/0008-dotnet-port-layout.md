@@ -3,7 +3,7 @@ title: "ADR 0008: The .NET port has one project per module"
 kind: decision
 status: current
 owner: lead
-enforced_by: [tools/verify/dotnet-extract.ts, tools/verify/dotnet-build-files.ts, CS-layout, CS-module-edge, CS-internals]
+enforced_by: [CS-layout, CS-module-edge, CS-component-edge, CS-internals, NET-project, NET-pin, NET-lock, PARITY-missing]
 decided: accepted (owner, 2026-11-29: "One project per module (Recommended)"; tests: "Lead writes scenarios first (Recommended)")
 date: 2026-11-29
 ---
@@ -51,8 +51,8 @@ apps/dotnet/
   pinned build file with its own lock file (ADR 0005).
 - **Tests (D35):** the lead writes the scenario tests (the S-ids of the scenario table) and the flow tests
   in C# before each worker job, with the same names and expected values as the Node tests. The worker
-  writes the code that passes them, plus its own tests of the commons, which the lead reads. A gate will
-  check that every Node scenario id has a C# test of the same name.
+  writes the code that passes them, plus its own tests of the commons, which the lead reads. The parity
+  gate (PARITY-missing) checks that every Node test has a C# test of the same name.
 
 ## Consequences
 
