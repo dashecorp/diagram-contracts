@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runGate } from '../brain-site/lib/content-gate.mjs';
 import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
-import { cell, evidenceSection, parseVerify, withoutClicks, writePages } from './brain-site-pages.mjs';
+import { cell, evidenceSection, interactionLines, parseVerify, withoutClicks, writePages } from './brain-site-pages.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
@@ -342,7 +342,7 @@ test('trust facts: gates linked at the commit, status, ports, edges from the ver
   assert.match(pilot, /\| Configuration \| A pilot flow \(`pilot: yes` in its front matter\): G5 fails a `ci` run/);
   assert.ok(pilot.includes(`| Flow test files | [Node test file](${BLOB}/apps/node/test/flows/place-on-hold.test.ts) · [C# test file](${BLOB}/apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs) (configuration at this commit, not a result) |`));
   assert.ok(pilot.includes('| G5 result | Not run in this site workflow: G5 compares each app\'s recorded calls and event deliveries with the diagram after the app tests in the `ci` workflow |'));
-  assert.ok(pilot.includes(`| CI run | [123](${RUN}) (G1-G4, DOTNET and PARITY; not G5) |`));
+  assert.ok(pilot.includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6, G8, DOTNET and PARITY; not G5) |`));
   assert.doesNotMatch(pilot, /Ports checked|Enforced|Recorded by|flows are recorded/);
   const open = f.page('contracts/flows/cancel-hold.md');
   assert.match(open, /\| Configuration \| Not a pilot \(`pilot: no` in its front matter\)/);
@@ -365,6 +365,54 @@ test('a pilot flow with one flow test file missing shows only the file that exis
   assert.match(f.page('contracts/index.md'), /\(flows\/place-on-hold\.md\) \| Pilot \(`pilot: yes`\) \| Node \|/);
 });
 
+test('a non-pilot flow with flow test files says only what the flag establishes', (t) => {
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/flows/place-on-hold.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('pilot: yes', 'pilot: no'));
+  f.generate();
+  const page = f.page('contracts/flows/place-on-hold.md');
+  assert.ok(page.includes('| Configuration | Not a pilot (`pilot: no` in its front matter): G5 does not fail a `ci` run because of this flow |'));
+  assert.ok(page.includes('[Node test file]') && page.includes('[C# test file]'));
+  assert.doesNotMatch(page, /no app test|records it|nothing fails/);
+});
+
+test('flow test files come from the %% test: marker, which must be the file name', (t) => {
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/flows/place-on-hold.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('%% test: place-on-hold', '%% test: duplicate-hold'));
+  assert.throws(f.generate, /place-on-hold\.md: the flow diagram's third line says "%% test: duplicate-hold", not "%% test: place-on-hold"/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a contract diagram in a tilde fence counts in the inventory, so a report that leaves it out is refused', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(layersFile(f), layersText(f).replace('```mermaid\nflowchart LR\n  %% contract: layers', '~~~mermaid\nflowchart LR\n  %% contract: layers').replace('  web --> domain\n```', '  web --> domain\n~~~'));
+  assert.match(layersText(f), /^~~~mermaid$/m);
+  f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 12 parsed');
+  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /it parsed 12 contracts; docs\/architecture\/ has 13/);
+  assert.equal(existsSync(f.out), false);
+});
+
+test('a sequence message from a participant named like a command is not an interaction statement', (t) => {
+  assert.deepEqual(interactionLines(['  Details->>Book: Get title', '  Details ->> Book: Get title', '  Link-->>Book: ok', '  Properties ->> Book: ok']), []);
+  assert.deepEqual(interactionLines(['  links Book: {"a": "https://example.com"}', '  a-->b; details Book: {"x": "y"}', '  click a "https://x"']), [0, 1, 2]);
+  const f = contractsFixture(t);
+  const file = join(f.root, 'docs/architecture/flows/place-on-hold.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('  actor Member\n', '  actor Member\n  participant Details\n  Details->>patron: Get title\n'));
+  f.generate();
+  assert.match(mermaidBlocks(f.page('contracts/flows/place-on-hold.md'))[0], /Details->>patron: Get title/);
+});
+
+test('a standalone README click line may end with a semicolon and is still dropped', (t) => {
+  const f = fixture(t);
+  const readme = join(f.root, 'brain/README.md');
+  const text = readFileSync(readme, 'utf8').replace(/\r\n/g, '\n');
+  const line = text.split('\n').find((l) => /^\s*click /.test(l));
+  writeFileSync(readme, text.replace(line, `${line};`));
+  f.generate();
+  assert.doesNotMatch(mermaidBlocks(f.page('MAP.md'))[0], /click/);
+});
+
 test('a failing gate and a missing C# result show in the trust facts', (t) => {
   const verify = VERIFY.replace('G1: 0 violation(s)', 'G1: 2 violation(s)').replace(/^(DOTNET|PARITY).*$/gm, '').replace(/^design vs code: dotnet .*$/gm, '')
     .replace('contracts: 13 parsed', 'contracts: 13 parsed\nG1 apps/node/src/a.ts:1: one\nG1 apps/node/src/b.ts:2: two');
@@ -378,13 +426,14 @@ test('a failing gate and a missing C# result show in the trust facts', (t) => {
   assert.ok(modules.includes('| Ports checked | Node only (no C# result in this run) |'));
   assert.ok(modules.includes('modules: Node 6 of 6 edges built, C# not reported'));
   assert.ok(f.page('contracts/layers.md').includes('| Status | Enforced: G2 0 violations in this run; no C# result in this run |'));
+  assert.ok(f.page('contracts/flows/place-on-hold.md').includes(`| CI run | [123](${RUN}) (G1, G2, G3, G4, G6 and G8; not G5) |`));
 });
 
 test('a C# violation fails only the contract whose diagram it names; the total stays at gate level', (t) => {
   const verify = VERIFY.replace('DOTNET: 0 violation(s)', 'DOTNET: 2 violation(s)').replace('PARITY skipped', [
     'DOTNET apps/dotnet/src/Library.Lending/Data.cs:7: table not in data: lending --> book',
     'DOTNET apps/dotnet/src/Library.Catalogue/X.cs:1: type X is declared in two layers (domain, application)',
-    'PARITY skipped'].join('\n'));
+    'PARITY skipped'].join('\n')).replace('dotnet data 12/12 edges built', 'dotnet data 12/12 edges built (1 not designed)');
   const f = contractsFixture(t, verify);
   f.generate();
   assert.ok(f.page('contracts/data.md').includes('| Status | Enforced, failing in this run: DOTNET 1 violation naming this contract\'s diagrams; the C# app has 1 other DOTNET violation, which names no diagram of this contract (see the Gates table on the Contracts index) |'));
@@ -431,7 +480,8 @@ const layersText = (f) => readFileSync(layersFile(f), 'utf8').replace(/\r\n/g, '
 for (const [name, statement] of [
   ['a click line', '  click web "https://example.com"'],
   ['a click after a semicolon', '  web --> domain; click web "https://example.com"'],
-  ['a callback after a semicolon', '  web --> domain ;callback web'],
+  ['a click with a callback after a semicolon', '  web --> domain ;click web call cb()'],
+  ['an actor menu after a semicolon', '  web --> domain; link web: Home @ https://example.com'],
   ['a click inside a label', '  web["click me"] --> domain'],
 ]) {
   test(`a contract diagram with ${name} fails the build; the site does not strip it`, (t) => {
@@ -543,8 +593,15 @@ for (const [name, contracts, error] of [
   ['a report truncated after the Node summary', { verify: VERIFY.split('\n').slice(0, 2).join('\n'), runUrl: RUN }, /no edge row for Node:modules/],
   ['a report truncated in the C# rows', { verify: VERIFY.split('\n').filter((l) => !l.includes('dotnet data')).join('\n'), runUrl: RUN }, /no edge row for C#:data/],
   ['C# rows without the C# summary', { verify: VERIFY.replace(/^DOTNET.*$/m, ''), runUrl: RUN }, /C# rows without the C# summary/],
-  ['a second, conflicting G1 count', { verify: `${VERIFY}\nG1: 2 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s)`, runUrl: RUN }, /two G1 counts/],
-  ['a later zero after a failing count', { verify: VERIFY.replace('G1: 0 violation(s)', 'G1: 1 violation(s)').concat('\nG1: 0 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s)'), runUrl: RUN }, /two G1 counts/],
+  ['a second, conflicting G1 count', { verify: `${VERIFY}\nG1: 2 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s); G6: 0 violation(s); G8: 0 violation(s)`, runUrl: RUN }, /two G1 counts/],
+  ['a later zero after a failing count', { verify: VERIFY.replace('G1: 0 violation(s)', 'G1: 1 violation(s)').concat('\nG1: 0 violation(s); G2: 0 violation(s); G3: 0 violation(s); G4: 0 violation(s); G6: 0 violation(s); G8: 0 violation(s)'), runUrl: RUN }, /two G1 counts/],
+  ['a summary without G6 and G8', { verify: VERIFY.replace('; G6: 0 violation(s); G8: 0 violation(s)', ''), runUrl: RUN }, /a malformed summary line/],
+  ['a second DOTNET line of another form', { verify: `${VERIFY}\nDOTNET: result unavailable`, runUrl: RUN }, /a malformed summary line: "DOTNET: result unavailable"/],
+  ['a PARITY count without its discrepancy records', { verify: VERIFY.replace('PARITY: 0 violation(s)', 'PARITY: 2 violation(s)'), runUrl: RUN }, /the summary counts 2 PARITY violation\(s\), but the report lists 0/],
+  ['a C# summary without the PARITY skipped line', { verify: VERIFY.replace(/^PARITY skipped.*$/m, ''), runUrl: RUN }, /0 PARITY "skipped" lines/],
+  ['ports that disagree on a diagram\'s design', { verify: VERIFY.replace('dotnet modules 6/6', 'dotnet modules 6/9'), runUrl: RUN }, /modules: Node counts 6 designed edges, C# 9/],
+  ['a C# undesigned edge with no DOTNET violation naming it', { verify: VERIFY.replace('dotnet events 26/26 edges built', 'dotnet events 26/26 edges built (1 not designed)'), runUrl: RUN }, /C#:events: 1 not designed, but 0 DOTNET violation\(s\) name it/],
+  ['a Node undesigned edge with its gate at zero', { verify: VERIFY.replace('design vs code: events 26/26 edges built', 'design vs code: events 26/26 edges built (1 not designed)'), runUrl: RUN }, /Node:events: 1 not designed, but G3 counts 0/],
   ['a duplicate edge row', { verify: `${VERIFY}\ndesign vs code: modules 42/6 edges built`, runUrl: RUN }, /two edge rows for Node:modules|42 built of 6/],
   ['a repeated identical edge row', { verify: `${VERIFY}\ndesign vs code: modules 6/6 edges built`, runUrl: RUN }, /two edge rows for Node:modules/],
   ['more built than designed', { verify: VERIFY.replace('modules 6/6', 'modules 7/6'), runUrl: RUN }, /Node:modules: 7 built of 6 designed/],
@@ -572,7 +629,11 @@ test('the verify report parser reads gate counts and edges per port, and nothing
   assert.deepEqual(edges.get('Node:lending-components'), { built: 15, designed: 16, notDesigned: 0 });
   assert.deepEqual(edges.get('C#:data'), { built: 12, designed: 12, notDesigned: 0 });
   assert.equal(edges.has('Node:data'), false);
-  assert.deepEqual(parseVerify(VERIFY.replace('events 26/26 edges built', 'events 26/26 edges built (1 not designed)')).edges.get('Node:events'), { built: 26, designed: 26, notDesigned: 1 });
+  // An edge the code has and the diagram does not is a violation of the diagram's gate (Node events: G3).
+  const undesigned = VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)')
+    .replace('design vs code: events 26/26 edges built', 'G3 apps/node/src/a.ts:1: an event not in the diagram\ndesign vs code: events 26/26 edges built (1 not designed)');
+  assert.deepEqual(parseVerify(undesigned).edges.get('Node:events'), { built: 26, designed: 26, notDesigned: 1 });
+  assert.throws(() => parseVerify(VERIFY.replace('events 26/26 edges built', 'events 26/26 edges built (1 not designed)')), /Node:events: 1 not designed, but G3 counts 0/);
   assert.throws(() => parseVerify(VERIFY.replace('events 26/26 edges built', 'events 26/26 edges built (0 not designed)')), /a malformed edge row/);
 });
 
