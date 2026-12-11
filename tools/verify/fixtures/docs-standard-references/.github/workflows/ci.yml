@@ -1,0 +1,8 @@
+# Fixture for doc:ci blocks in references (issue #271). Read by docs-standard.ts, never run.
+on: push
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: node tools/verify/x.mjs --logs "$RUNNER_TEMP/logs" --app node=full

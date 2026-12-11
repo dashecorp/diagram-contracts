@@ -198,7 +198,7 @@ test('slice 3b: end to end, every guide step is a test in the JUnit report, and 
     const first = tests()
     assert.equal(first.status, 0, first.stdout + first.stderr)
     assert.deepEqual(evidenceReport(root, readFileSync(report, 'utf8')), {
-      lines: ['DOCS evidence: 0 problem(s) for 0 named test(s) and 4 guide step(s) in 4 reported test case(s)'], exitCode: 0,
+      lines: ['DOCS evidence: 0 problem(s) for 0 named test(s), 4 guide step(s) and 0 verified-by marker(s) in 4 reported test case(s)'], exitCode: 0,
     })
     // A step the run did not hold (here: a guide added after it) fails the evidence step.
     writeFileSync(path.join(root, 'docs/runtime/fail.md'), readFileSync(path.join(fixture, 'docs/runtime/fail.md'), 'utf8'))
@@ -209,7 +209,7 @@ test('slice 3b: end to end, every guide step is a test in the JUnit report, and 
     assert.deepEqual(evidenceReport(root, readFileSync(report, 'utf8')), {
       lines: [
         'DOCS docs/runtime/fail.md:11: this run reports the guide step as failed, not passed: docs/runtime/fail.md step 1 (run)',
-        'DOCS evidence: 1 problem(s) for 0 named test(s) and 5 guide step(s) in 5 reported test case(s)',
+        'DOCS evidence: 1 problem(s) for 0 named test(s), 5 guide step(s) and 0 verified-by marker(s) in 5 reported test case(s)',
       ],
       exitCode: 1,
     })

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { evidenceProblems, evidenceReport, junitOutcomes } from './docs-evidence.ts'
+import { evidenceProblems, evidenceReport, junitOutcomes, markerTests } from './docs-evidence.ts'
 import { decisionTests } from './docs-standard.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
@@ -113,7 +113,7 @@ test('slice 2b: only current decisions name tests to prove; drafts and other kin
     assert.deepEqual(evidenceReport(root, xml), {
       lines: [
         "DOCS docs/adr/current.md:6: names a test this run's report does not hold (not run, renamed, or a test with subtests): apps/node/test/y.test.ts > b",
-        'DOCS evidence: 1 problem(s) for 2 named test(s) and 0 guide step(s) in 1 reported test case(s)',
+        'DOCS evidence: 1 problem(s) for 2 named test(s), 0 guide step(s) and 0 verified-by marker(s) in 1 reported test case(s)',
       ],
       exitCode: 1,
     })
@@ -138,4 +138,45 @@ test('docs-evidence.ts exits 2 on misuse', () => {
     { cwd: tmpdir(), encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
   assert.equal(run.status, 2)
   assert.match(run.stdout, /^Usage: node tools\/verify\/docs-evidence\.ts --junit /)
+})
+
+// Issue #271 (slice 4a): a reference's verified-by marker counts only when the run's report shows its test passed.
+test('slice 4a: a verified-by marker whose test failed, was skipped or did not run fails the evidence step', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-markers-'))
+  try {
+    mkdirSync(path.join(root, 'docs'))
+    mkdirSync(path.join(root, 'tools/verify'), { recursive: true })
+    writeFileSync(path.join(root, 'tools/verify/x.test.ts'), ["test('holds', () => {})", "test('breaks', () => {})",
+      "test('skips itself', () => {})", "test('absent', () => {})", ''].join('\n'))
+    writeFileSync(path.join(root, 'docs/ref.md'), [
+      '---', 'title: R', 'kind: reference', 'status: current', 'owner: lead', 'describes: [tools]', '---', '', '# R', '',
+      'Held. <!-- verified-by: tools/verify/x.test.ts > holds -->', '',
+      'Broken. <!-- verified-by: tools/verify/x.test.ts > breaks -->', '',
+      'Skipped. <!-- verified-by: tools/verify/x.test.ts > skips itself -->', '',
+      'Not run. <!-- verified-by: tools/verify/x.test.ts > absent -->', '',
+    ].join('\n'))
+    const file = path.join(root, 'tools/verify/x.test.ts')
+    const xml = ['<testsuites>', `<testcase name="holds" file="${file}"/>`,
+      `<testcase name="breaks" file="${file}"><failure message="no"/></testcase>`,
+      `<testcase name="skips itself" file="${file}"><skipped/></testcase>`, '</testsuites>', ''].join('\n')
+    assert.deepEqual(evidenceReport(root, xml), {
+      lines: [
+        'DOCS docs/ref.md:13: a verified-by marker names a test this run reports as failed, not passed: tools/verify/x.test.ts > breaks',
+        'DOCS docs/ref.md:15: a verified-by marker names a test this run reports as skipped, not passed: tools/verify/x.test.ts > skips itself',
+        "DOCS docs/ref.md:17: a verified-by marker names a test this run's report does not hold (not run, renamed, or a test with subtests): tools/verify/x.test.ts > absent",
+        'DOCS evidence: 3 problem(s) for 0 named test(s), 0 guide step(s) and 4 verified-by marker(s) in 3 reported test case(s)',
+      ],
+      exitCode: 1,
+    })
+    assert.deepEqual(evidenceProblems(markerTests(root), junitOutcomes(xml, root)).map(problem => problem.rule),
+      ['DOCS-verified', 'DOCS-verified', 'DOCS-verified'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('slice 4a: every verified-by marker in this repository names a node:test file and title', () => {
+  const markers = markerTests(repo)
+  assert.ok(markers.length >= 10, String(markers.length))
+  for (const { file } of markers) assert.match(file, /\.test\.(?:ts|mjs)$/)
 })

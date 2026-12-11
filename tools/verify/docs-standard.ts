@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts } from './contracts.ts'
-import { docsPages, entryAt, markdownBody, scanMarkdown } from './docs-check.ts'
+import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import { GUIDE_CHECKS } from './docs-guide-checks.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
@@ -299,7 +299,11 @@ function notCurrent(repo: string, page: Page, kind: string, gated: GatedContract
       return weakEnforcement(repo, fields.get('enforced_by')?.value ?? '')
     case 'reference': {
       const name = fields.get('generated_by')?.value
-      if (!name) return 'a hand-written reference has no drift mechanism yet (slice 1): it stays draft; a generated one names `generated_by`'
+      // Slice 4a: the DOCS-verified findings hold each block; here only whether anything is verified at all.
+      if (!name) {
+        return readReference(repo, page.file, page.text, true).attempted ? undefined
+          : 'a current hand-written reference ends its prose blocks with verified-by markers (or names its generator in `generated_by`); this one has none'
+      }
       const generator = generators.get(name)
       if (!generator) return `${name} is not a generator in ${DOCS_CONFIG}`
       if (!generator.pages.includes(page.file)) return `${name} --check covers ${generator.pages.join(', ')}, not this page`
@@ -1032,10 +1036,14 @@ function ciMismatch(text: string, ci: CiCommand[], scripts: Record<string, strin
     (elsewhere.length ? `; CI runs it from ${elsewhere.map(where).join(', ')} (cwd=)` : '')
 }
 
+/** The roles a reference's blocks may take (slice 4a): it shows CI's commands and checked snippets, and runs nothing. */
+const REFERENCE_ROLES = ['ci', 'check']
+
 /** A guide's steps and the DOCS-guide findings on its tagged blocks (rules 1-4 of the design). A draft guide's tagged
  * blocks are read and run as a current guide's are (Q2), but only a current guide must tag every fence and keep
- * commands out of inline code. */
-export function readGuide(repo: string, file: string, text: string, status: string): { steps: GuideStep[]; findings: GuideFinding[] } {
+ * commands out of inline code. A reference (slice 4a) is read the same way, but takes only doc:ci and doc:check=. */
+export function readGuide(repo: string, file: string, text: string, status: string,
+  kind: 'guide' | 'reference' = 'guide'): { steps: GuideStep[]; findings: GuideFinding[] } {
   const current = status === 'current'
   const findings: GuideFinding[] = []
   const steps: GuideStep[] = []
@@ -1106,12 +1114,20 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     const follows = previous
     previous = { fence }
     if (!tag) {
-      if (current) findings.push({ line, message: 'a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative' })
+      if (current) {
+        findings.push({ line, message: kind === 'guide'
+          ? 'a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative'
+          : 'a fence in a current reference takes a role: doc:ci or doc:check=<name>' })
+      }
       continue
     }
     for (const problem of tag.problems) findings.push({ line, message: problem })
     if (tag.problems.length) continue
     const { role, options } = tag
+    if (kind === 'reference' && !REFERENCE_ROLES.includes(role)) {
+      findings.push({ line, message: `a reference's blocks take doc:ci or doc:check=<name>; doc:${role} is for guides` })
+      continue
+    }
     if (COMMAND_LANGUAGES.has(language) && !['run', 'ci', 'server'].includes(role)) {
       findings.push({ line, message: `a ${language} block states commands: its role is doc:run, doc:ci or doc:server, not doc:${role}` })
       continue
@@ -1167,7 +1183,7 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     for (const [index, line] of prose.entries()) {
       for (const span of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
         if (INLINE_COMMAND.test(span[1] ?? '')) {
-          findings.push({ line: index + 1, message: `a command in inline code is a step CI never runs: put \`${span[1]}\` in a doc:run or doc:ci block` })
+          findings.push({ line: index + 1, message: `a command in inline code is a step CI never runs: put \`${span[1]}\` in a ${kind === 'guide' ? 'doc:run or ' : ''}doc:ci block` })
         }
       }
     }
@@ -1175,14 +1191,266 @@ export function readGuide(repo: string, file: string, text: string, status: stri
   return { steps, findings: findings.sort((left, right) => left.line - right.line) }
 }
 
-/** Every step of the draft and current guides (Q2), in page order: the tests docs-guides.test.ts defines, and the
- * titles docs-evidence.ts requires passed in the run's report. */
+/** Every step of the draft and current guides (Q2), and the doc:check= steps of draft and current references (slice
+ * 4a), in page order: the tests docs-guides.test.ts defines, and the titles docs-evidence.ts requires passed in the
+ * run's report. */
 export function guideSteps(repo: string): GuideStep[] {
+  return livePages(repo, ['guide', 'reference']).flatMap(page =>
+    readGuide(repo, page.file, page.text, page.status, page.kind === 'guide' ? 'guide' : 'reference').steps)
+}
+
+/** The draft and current covered pages of the given kinds, in page order, each with its status, kind and text. */
+function livePages(repo: string, kinds: readonly string[]) {
   return coveredFields(repo).flatMap(({ file, fields }) => {
     const status = fields.get('status')?.value ?? ''
-    if (fields.get('kind')?.value !== 'guide' || !['draft', 'current'].includes(status)) return []
-    return readGuide(repo, file, readFileSync(path.join(repo, file), 'utf8'), status).steps
+    const kind = fields.get('kind')?.value ?? ''
+    if (!kinds.includes(kind) || !['draft', 'current'].includes(status)) return []
+    return [{ file, fields, status, kind, text: readFileSync(path.join(repo, file), 'utf8') }]
   })
+}
+
+// Slice 4a (issue #271; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5): a hand-written reference
+// is current when each of its prose blocks is generated or ends with `<!-- verified-by: <test file> > <title> -->`,
+// naming a test that asserts the block's statement. all.ts checks the test is defined (definesTest); in CI,
+// docs-evidence.ts requires it passed in the Tests step's JUnit report, as for a current decision's enforced_by.
+
+/** Any HTML comment that tries to be a marker (`verified-by`, `verified_by`, `Verified by` ...). */
+const MARKER_LIKE = /^<!--\s*verified[-_ ]?by\b/i
+/** The marker exactly: one space after `<!--` and after the colon, the test, one space before `-->`. */
+const VERIFIED_BY = /^<!-- verified-by: (\S(?:.*\S)?) -->$/
+const GENERATED_MARKER = /^ {0,3}<!-- (\/?)generated:([^\s<>]+) -->[ \t]*$/
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
+const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
+const TABLE_ROW = /^ {0,3}\|/
+
+/** A table's delimiter row (`|---|:--:|`, with or without outer pipes), read cell by cell so it cannot backtrack. */
+function delimiterRow(line: string): boolean {
+  if (!line.includes('|')) return false
+  const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|')
+  return cells.length > 0 && cells.every(cell => /^:?-+:?$/.test(cell.trim()))
+}
+
+/** A thematic break (`---`, `***`, `___`): a separator, not a statement. */
+function thematicBreak(line: string): boolean {
+  return /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]/g, ''))
+}
+
+/** A link target's last path segment, without its anchor and trailing `/` (split, not a pattern, so it cannot backtrack). */
+function lastSegment(target: string): string {
+  return target.split('#')[0]?.split('/').filter(Boolean).at(-1) ?? ''
+}
+
+/** A line that only links elsewhere (a list of links, a "see also"), so it states nothing to verify: every link has a
+ * relative target inside the repository (`local` resolves it, or returns undefined for a URL or a path outside), and
+ * its text is the target's file or directory name (with or without its extension) or the linked page's `title`. Read link by link, with no nested repetition, so a long line cannot make it backtrack. */
+function linkOnly(line: string, local: LocalTarget): boolean {
+  let rest = line.trim().replace(/^[-*+][ \t]+/, '')
+  if (!rest) return false
+  while (rest) {
+    const link = /^\[([^\]]*)\]\(([^)\s]*)\)/.exec(rest)
+    if (!link) return false
+    const text = (link[1] ?? '').replace(/`/g, '').trim().toLowerCase()
+    const target = link[2] ?? ''
+    const page = text ? local(target) : undefined
+    if (!page) return false
+    const segment = lastSegment(target)
+    const names = [segment, segment.replace(/\.md$/, ''), page.title ?? '']
+    if (!names.some(name => name && name.toLowerCase() === text)) return false
+    rest = rest.slice(link[0].length).replace(/^[ \t]*[,;.|\u00b7]?[ \t]*/, '')
+  }
+  return true
+}
+
+/** A link target resolved inside the repository (with the linked page's `title`), or undefined. */
+type LocalTarget = (target: string) => { title: string | undefined } | undefined
+
+/** A line of HTML comments and spaces only, each comment closed on the line. */
+function onlyComments(line: string): boolean {
+  let rest = line.trim()
+  if (!rest) return false
+  while (rest) {
+    if (!rest.startsWith('<!--')) return false
+    const close = rest.indexOf('-->', 4)
+    if (close < 0) return false
+    rest = rest.slice(close + 3).trimStart()
+  }
+  return true
+}
+
+/** A marker a reference holds: the page, the marker's line, the test file and title. */
+export type VerifiedTest = DecisionTest
+
+type MarkerComment = { line: number; start: number; end: number; text: string }
+type ProseBlock = { kind: 'paragraph' | 'list item' | 'table row'; start: number; end: number; exempt: boolean }
+
+/** The prose blocks of a page: paragraphs, list items (an item runs to the next item or a blank line) and table rows,
+ * each with its first and last line (0-based). `raw` is the page with front matter and fences blanked, `masked` the
+ * same with code spans blanked too: blankness is read from `raw`, so a line of code spans is content, and structure
+ * and comments from `masked`. `fenced` holds the lines of fenced blocks. Headings, a table's delimiter row, its header
+ * row when the table has a body, and generated blocks are not blocks. A block of comments only, or of lines that only
+ * link (linkOnly), is exempt, and so is exactly the one paragraph or table right after a `<!-- doc:check=... -->`
+ * marker, blank lines between them skipped, as readGuide hands the checker: the exemption ends at the first blank
+ * line or change of block type after it (a heading, list item, fence or generated block). A table row without a
+ * leading `|` is refused (`problems`), so each row is read as a row. */
+function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, local: LocalTarget):
+  { blocks: ProseBlock[]; problems: GuideFinding[] } {
+  const blocks: ProseBlock[] = []
+  const problems: GuideFinding[] = []
+  let open: ProseBlock | undefined
+  let generated = false
+  /** After a doc:check= marker: waiting for its block, inside it (a paragraph or a table), or no exemption. */
+  let checked: 'none' | 'waiting' | 'paragraph' | 'table' = 'none'
+  const close = () => {
+    if (open) blocks.push(open)
+    open = undefined
+  }
+  /** Whether a block of `kind` starting here is the checked one; any other block ends the exemption. */
+  const enter = (kind: 'paragraph' | 'table'): boolean => {
+    checked = checked === 'waiting' || checked === kind ? kind : 'none'
+    return checked === kind
+  }
+  for (const [index, line] of masked.entries()) {
+    if (fenced.has(index)) {
+      close()
+      checked = 'none'
+      continue
+    }
+    const marker = GENERATED_MARKER.exec(line)
+    if (marker) {
+      close()
+      checked = 'none'
+      generated = !marker[1]
+      continue
+    }
+    if (generated) continue
+    if (!(raw[index] ?? '').trim()) {
+      close()
+      if (checked !== 'waiting') checked = 'none'
+      continue
+    }
+    if (/^\s*<!--\s*doc:check=/.test(line)) {
+      close()
+      checked = 'waiting'
+      continue
+    }
+    if (HEADING.test(line)) {
+      close()
+      checked = 'none'
+      continue
+    }
+    if (thematicBreak(line)) {
+      close()
+      checked = 'none'
+      continue
+    }
+    if (TABLE_ROW.test(line) || delimiterRow(line)) {
+      close()
+      if (!TABLE_ROW.test(line)) {
+        problems.push({ line: index + 1, message: 'write each table row with a leading |, so each row is read as a row' })
+        continue
+      }
+      const exempt = enter('table')
+      if (delimiterRow(line)) continue
+      // A header is exempt when the table has a body: then its rows hold the facts. A table of a header alone states one.
+      const header = delimiterRow(masked[index + 1] ?? '') && TABLE_ROW.test(masked[index + 2] ?? '') && !fenced.has(index + 2)
+      if (!header) blocks.push({ kind: 'table row', start: index, end: index, exempt })
+      continue
+    }
+    if (LIST_ITEM.test(line)) {
+      close()
+      checked = 'none'
+      open = { kind: 'list item', start: index, end: index, exempt: false }
+      continue
+    }
+    if (open) {
+      open.end = index
+      continue
+    }
+    open = { kind: 'paragraph', start: index, end: index, exempt: enter('paragraph') }
+  }
+  close()
+  for (const block of blocks) {
+    const range = (lines: string[]) => lines.slice(block.start, block.end + 1)
+    if (range(raw).every(line => linkOnly(line, local)) || range(masked).every(onlyComments)) block.exempt = true
+  }
+  return { blocks, problems }
+}
+
+/** A reference's verified-by markers and the DOCS-verified findings: a malformed or misplaced marker, a marker naming
+ * no test that runs, and, on a current page (`current`), a prose block that is neither generated nor verified.
+ * `attempted` counts every marker, well-formed or not. Markers in a draft are checked and proven too (as a draft
+ * guide's tagged blocks are, Q2), but a draft need not mark every block. */
+export function readReference(repo: string, file: string, text: string, current: boolean):
+  { markers: VerifiedTest[]; attempted: number; findings: GuideFinding[] } {
+  const findings: GuideFinding[] = []
+  const markers: VerifiedTest[] = []
+  // Code spans are masked, so a page may show the marker's grammar in backticks; blankness is read from `raw`.
+  const raw = markdownBody(text)
+  const lines = maskCodeSpans(raw.join('\n')).split('\n')
+  const fenced = new Set(scanMarkdown(text).fences.flatMap(fence =>
+    Array.from({ length: fence.end - fence.start }, (_, at) => fence.start + at)))
+  /** A relative link target of this page that exists inside the repository, with the linked page's `title`, for
+   * linkOnly. A URL (any `scheme:`), an absolute path, an anchor alone, or a path outside the repository is not one. */
+  const local: LocalTarget = target => {
+    const pathPart = target.split('#')[0] ?? ''
+    if (!pathPart || pathPart.startsWith('/') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(pathPart)) return undefined
+    const relative = posix.normalize(posix.join(file.slice(0, file.lastIndexOf('/') + 1), pathPart)).replace(/\/$/, '')
+    const entry = entryInside(repo, relative)
+    if (!entry) return undefined
+    const page = relative.endsWith('.md') && entry.isFile() ? readFileSync(path.join(repo, relative), 'utf8') : undefined
+    return { title: page === undefined ? undefined : frontMatter(page, () => {})?.get('title')?.value }
+  }
+  const comments: MarkerComment[] = []
+  for (const [index, line] of lines.entries()) {
+    for (const match of line.matchAll(/<!--(?:(?!-->).)*(?:-->|$)/g)) {
+      if (MARKER_LIKE.test(match[0])) comments.push({ line: index, start: match.index, end: match.index + match[0].length, text: match[0] })
+    }
+  }
+  /** Comments at the end of a block's last line: a table row's closing `|` and spaces are passed over. */
+  const ending = new Set<MarkerComment>()
+  const { blocks, problems } = proseBlocks(raw, lines, fenced, local)
+  // A draft need not mark its rows, so only a current page must write them so each is read.
+  if (current) findings.push(...problems)
+  for (const block of blocks) {
+    let tail = (lines[block.end] ?? '').trimEnd()
+    if (block.kind === 'table row') tail = tail.replace(/\|$/, '').trimEnd()
+    let found = false
+    // A block of comments alone states nothing, so a marker there verifies nothing: it is misplaced.
+    const commentsOnly = lines.slice(block.start, block.end + 1).every(onlyComments)
+    while (!commentsOnly) {
+      const last = comments.find(comment => comment.line === block.end && comment.end === tail.length)
+      if (!last) break
+      ending.add(last)
+      found = true
+      tail = tail.slice(0, last.start).trimEnd()
+    }
+    if (current && !found && !block.exempt) {
+      findings.push({ line: block.start + 1, message: `this ${block.kind} is neither in a generated block nor verified: end it with ` +
+        '<!-- verified-by: <test file> > <title> --> naming a test that asserts it' })
+    }
+  }
+  for (const comment of comments) {
+    const target = VERIFIED_BY.exec(comment.text)?.[1]
+    const [, test, title] = TEST_REFERENCE.exec(target ?? '') ?? []
+    if (!target || !test || !title) {
+      findings.push({ line: comment.line + 1, message: 'a verified-by marker is <!-- verified-by: <test file> > <title> --> on one line, ' +
+        'the test file a .test.ts or .test.mjs under apps/, scripts/, tools/ or demo/' })
+    } else if (!ending.has(comment)) {
+      findings.push({ line: comment.line + 1, message: 'a verified-by marker ends its paragraph, list item or table row' })
+    } else if (!normalPath(test) || enforcement(repo, target) !== 'test') {
+      findings.push({ line: comment.line + 1, message: `a verified-by marker names no test that runs (a test( or it( with this exact title, not skipped, outside fixtures): ${target}` })
+    } else {
+      markers.push({ doc: file, line: comment.line + 1, file: test, title })
+    }
+  }
+  return { markers, attempted: comments.length, findings: findings.sort((left, right) => left.line - right.line) }
+}
+
+/** The tests the verified-by markers of draft and current hand-written references name, in page order. docs-evidence.ts
+ * holds each to the CI run's own test report. */
+export function referenceTests(repo: string): VerifiedTest[] {
+  return livePages(repo, ['reference']).filter(page => !page.fields.get('generated_by'))
+    .flatMap(page => readReference(repo, page.file, page.text, page.status === 'current').markers)
 }
 
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
@@ -1217,12 +1485,24 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     fieldProblems(repo, page, report)
     const status = page.fields?.get('status')
     const kind = page.fields?.get('kind')?.value ?? ''
-    if (kind === 'guide' && ['draft', 'current'].includes(status?.value ?? '')) {
-      for (const { line, message } of readGuide(repo, file, text, status?.value ?? '').findings) report('DOCS-guide', line, message)
+    const live = ['draft', 'current'].includes(status?.value ?? '')
+    if ((kind === 'guide' || kind === 'reference') && live) {
+      // A generated reference's page is its generator's output: its blocks are read, but not held to tagging.
+      const handWritten = kind === 'guide' || !page.fields?.get('generated_by')?.value
+      const held = handWritten ? status?.value ?? '' : 'draft'
+      for (const { line, message } of readGuide(repo, file, text, held, kind).findings) report('DOCS-guide', line, message)
+      if (kind === 'reference' && handWritten) {
+        for (const { line, message } of readReference(repo, file, text, status?.value === 'current').findings) report('DOCS-verified', line, message)
+      }
     } else if (kind !== 'guide') {
-      // A role elsewhere would promise a check that never runs: only guides' blocks are read and run.
+      // A role elsewhere would promise a check that never runs: only the blocks of draft and current guides and
+      // references are read. A superseded or historical reference is a record, so its blocks are not (as before 4a).
       const tagged = scanMarkdown(text).fences.find(fence => readTag(fence.info))
-      if (tagged) report('DOCS-guide', tagged.start + 1, `only a guide's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
+      if (tagged) {
+        report('DOCS-guide', tagged.start + 1, kind === 'reference'
+          ? `a ${status?.value || 'page without a status'} reference is a record: its blocks take no doc: role`
+          : `only a guide's or a reference's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
+      }
     }
     if (status?.value !== 'current') continue
     current.push(file)
