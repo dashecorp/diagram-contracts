@@ -1,7 +1,7 @@
 ---
 title: "Flow: Registering overdue checkouts"
 kind: contract
-status: current
+status: draft
 owner: lead
 updated: reviewed 2026-11-26
 pilot: no

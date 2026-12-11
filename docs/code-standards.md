@@ -50,9 +50,9 @@ summary and motivation; `node tools/verify/all.ts --without worker` leaves out o
 | Markdown prose uses symbols or headings to refer to repository source | DOCS | design | `DOCS-line-numbers` |
 | Hand-maintained review metadata has an owner and valid review dates in order. Overdue pages are report-only | DOCS | design | `DOCS-freshness` |
 | Every fenced diagram has a code gate or an illustrative marker with valid review metadata. Overdue reviews are report-only | DOCS | design | `DOCS-diagrams` |
-| Every doc under docs/, the root README and PRINCIPLES has title, kind, status and owner front matter with a known kind and status; a superseded doc names its successor. Fails all.ts | DOCS | design | `DOCS-fields` |
-| A reference, guide or illustration names the paths it describes; every path in describes, enforced_by, generated_by and superseded_by exists, and enforced_by names only paths or registered rules. Fails all.ts | DOCS | design | `DOCS-scope` |
-| A doc is current only when its kind has a drift mechanism in CI: a contract the gates read, a decision with enforced_by, a reference whose generator runs with --check in ci.yml. Fails all.ts | DOCS | design | `DOCS-current` |
+| Every doc under docs/ has title, kind, status and owner front matter (the root README and PRINCIPLES in docs-standard.json instead), each key once and lists on one line, with a known kind and status; a superseded doc names its successor. Fails all.ts | DOCS | design | `DOCS-fields` |
+| A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules or existing checker, test and workflow files. Fails all.ts | DOCS | design | `DOCS-scope` |
+| A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision with enforced_by, a reference stamped by a configured generator whose exact --check step for that page runs in ci.yml. Fails all.ts | DOCS | design | `DOCS-current` |
 | Every relative link and every backticked repository path in a current doc exists at the commit. Fails all.ts | DOCS | design | `DOCS-exists` |
 <!-- /generated:docs-rules -->
 

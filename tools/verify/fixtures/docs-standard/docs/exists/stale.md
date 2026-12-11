@@ -3,7 +3,7 @@ title: Stale
 kind: decision
 status: current
 owner: lead
-enforced_by: [scripts/make-map.sh]
+enforced_by: [DOCS-current]
 ---
 
 # Stale

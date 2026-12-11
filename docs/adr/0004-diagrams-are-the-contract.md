@@ -31,6 +31,7 @@ Diagrams outside the code gates carry an `illustrative` comment with an owner an
 The [verification guide](../verification/README.md#diagram-markers) defines the marker and how
 overdue reviews are reported.
 
-- A stale diagram fails CI.
+- A stale contract diagram fails CI: the module, layer, event, data and container diagrams on every run,
+  and a flow diagram when its flow is a pilot (`pilot: yes`). A flow that is not a pilot does not fail a run.
 - We support a small Mermaid subset (flowchart edges, sequence messages, class tags). The parser
   rejects anything else rather than guessing.

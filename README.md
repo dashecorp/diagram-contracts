@@ -65,7 +65,8 @@ and every job are in [the worker page](docs/experiments/worker.md#summary-per-ph
 | [Decisions](docs/adr/) and [log](docs/decisions-log.md) | Architecture decisions and who made them |
 
 Each document's front matter gives its kind and status. Only a document CI keeps from drifting says `current`: the
-contracts, the decisions a gate enforces and the generated repository map. The others are drafts or dated records
+contracts a gate fails on (the pilot flows, not the four other flows), the decisions a gate enforces and the generated
+repository map. The others are drafts or dated records
 ([Docs Standard](docs/verification/README.md#docs-standard)).
 
 ## Commands

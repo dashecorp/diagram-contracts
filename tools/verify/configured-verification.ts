@@ -5,7 +5,7 @@ import { checkRepositoryContainers } from './engine/containers.ts'
 import { configuredDotnet } from './configured-dotnet.ts'
 import { configuredNode } from './configured-node.ts'
 import { configuredRules } from './engine/rule-register.ts'
-import { docsReport } from './docs-standard.ts'
+import { docsReport, gatedContracts } from './docs-standard.ts'
 import type { loadRepositoryConfig } from './repository-config.ts'
 
 /** Production command composition for a validated repository. Both reports use the same policy. */
@@ -30,7 +30,7 @@ export function configuredVerification(policy: ReturnType<typeof loadRepositoryC
       ? checkRepositoryContainers(repo, library) : []
     for (const finding of inventory) print(finding)
     // The Docs Standard (issue #239): design rules only, so the switch drops none. A tree without docs adds no lines.
-    const docs = docsReport(repo, library.roots.contracts)
+    const docs = docsReport(repo, gatedContracts(library))
     for (const line of docs.lines) print(line)
     if (without !== null) print(droppedLine(without, result.dropped + managed.dropped))
     return Math.max(result.exitCode, managed.exitCode, inventory.length ? 1 : 0, docs.exitCode)

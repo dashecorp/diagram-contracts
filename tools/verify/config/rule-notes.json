@@ -368,17 +368,17 @@
     },
     {
       "id": "DOCS-fields",
-      "summary": "Every doc under docs/, the root README and PRINCIPLES has title, kind, status and owner front matter with a known kind and status; a superseded doc names its successor. Fails all.ts",
+      "summary": "Every doc under docs/ has title, kind, status and owner front matter (the root README and PRINCIPLES in docs-standard.json instead), each key once and lists on one line, with a known kind and status; a superseded doc names its successor. Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
     },
     {
       "id": "DOCS-scope",
-      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, enforced_by, generated_by and superseded_by exists, and enforced_by names only paths or registered rules. Fails all.ts",
+      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules or existing checker, test and workflow files. Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
     },
     {
       "id": "DOCS-current",
-      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract the gates read, a decision with enforced_by, a reference whose generator runs with --check in ci.yml. Fails all.ts",
+      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision with enforced_by, a reference stamped by a configured generator whose exact --check step for that page runs in ci.yml. Fails all.ts",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
     },
     {
