@@ -410,6 +410,21 @@ test('widths (kit 1.4.1): picture links of installed diagrams get their drawn wi
   assert.deepEqual(checkHtml(`<html><head><meta http-equiv="Content-Security-Policy" content="x" data-persist="true"><meta name="referrer" content="no-referrer" data-persist="true"><meta name="robots" content="noindex, nofollow" data-persist="true"></head><body><img src="../static/diagrams/${h}-light.svg#w650"></body></html>`, HOST, { [`static/diagrams/${h}-light.svg`]: 'x' }), [], 'the output gate reads the name without its fragment');
 });
 
+test('render config (1.4.4): each theme\'s SVG carries that theme\'s paper, the colour of its card', async () => {
+  const { THEMES, paperOf } = await import('../render/config.mjs');
+  assert.deepEqual([paperOf('light'), paperOf('dark')], ['#f8fbfd', '#101d28']);
+  for (const t of ['light', 'dark']) assert.equal(THEMES[t].background, paperOf(t));
+  const render = readFileSync(new URL('render/render.mjs', kit), 'utf8');
+  assert.match(render, /backgroundColor: paperOf\(theme\), mermaidConfig: mermaidConfig\(hash, theme\)/, 'the renderer sets it on each SVG');
+  assert.doesNotMatch(render, /'transparent'/);
+  const scss = readFileSync(new URL('assets/custom.scss', kit), 'utf8');
+  assert.match(scss, /--diagram-paper: light-dark\(#f8fbfd, #101d28\);/, 'the card uses the same paper');
+  assert.match(scss, /img\[src\*="static\/diagrams\/"\]\[src\*="-light\.svg"\] \{\n  mix-blend-mode: darken;/);
+  assert.match(scss, /img\[src\*="static\/diagrams\/"\]\[src\*="-dark\.svg"\] \{\n  mix-blend-mode: lighten;/);
+  // What mermaid-cli writes for that option passes the SVG gate.
+  for (const t of ['light', 'dark']) assert.deepEqual(checkSvg(SVG.replace('background-color: transparent;', `background-color: ${paperOf(t)};`)), []);
+});
+
 test('render config: strict, plain SVG labels, deterministic ids, a wrapping width that keeps dotted names whole', async () => {
   const { BASE, THEMES, WRAPPING_WIDTH, mermaidConfig } = await import('../render/config.mjs');
   assert.equal(BASE.securityLevel, 'strict');

@@ -53,6 +53,10 @@ function variables(p, darkMode) {
 
 export const THEMES = { light: variables(palette.light, false), dark: variables(palette.dark, true) };
 
+// The SVG's own background (render.mjs backgroundColor): the theme's paper, the colour of the diagram card in
+// assets/custom.scss, so a diagram opened full size reads as it does in its card.
+export const paperOf = (theme) => palette[theme].paper;
+
 // Classic shapes in the pinned renderer. Its cylinder path carries the cap's label offset.
 // Scope fills to the shape itself, leaving embedded label backgrounds and edge markers alone.
 const themeCSS = (p) => `

@@ -267,7 +267,8 @@ article pre > code:not(.mermaid) {
 }
 
 // Build-time diagram panels and their source.
-// The SVG is transparent. Use the same paper as the renderer for the card and its scroll covers.
+// Each SVG carries its theme's paper as its background (render/config.mjs paperOf), the same paper as the card and
+// its scroll covers.
 article p:has(> img[src*="static/diagrams/"]) {
   --diagram-paper: light-dark(#f8fbfd, #101d28);
   --diagram-rule: light-dark(#386783, #8eb7d1);
@@ -306,6 +307,17 @@ article p > img[src*="static/diagrams/"] {
   height: auto;
   border-radius: 0;
   margin: 0 auto;
+}
+
+// The SVG's paper is opaque, so it would hide the card's edge shades. Blending keeps them: on light paper, darken
+// shows the darker of picture and card at each point; on dark paper, lighten the lighter. Paper over paper stays
+// paper, the drawing stays as drawn, and a shade still shows where there is more to scroll to.
+article p > img[src*="static/diagrams/"][src*="-light.svg"] {
+  mix-blend-mode: darken;
+}
+
+article p > img[src*="static/diagrams/"][src*="-dark.svg"] {
+  mix-blend-mode: lighten;
 }
 
 // Cap the natural width. A rounded bucket can never enlarge a small drawing.
