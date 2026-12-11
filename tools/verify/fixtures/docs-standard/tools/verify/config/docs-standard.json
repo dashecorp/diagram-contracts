@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "pages": {
+    "README.md": { "title": "Fixture", "kind": "guide", "status": "draft", "owner": "lead", "describes": ["scripts"] },
+    "PRINCIPLES.md": { "title": "Principles", "kind": "guide", "status": "draft", "owner": "lead", "describes": ["scripts"] },
+    "NOTES.md": { "title": "Notes", "kind": "guide", "status": "draft", "owner": "lead", "describes": ["scripts"] }
+  }
+}

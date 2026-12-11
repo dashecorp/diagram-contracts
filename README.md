@@ -1,11 +1,3 @@
----
-title: "Library: a modular monolith in Node and C#"
-kind: guide
-status: draft
-owner: lead
-describes: [apps, tools/verify, docs]
----
-
 # Library: a modular monolith in Node and C#
 
 What happens when two patrons try to hold the same book? This project implements that scenario in Node/TypeScript and C#/.NET 10. Both apps use SQLite and follow the same sequence diagram. CI checks the messages they send, and the tests check who ends up holding the book. [See the duplicate-hold flow](docs/architecture/flows/duplicate-hold.md)

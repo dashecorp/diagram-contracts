@@ -49,7 +49,9 @@ When investigating a failure, `node tools/verify/all.ts --without worker` shows 
 
 ## Docs Standard
 
-Every page under `docs/`, the root `README.md` and `PRINCIPLES.md` starts with front matter (issue #239). `AGENTS.md`
+Every page under `docs/` starts with front matter (issue #239). The root `README.md` and `PRINCIPLES.md` are held to
+the same rules, but GitHub renders front matter as a table at the top of a page, so their keys live in
+[docs-standard.json](../../tools/verify/config/docs-standard.json) and the pages themselves must have none. `AGENTS.md`
 and `SECURITY.md` are instructions for agents and GitHub's security policy, and the Markdown under `apps/`, `brain/`,
 `demo/` and `starter/` follows its own rules, so the standard leaves them out. The rules are in
 [docs-standard.ts](../../tools/verify/docs-standard.ts), with a broken fixture for each finding in

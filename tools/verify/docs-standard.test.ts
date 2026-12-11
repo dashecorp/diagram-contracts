@@ -11,7 +11,7 @@ const repo = path.resolve(import.meta.dirname, '../..')
 const fixture = path.join(import.meta.dirname, 'fixtures/docs-standard')
 
 const expected = [
-  'DOCS-fields PRINCIPLES.md:1: no front matter: add title, kind, status and owner',
+  'DOCS-fields PRINCIPLES.md:1: GitHub renders front matter here as a table: move its keys to tools/verify/config/docs-standard.json',
   'DOCS-current docs/architecture/no-diagram.md:4: a current contract holds at least one `%% contract:` diagram the gates read',
   'DOCS-current docs/current/contract-elsewhere.md:4: a contract is current only under docs/architecture/, where the gates read it',
   'DOCS-current docs/current/guide.md:4: a guide is current only when CI runs its steps; that mechanism is not built yet (slice 1)',
@@ -35,6 +35,7 @@ const expected = [
   'DOCS-scope docs/scope/missing-paths.md:7: enforced_by names neither a repository path nor a registered rule: DOCS-no-such-rule',
   'DOCS-scope docs/scope/missing-paths.md:8: generated_by names a missing generator: scripts/gone.sh',
   'DOCS-scope docs/scope/missing-paths.md:9: superseded_by names a missing path: docs/gone.md',
+  'DOCS-fields tools/verify/config/docs-standard.json:1: only README.md and PRINCIPLES.md take their keys from here, not NOTES.md',
 ]
 
 function findings(root: string): string[] {
@@ -44,7 +45,7 @@ function findings(root: string): string[] {
 test('M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass', () => {
   assert.deepEqual(findings(fixture), expected)
   // Nothing on the good pages or the draft README, whose missing link and path are not held to existence.
-  assert.deepEqual(findings(fixture).filter(finding => / (?:docs\/good\/|docs\/architecture\/modules\.md|README\.md)/.test(finding)), [])
+  assert.deepEqual(findings(fixture).filter(finding => /^\S+ (?:docs\/good\/[^:]*|docs\/architecture\/modules\.md|README\.md):/.test(finding)), [])
 })
 
 test('the standard covers docs/, the root README and PRINCIPLES, and nothing else at the root', () => {
@@ -57,13 +58,43 @@ test('all.ts prints one line per finding and a count, and nothing for a tree wit
   const report = docsReport(fixture, 'docs/architecture')
   assert.equal(report.exitCode, 1)
   assert.equal(report.lines.at(-1), `DOCS: ${expected.length} violation(s) in 24 page(s)`)
-  assert.equal(report.lines[0], 'DOCS PRINCIPLES.md:1: no front matter: add title, kind, status and owner')
+  assert.equal(report.lines[0], 'DOCS PRINCIPLES.md:1: GitHub renders front matter here as a table: move its keys to tools/verify/config/docs-standard.json')
   const root = mkdtempSync(path.join(tmpdir(), 'docs-standard-'))
   try {
     assert.deepEqual(docsReport(root, 'docs/architecture'), { lines: [], exitCode: 0 })
     mkdirSync(path.join(root, 'docs'))
     writeFileSync(path.join(root, 'docs/page.md'), '---\ntitle: Page\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [docs]\n---\n\n# Page\n')
     assert.deepEqual(docsReport(root, 'docs/architecture'), { lines: ['DOCS: 0 violation(s) in 1 page(s)'], exitCode: 0 })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a root README takes its keys from the config: front matter in the page or no config entry fails', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-root-'))
+  const config = (pages: string) => {
+    mkdirSync(path.join(root, 'tools/verify/config'), { recursive: true })
+    writeFileSync(path.join(root, 'tools/verify/config/docs-standard.json'), `{ "schemaVersion": 1, "pages": { ${pages} } }`)
+  }
+  const entry = '"README.md": { "title": "Home", "kind": "guide", "status": "draft", "owner": "lead", "describes": ["tools"] }'
+  try {
+    const readme = (text: string) => writeFileSync(path.join(root, 'README.md'), text)
+    const missing = 'DOCS-fields README.md:1: no entry in tools/verify/config/docs-standard.json: add title, kind, status and owner there'
+    readme('# Home\n')
+    assert.deepEqual(findings(root), [missing])
+    config('')
+    assert.deepEqual(findings(root), [missing])
+    config(entry)
+    assert.deepEqual(findings(root), [])
+    readme(['---', 'title: Home', 'kind: guide', 'status: draft', 'owner: lead', 'describes: [tools]', '---', '', '# Home', ''].join('\n'))
+    assert.deepEqual(findings(root), ['DOCS-fields README.md:1: GitHub renders front matter here as a table: move its keys to tools/verify/config/docs-standard.json'])
+    // The config entry is held to the same rules as front matter.
+    readme('# Home\n')
+    config(entry.replace('"draft"', '"current"').replace('["tools"]', '["tools/gone"]'))
+    assert.deepEqual(findings(root), [
+      'DOCS-scope README.md:1: describes a missing path: tools/gone',
+      'DOCS-current README.md:1: a guide is current only when CI runs its steps; that mechanism is not built yet (slice 1)',
+    ])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

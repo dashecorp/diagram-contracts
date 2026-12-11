@@ -1,11 +1,3 @@
----
-title: Minimum bar for new code
-kind: guide
-status: draft
-owner: lead
-describes: [starter, docs/adr]
----
-
 # Minimum bar for new code
 
 Start with one behavior a user can recognize. The table shows how the same rules fit three different systems.

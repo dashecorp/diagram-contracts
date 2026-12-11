@@ -6,6 +6,7 @@ import path from 'node:path'
 
 import { ContractError, extractContracts } from './contracts.ts'
 import { docsPages, entryAt, markdownBody } from './docs-check.ts'
+import { readConfigFile } from './engine/config-data.ts'
 import { ruleIds } from './engine/rule-register.ts'
 import { linkProblems } from './links.ts'
 
@@ -17,6 +18,9 @@ const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
 /** A path a doc names in backticks: under one of these roots, letters, digits, `.`, `_`, `-` and `/` only. */
 const REPO_PATH = /^(?:apps|tools|docs|scripts)\/[A-Za-z0-9._/-]*$/
 const DECISION_ID = /^(?:D\d+|\d{4})$/
+/** Root pages GitHub shows to every visitor: front matter there renders as a table, so their keys live in config. */
+export const ROOT_PAGES = ['README.md', 'PRINCIPLES.md']
+export const ROOT_CONFIG = 'tools/verify/config/docs-standard.json'
 
 export type DocsViolation = { rule: string; file: string; line: number; message: string }
 
@@ -151,6 +155,42 @@ function missingPaths(repo: string, text: string): { line: number; target: strin
   return missing
 }
 
+/** The front matter of the root pages, read from ROOT_CONFIG as `{ "pages": { "README.md": { "kind": ... } } }`. */
+function rootFields(repo: string, report: (file: string, message: string) => void): Map<string, Map<string, Field>> {
+  const fields = new Map<string, Map<string, Field>>()
+  if (!entryAt(path.join(repo, ROOT_CONFIG))) return fields
+  let config: unknown
+  try {
+    config = readConfigFile(repo, ROOT_CONFIG)
+  } catch (error) {
+    report(ROOT_CONFIG, error instanceof Error ? error.message : String(error))
+    return fields
+  }
+  const pages = config && typeof config === 'object' && 'pages' in config ? config.pages : undefined
+  if (!pages || typeof pages !== 'object' || Array.isArray(pages)) {
+    report(ROOT_CONFIG, 'expected an object with a "pages" object')
+    return fields
+  }
+  for (const [page, keys] of Object.entries(pages)) {
+    if (!ROOT_PAGES.includes(page)) {
+      report(ROOT_CONFIG, `only ${ROOT_PAGES.join(' and ')} take their keys from here, not ${page}`)
+      continue
+    }
+    if (!keys || typeof keys !== 'object' || Array.isArray(keys)) {
+      report(ROOT_CONFIG, `${page}: expected an object of front matter keys`)
+      continue
+    }
+    const map = new Map<string, Field>()
+    for (const [key, value] of Object.entries(keys)) {
+      const text = Array.isArray(value) ? `[${value.map(String).join(', ')}]` : typeof value === 'string' ? value : ''
+      if (!text) report(ROOT_CONFIG, `${page}: ${key} must be a string or a list of strings`)
+      map.set(key, { value: text, line: 1 })
+    }
+    fields.set(page, map)
+  }
+  return fields
+}
+
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
 export function checkDocsStandard(repo: string, contractsRoot: string): { pages: number; violations: DocsViolation[] } {
   const files = standardPages(repo)
@@ -158,10 +198,19 @@ export function checkDocsStandard(repo: string, contractsRoot: string): { pages:
   const workflow = entryAt(workflowFile)?.isFile() ? readFileSync(workflowFile, 'utf8') : undefined
   const violations: DocsViolation[] = []
   const current: string[] = []
+  const configured = rootFields(repo, (file, message) => violations.push({ rule: 'DOCS-fields', file, line: 1, message }))
   for (const file of files) {
     const text = readFileSync(path.join(repo, file), 'utf8')
     const page: Page = { file, text, fields: frontMatter(text) }
     const report = (rule: string, line: number, message: string) => violations.push({ rule, file, line, message })
+    if (ROOT_PAGES.includes(file)) {
+      if (page.fields) report('DOCS-fields', 1, `GitHub renders front matter here as a table: move its keys to ${ROOT_CONFIG}`)
+      page.fields = configured.get(file)
+      if (!page.fields) {
+        report('DOCS-fields', 1, `no entry in ${ROOT_CONFIG}: add title, kind, status and owner there`)
+        continue
+      }
+    }
     fieldProblems(repo, page, report)
     const status = page.fields?.get('status')
     const kind = page.fields?.get('kind')?.value ?? ''
