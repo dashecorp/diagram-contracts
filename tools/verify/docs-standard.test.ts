@@ -717,10 +717,11 @@ test('slice 3a: a guide\'s steps are its run, server and check blocks and marker
   // A page that is not a guide has no steps. This repository's tagged guide steps (slice 3c): contract-format.md's checks.
   assert.ok(!steps.some(step => step.doc === 'docs/broken/not-a-guide.md'))
   // Slice 3d: README.md's one run step (its doc:ci blocks are matched in all.ts, not run, so they are no steps).
-  // Slice 4b: the Java reference's scenario table is a check step of a reference.
+  // Slice 4b: the Java reference's scenario table is a check step of a reference; slice 4d: so is runtime.md's
+  // paragraph of retry numbers.
   assert.deepEqual(guideSteps(repo).map(step => step.title),
     ['README.md step 1 (run)', 'docs/contract-format.md step 1 (check)', 'docs/contract-format.md step 2 (check)',
-      'docs/java-reference/README.md step 1 (check)'])
+      'docs/java-reference/README.md step 1 (check)', 'docs/runtime.md step 1 (check)'])
 })
 
 test('slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json', () => {
