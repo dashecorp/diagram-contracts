@@ -51,11 +51,24 @@ function leadingNumber(cell: string | undefined, label: string): number {
 }
 
 const WORKER_RECORDS = 'docs/experiments/worker-records.md'
-/** The phases the README quotes, and the ledger and first-pass rows that belong to each. */
-const QUOTED_PHASES = [
+/** Every phase of the records: its summary row and the ledger and first-pass rows that belong to it. The README
+ * quotes J07 and P9; P2 is listed so that every row belongs to exactly one phase. */
+const PHASES = [
+  { phase: /^P2 /, jobs: /^J0[2-6](?!\d)/ },
   { phase: /^J07 /, jobs: /^J07-/ },
   { phase: /^P9 /, jobs: /^(?:P9\b|C# )/ },
 ]
+const QUOTED_PHASES = PHASES.slice(1)
+
+/** Each row belongs to exactly one phase: a row no pattern claims, or two claim, would be summed wrongly or not at all. */
+function oneEach(rows: Record<string, string>[], column: string, pattern: (phase: typeof PHASES[number]) => RegExp, table: string) {
+  for (const row of rows) {
+    const owners = PHASES.filter(phase => pattern(phase).test(row[column] ?? '')).length
+    if (owners !== 1) {
+      throw new Error(`${WORKER_RECORDS}: ${table} row "${row[column]}" belongs to ${owners ? 'more than one' : 'no'} phase`)
+    }
+  }
+}
 
 /** The phase summary's rows the README quotes, each checked against the rows it was summed from: jobs and rework
  * (fix and sweep rows) and requests and cost from the job ledger, first-pass lines from the first-pass table, the
@@ -65,9 +78,13 @@ export function workerPhases(repo: string) {
   const ledger = tableUnder(text, 'Job ledger', WORKER_RECORDS)
   const firstPass = tableUnder(text, 'First-pass quality', WORKER_RECORDS)
   const summary = tableUnder(text, 'Summary per phase', WORKER_RECORDS)
+  oneEach(ledger, 'Job', phase => phase.jobs, 'job ledger')
+  oneEach(firstPass, 'Job', phase => phase.jobs, 'first-pass')
+  oneEach(summary, 'Phase', phase => phase.phase, 'phase summary')
   return QUOTED_PHASES.map(({ phase, jobs }) => {
-    const row = summary.find(candidate => phase.test(candidate['Phase'] ?? ''))
-    if (!row) throw new Error(`${WORKER_RECORDS}: no phase row matching ${phase}`)
+    const rows = summary.filter(candidate => phase.test(candidate['Phase'] ?? ''))
+    const row = rows[0]
+    if (!row || rows.length > 1) throw new Error(`${WORKER_RECORDS}: ${rows.length} phase rows match ${phase}, not one`)
     const label = `${WORKER_RECORDS} "${row['Phase']}"`
     const own = ledger.filter(entry => jobs.test(entry['Job'] ?? ''))
     const passes = firstPass.filter(entry => jobs.test(entry['Job'] ?? ''))

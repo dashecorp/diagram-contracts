@@ -3,7 +3,7 @@ title: "ADR 0002: No third-party runtime packages; one reviewed dev tool"
 kind: decision
 status: current
 owner: lead
-enforced_by: [G7-reviewed-install, G1-scan, G2-builtin, NET-project, NET-lock, CS-sqlite-extension]
+enforced_by: [G7-reviewed-install, G1-scan, G2-builtin, NET-project, NET-lock, CS-sqlite-extension, "tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation", "tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation", "tools/verify/g4-data.test.ts > B: each broken fixture reports exactly one violation"]
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
@@ -39,7 +39,9 @@ so the gate does not rely on regular expressions.
   writing our own.
 - A second candidate, the PostgreSQL driver `pg`, follows the same path: security review, then the
   owner's approval (P7).
-- We write the gates ourselves, and each has a broken fixture. They are not small: after V-6, 6,479
+- We write the gates ourselves, and each is tested with broken inputs. G1-G4 each have a fixture
+  test named in `enforced_by`; the other gates' tests build their broken inputs inline, and nothing checks
+  that every gate has one. They are not small: after V-6, 6,479
   lines of gate code and 4,743 of gate tests against 9,119 app lines (the plan's V-2 budget; counted
   then, not kept current). Zero
   third-party code is this experiment's constraint, not advice; a team would keep custom code only for
