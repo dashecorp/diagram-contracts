@@ -176,14 +176,10 @@ export function diagramMarkup(d, file, { source, revision, linkFor }) {
   const from = sourceOf(d, source);
   const link = linkFor ? linkFor(from) : null;
   const view = link ? ` · [View the file](${link})` : '';
-  // Kit 1.4.4: a plain link to each picture, so a wide diagram can be opened on its own and zoomed in the browser.
-  // assets/custom.scss shows the one for the reader's colour scheme, as it does for the pictures. Opened on its own,
-  // an SVG gets the /static/diagrams/* policy of headers.mjs (no script, nothing loaded) and nosniff.
-  const full = ['light', 'dark'].map((t) => `[Open full size](${rel}${DIAGRAM_DIR}/${d.hash}-${t}.svg)`).join(' ');
   return [
     `![${alt}](${rel}${DIAGRAM_DIR}/${d.hash}-light.svg)![${alt}](${rel}${DIAGRAM_DIR}/${d.hash}-dark.svg)`,
     '',
-    `Diagram source: \`${from.path.replace(/`/g, '')}\`${from.line ? `, line ${from.line}` : ''}${at}${view} · ${full}`,
+    `Diagram source: \`${from.path.replace(/`/g, '')}\`${from.line ? `, line ${from.line}` : ''}${at}${view}`,
     '',
     `${d.fence}mermaid`,
     d.source,

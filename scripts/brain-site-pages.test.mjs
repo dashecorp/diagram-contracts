@@ -222,6 +222,8 @@ test('through the site kit content gate, the caption and the diagram list name b
     const page = readFileSync(join(out, file), 'utf8');
     assert.ok(page.includes(`Diagram source: \`brain/README.md\`, line ${line} at revision \`${COMMIT}\``), file);
     assert.doesNotMatch(page, /diagram-source/, file);
+    // Kit 1.4.6: the caption no longer links the bare SVG files; diagram-views.mjs adds the full-size view.
+    assert.doesNotMatch(page, /\[Open full size\]/, file);
   }
   const list = JSON.parse(readFileSync(join(diagrams, 'diagrams.json'), 'utf8'));
   assert.deepEqual(Object.values(list.diagrams).map(({ file, line: at }) => [file, at]), [['brain/README.md', line]]);
@@ -944,6 +946,8 @@ test('through the site kit content gate, the contract pages carry their own tag 
   const containers = readFileSync(join(out, 'contracts/containers.md'), 'utf8');
   assert.match(containers, /^---\ntitle: "C4 level 2: containers"\ntags: \["contracts"\]\n---\n/);
   assert.ok(containers.includes(`Diagram source: \`docs/architecture/README.md\`, line ${fenceLine('docs/architecture/README.md')[1]} at revision \`${COMMIT}\``));
+  // Kit 1.4.6: no caption carries the 1.4.4 links to the bare SVG files.
+  for (const page of [modules, containers]) assert.doesNotMatch(page, /\[Open full size\]/);
 });
 
 test('every Contracts page has the public navigation and every link is local or absolute HTTPS', (t) => {
