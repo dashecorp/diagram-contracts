@@ -71,9 +71,25 @@ test('slice 4d: the commons export table lists every name the face re-exports, i
     assert.throws(() => commonsExports(root), /index\.ts: line 2 is not "export \* from '\.\/<module>\.ts'"/)
     writeFileSync(face, "export * from './event.ts'\nexport * from './bus.ts'\n")
     appendFileSync(path.join(root, 'apps/node/src/commons/bus.ts'), 'export default noBus\n')
-    assert.throws(() => commonsExports(root), /bus\.ts: line 8 exports in a form the commons export table cannot read: export default noBus/)
+    assert.throws(() => commonsExports(root), /bus\.ts: line 8 exports in a form the commons export table cannot read \(only a top-level/)
+    writeFileSync(path.join(root, 'apps/node/src/commons/bus.ts'), 'function wrap() {\n  return 1\n}\nexport namespace Inner {\n  export const x = wrap()\n}\n')
+    assert.throws(() => commonsExports(root), /bus\.ts: line 4 exports in a form the commons export table cannot read/)
+    // An export inside a block is not one of the face's names, even in a form the reader knows.
+    writeFileSync(path.join(root, 'apps/node/src/commons/bus.ts'), "declare module 'other' {\n  export const inner: number\n}\n")
+    assert.throws(() => commonsExports(root), /bus\.ts: line 2 exports in a form the commons export table cannot read/)
     writeFileSync(face, "export * from './event.ts'\nexport * from './event.ts'\n")
     assert.throws(() => commonsExports(root), /event\.ts: line 3 exports Clock, which apps\/node\/src\/commons\/event\.ts exports too/)
+    // Review M1: an export is read wherever it stands in code: after a byte order mark, indented, or after another
+    // statement on its line. Text in a template literal is not code, so an export written there is no row.
+    writeFileSync(face, ['bom', 'indented', 'same-line', 'template'].map(module => `export * from './${module}.ts'`).join('\n') + '\n')
+    assert.equal(generators.get(EXPORTS_BLOCK)?.(root), [
+      '| Export | Kind | Module | Members |',
+      '|---|---|---|---|',
+      '| `Bom` | type | `bom.ts` | `first` |',
+      '| `Indented` | type | `indented.ts` | `inner` |',
+      '| `SameLine` | type | `same-line.ts` | `only` |',
+      '| `text` | const | `template.ts` |  |',
+    ].join('\n'))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -97,7 +113,7 @@ test('slice 4d: a stale commons-exports block fails all.ts, and an export the re
     const page = readFileSync(path.join(root, RUNTIME), 'utf8')
     assert.deepEqual(findings(root), [
       `DOCS-blocks ${RUNTIME}:${lineOf(page, OPEN)}: generator "${EXPORTS_BLOCK}" failed: apps/node/src/commons/event.ts: line 17 ` +
-        'exports in a form the commons export table cannot read: export enum Kind { A }',
+        'exports in a form the commons export table cannot read (only a top-level export type, function, class or const)',
     ])
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -130,6 +146,20 @@ test('slice 4d: the delivery-attempts check refuses a wrong number of attempts, 
     assert.equal(await checkStep(root, RUNTIME), [
       `${main} is 5 but MaximumDeliveryAttempts in apps/dotnet/src/Library/Main.cs is 6`,
       'the backoff in apps/node/src/commons/dispatcher.ts is 100 but the backoff in apps/dotnet/src/Library.Commons/Dispatcher.cs is 200',
+    ].join('\n'))
+    writeFileSync(csharp, readFileSync(csharp, 'utf8').replace('= 6;', '= 5;'))
+    writeFileSync(dispatcher, readFileSync(dispatcher, 'utf8').replace('200L', '100L'))
+    assert.equal(await checkStep(root, RUNTIME), undefined)
+    // Review L1: each entry point must pass its constant to its dispatcher, and the C# exponent cap must leave room for
+    // the last delay.
+    writeFileSync(csharp, readFileSync(csharp, 'utf8').replace('MaximumDeliveryAttempts, recorder', '3, recorder'))
+    writeFileSync(dispatcher, readFileSync(dispatcher, 'utf8').replace('attempt - 1, 30)', 'attempt - 1, 2)'))
+    const mainTs = path.join(root, 'apps/node/src/main.ts')
+    writeFileSync(mainTs, readFileSync(mainTs, 'utf8').replace('maxAttempts: MAXIMUM_DELIVERY_ATTEMPTS', 'maxAttempts: 3'))
+    assert.equal(await checkStep(root, RUNTIME), [
+      'the checker cannot find maxAttempts: MAXIMUM_DELIVERY_ATTEMPTS passed to createDispatcher in apps/node/src/main.ts; the constant may not be what the dispatcher uses',
+      'the checker cannot find MaximumDeliveryAttempts passed to DispatcherOptions in apps/dotnet/src/Library/Main.cs; the constant may not be what the dispatcher uses',
+      'apps/dotnet/src/Library.Commons/Dispatcher.cs caps the backoff exponent at 2, below the 3 the last delay needs',
     ].join('\n'))
     rmSync(path.join(root, 'apps/node/src/main.ts'))
     assert.match(await checkStep(root, RUNTIME) ?? '', /^the checker cannot find MAXIMUM_DELIVERY_ATTEMPTS in apps\/node\/src\/main\.ts;/)

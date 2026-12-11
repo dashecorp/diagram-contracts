@@ -1,0 +1,1 @@
+const zz = 1; export type SameLine = { only: typeof zz }

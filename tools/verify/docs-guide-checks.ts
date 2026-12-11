@@ -264,11 +264,33 @@ const DELIVERY_NUMBERS: readonly { file: string; name: string; of: 'attempts' | 
   { file: 'apps/dotnet/src/Library.Commons/Dispatcher.cs', name: 'the backoff', of: 'delay', pattern: /_clock\.Now\(\) \+ (\d+)L \* \(1L << exponent\)\);$/m },
 ]
 
+/** Review L1: each entry point passes its constant to its dispatcher, and the C# dispatcher caps the exponent of its
+ * backoff (C# masks a long shift count), so the page's delays hold only while the last one is below the cap. */
+const DELIVERY_WIRING: readonly { file: string; name: string; pattern: RegExp }[] = [
+  { file: 'apps/node/src/main.ts', name: 'maxAttempts: MAXIMUM_DELIVERY_ATTEMPTS passed to createDispatcher', pattern: /^ +maxAttempts: MAXIMUM_DELIVERY_ATTEMPTS,$/m },
+  { file: 'apps/dotnet/src/Library/Main.cs', name: 'MaximumDeliveryAttempts passed to DispatcherOptions', pattern: /new DispatcherOptions\(bus, dependencies\.Clock, MaximumDeliveryAttempts, recorder\)/ },
+]
+const CSHARP_CAP = { file: 'apps/dotnet/src/Library.Commons/Dispatcher.cs', pattern: /^ +int exponent = Math\.Min\(attempt - 1, (\d+)\);$/m }
+
+/** The text of a repository file with LF line endings, or '' when it is missing. */
+function sourceText(repo: string, file: string): string {
+  return existsSync(path.join(repo, file)) ? readFileSync(path.join(repo, file), 'utf8').replace(/\r\n/g, '\n') : ''
+}
+
+/** Why the entry points or the C# cap do not back the page's numbers, one problem per line, or undefined. */
+function deliveryWiring(repo: string, attempts: number): string | undefined {
+  const problems = DELIVERY_WIRING.filter(({ file, pattern }) => !pattern.test(sourceText(repo, file)))
+    .map(({ file, name }) => `the checker cannot find ${name} in ${file}; the constant may not be what the dispatcher uses`)
+  const cap = CSHARP_CAP.pattern.exec(sourceText(repo, CSHARP_CAP.file))?.[1]
+  if (cap === undefined) problems.push(`the checker cannot find the backoff exponent's cap in ${CSHARP_CAP.file}`)
+  else if (attempts - 2 > Number(cap)) problems.push(`${CSHARP_CAP.file} caps the backoff exponent at ${cap}, below the ${attempts - 2} the last delay needs`)
+  return problems.length ? problems.join('\n') : undefined
+}
+
 /** The number each source sets, once all sources of a kind agree; otherwise why not. */
 function deliveryNumber(repo: string, of: 'attempts' | 'delay'): { value: number; source: string } | string {
   const found = DELIVERY_NUMBERS.filter(source => source.of === of).map(source => {
-    const text = existsSync(path.join(repo, source.file)) ? readFileSync(path.join(repo, source.file), 'utf8').replace(/\r\n/g, '\n') : ''
-    const value = source.pattern.exec(text)?.[1]
+    const value = source.pattern.exec(sourceText(repo, source.file))?.[1]
     return { label: `${source.name} in ${source.file}`, value: value === undefined ? undefined : Number(value) }
   })
   const missing = found.find(source => source.value === undefined)
@@ -300,6 +322,8 @@ async function deliveryAttempts({ repo, line, lines }: CheckInput): Promise<stri
   if (typeof attempts === 'string' || typeof delay === 'string') {
     return [attempts, delay].filter(problem => typeof problem === 'string').join('\n')
   }
+  const wiring = deliveryWiring(repo, attempts.value)
+  if (wiring) return wiring
   const words = lines.flatMap(({ line, text }) => (text.split('<!--')[0] ?? '').split('`').filter((_, index) => index % 2 === 0)
     .join(' ').split(/\s+/).map(word => ({ line, word: bareWord(word) })).filter(({ word }) => word))
   const number = (at: number) => /^\d+$/.test(words[at]?.word ?? '') ? Number(words[at]?.word) : undefined

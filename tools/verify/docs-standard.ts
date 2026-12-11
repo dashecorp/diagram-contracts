@@ -1285,6 +1285,37 @@ function onlyComments(line: string): boolean {
   return true
 }
 
+/** Slice 4d (issue #278, review M2): a port contract helper under an app's test directory (not a test file itself)
+ * defines its tests as `test(`${name}: <text>`, ...)` inside an exported function, and each test file that calls it
+ * runs them under its own name. node:test reports such a test with the helper's file and the expanded title. */
+const CONTRACT_REFERENCE = /^(apps\/(?:[A-Za-z0-9._-]+\/)*test\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9_-]+\.ts) > (\S.*)$/
+const CONTRACT_TEMPLATE = /^\$\{[A-Za-z_$][\w$]*\}: ([^`$\\]+)$/
+
+/** Whether the contract helper `file` defines a test that some instance runs as `title`: a call `test(` at the start
+ * of a line, directly in the body of an `export function` at the top level, whose title is the template
+ * `${<name>}: <text>` with `title` ending in `: <text>` after a non-empty instance name; with no options, or options
+ * without skip or todo, in a file with no `.skip(` or `.todo(` call. Which instance names exist is not read here: in
+ * CI the evidence step requires the expanded title passed in the Tests step's report, under this file. */
+function contractTestRuns(repo: string, file: string, title: string): boolean {
+  if (!CONTRACT_REFERENCE.test(`${file} > ${title}`) || file.split('/').includes('fixtures') || entryInside(repo, file)?.isFile() !== true) return false
+  const source = readFileSync(path.join(repo, file), 'utf8')
+  const { code, skeleton } = testFileViews(source)
+  if (/\.(?:skip|todo)\s*\(/.test(skeleton)) return false
+  return [...code.matchAll(/^[ \t]*test\(`/gm)].some(match => {
+    const open = match.index + match[0].length - 1
+    const close = source.indexOf('`', open + 1)
+    const text = CONTRACT_TEMPLATE.exec(close < 0 ? '' : source.slice(open + 1, close))?.[1]
+    if (!text || !title.endsWith(`: ${text}`) || title.length <= text.length + 2) return false
+    const stack = openBrackets(skeleton, match.index)
+    const body = stack[0]
+    // The statement the body belongs to starts on the last line before it that starts with a letter (a signature may
+    // run over several lines, which start with spaces or a closing bracket).
+    const statement = body ? skeleton.slice(0, body.at).split('\n').reverse().find(line => /^[A-Za-z]/.test(line)) : undefined
+    if (stack.length !== 1 || body?.char !== '{' || !/^export function [A-Za-z_$][\w$]*\(/.test(statement ?? '')) return false
+    return runnableOptions(code.slice(close + 1))
+  })
+}
+
 /** A marker a reference holds: the page, the marker's line, the test file and title. */
 export type VerifiedTest = DecisionTest
 
@@ -1439,13 +1470,13 @@ export function readReference(repo: string, file: string, text: string, current:
   }
   for (const comment of comments) {
     const target = VERIFIED_BY.exec(comment.text)?.[1]
-    const [, test, title] = TEST_REFERENCE.exec(target ?? '') ?? []
+    const [, test, title] = TEST_REFERENCE.exec(target ?? '') ?? CONTRACT_REFERENCE.exec(target ?? '') ?? []
     if (!target || !test || !title) {
       findings.push({ line: comment.line + 1, message: 'a verified-by marker is <!-- verified-by: <test file> > <title> --> on one line, ' +
         'the test file a .test.ts or .test.mjs under apps/, scripts/, tools/ or demo/' })
     } else if (!ending.has(comment)) {
       findings.push({ line: comment.line + 1, message: 'a verified-by marker ends its paragraph, list item or table row' })
-    } else if (!normalPath(test) || enforcement(repo, target) !== 'test') {
+    } else if (!normalPath(test) || (enforcement(repo, target) !== 'test' && !contractTestRuns(repo, test, title))) {
       findings.push({ line: comment.line + 1, message: `a verified-by marker names no test that runs (a test( or it( with this exact title, not skipped, outside fixtures): ${target}` })
     } else {
       markers.push({ doc: file, line: comment.line + 1, file: test, title })

@@ -8,7 +8,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { evidenceProblems, evidenceReport, junitOutcomes, markerTests } from './docs-evidence.ts'
-import { decisionTests } from './docs-standard.ts'
+import { checkDocsStandard, decisionTests } from './docs-standard.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 /** A real report: node 24.22.3's junit reporter on two test files under /work/repo (hostname and timestamps fixed). */
@@ -178,5 +178,50 @@ test('slice 4a: a verified-by marker whose test failed, was skipped or did not r
 test('slice 4a: every verified-by marker in this repository names a node:test file and title', () => {
   const markers = markerTests(repo)
   assert.ok(markers.length >= 10, String(markers.length))
-  for (const { file } of markers) assert.match(file, /\.test\.(?:ts|mjs)$/)
+  // Slice 4d: or a port contract helper, by the title a test file's instance gives its test.
+  for (const { file } of markers) assert.match(file, /\.test\.(?:ts|mjs)$|^apps\/node\/test\/support\/port-contracts\.ts$/)
+})
+
+test('slice 4d: a verified-by marker names a port contract test by its expanded title, and the evidence step requires that title passed', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-contract-markers-'))
+  try {
+    mkdirSync(path.join(root, 'docs'))
+    mkdirSync(path.join(root, 'apps/node/test/support'), { recursive: true })
+    const helper = 'apps/node/test/support/contracts.ts'
+    const contract = (body: string) => writeFileSync(path.join(root, helper), [
+      "import test from 'node:test'", '', 'export function storeContract(', '  name: string,', '  make: () => { size: number },', '): void {',
+      body, '}', ''].join('\n'))
+    contract('  test(`${name}: a duplicate throws`, () => {\n    make()\n  })')
+    const page = (titles: string[]) => writeFileSync(path.join(root, 'docs/r.md'), ['---', 'title: R', 'kind: reference', 'status: current',
+      'owner: lead', 'describes: [apps]', '---', '', '# R', '',
+      `A store refuses a duplicate. ${titles.map(title => `<!-- verified-by: ${helper} > ${title} -->`).join(' ')}`, ''].join('\n'))
+    const findings = () => checkDocsStandard(root, { root: 'docs/architecture', names: [] }).violations
+      .map(({ rule, line, message }) => `${rule} ${line}: ${message}`)
+    const runsNot = (title: string) => 'DOCS-verified 11: a verified-by marker names no test that runs (a test( or it( with this exact title, ' +
+      `not skipped, outside fixtures): ${helper} > ${title}`
+    page(['SQLite store: a duplicate throws'])
+    assert.deepEqual(findings(), [])
+    // The evidence step holds the expanded title to the report, under the helper's file, as node:test reports it.
+    const markers = markerTests(root)
+    assert.deepEqual(markers.map(({ file, title }) => `${file} > ${title}`), [`${helper} > SQLite store: a duplicate throws`])
+    assert.deepEqual(evidenceProblems(markers, new Map([[`${helper} > SQLite store: a duplicate throws`, ['passed']]])), [])
+    assert.equal(evidenceProblems(markers, new Map([[`${helper} > memory store: a duplicate throws`, ['passed']]])).length, 1)
+    // Another text, no instance name, or the bare text is no contract test.
+    page(['SQLite store: a duplicate fails', ': a duplicate throws', 'a duplicate throws'])
+    assert.deepEqual(findings(), [runsNot('SQLite store: a duplicate fails'), runsNot(': a duplicate throws'), runsNot('a duplicate throws')])
+    // A skipped or nested contract test, or one outside an exported function, does not count.
+    page(['SQLite store: a duplicate throws'])
+    for (const body of [
+      '  test(`${name}: a duplicate throws`, { skip: true }, () => {})',
+      '  if (make().size) {\n    test(`${name}: a duplicate throws`, () => {})\n  }',
+      '  test.skip(`${name}: another`, () => {})\n  test(`${name}: a duplicate throws`, () => {})',
+    ]) {
+      contract(body)
+      assert.deepEqual(findings(), [runsNot('SQLite store: a duplicate throws')], body)
+    }
+    writeFileSync(path.join(root, helper), "import test from 'node:test'\n\nfunction storeContract(name: string): void {\n  test(`${name}: a duplicate throws`, () => {})\n}\n")
+    assert.deepEqual(findings(), [runsNot('SQLite store: a duplicate throws')])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

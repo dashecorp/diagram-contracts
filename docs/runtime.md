@@ -3,11 +3,11 @@ title: Event delivery and persistence
 kind: reference
 status: current
 owner: lead
-describes: [apps/node/src/commons, apps/node/test/commons, tools/verify/commons-exports.ts]
+describes: [apps/node/src/commons, apps/node/test/commons, apps/node/test/support/port-contracts.ts, tools/verify/commons-exports.ts]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
-# Event delivery and persistence
+# Event delivery and persistence (Node)
 
 ## Event delivery
 
@@ -18,26 +18,30 @@ enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
   existing receipt is skipped. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() before a handler commit rolls its effect back --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler-published event waits a pass and rolls back with the receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt -->
 - An outbox row is marked sent when **all** its handlers have committed, and at once when no handler takes its
   event. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a row with no subscribed handlers is marked sent without a run -->
-- A failing handler's transaction rolls back, and only that handler is retried, after a delay that doubles with each
-  failure. At its last attempt the event is dead-lettered and its publishing aggregate is held: the aggregate's later
-  events stay unsent, while other aggregates and modules carry on. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler-published event waits a pass and rolls back with the receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+- A failing handler's transaction rolls back, and only that handler is retried. Each handler's own delay doubles
+  with each of its failures, but backoff is per row: the row is due again at the latest next attempt of its failing
+  handlers, so a handler may wait for another handler's longer delay. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler-published event waits a pass and rolls back with the receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: a row with two failing handlers is due at the later of their next attempts --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: a row with two failing handlers is due at the later of their next attempts -->
+- At a handler's last attempt the event is dead-lettered and the aggregate that published it is held: the
+  aggregate's later events stay unsent, while the module's other aggregates carry on. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 - Crash tests stop the dispatcher after a handler's commit and before marking the row sent, between handlers, and
   before a handler's commit. Each asserts that no effect is lost and none is applied twice. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() before a handler commit rolls its effect back -->
-- Two dispatchers can see the same outbox row. SQLite reserves the writer before a dispatcher checks the receipt, so
-  a competing writer gets `SQLITE_BUSY` before a handler runs, and a later pass skips committed receipts and delivers
-  the pending work. If a receipt check still misses, recording the receipt fails with `DuplicateReceiptError`: the
-  handler's effects roll back and the delivery counts as done. <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S25: a competing SQLite dispatcher gets busy and completes duplicate-hold compensation on retry --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a receipt whose has() missed once still delivers once and marks the row sent -->
+- Two dispatchers can see the same outbox row. A dispatcher on a second SQLite connection that tries to deliver
+  while another holds the lending writer gets `SQLITE_BUSY` before it records a delivery, and when it is run again it
+  delivers the pending work. If a receipt check still misses, recording the receipt fails with
+  `DuplicateReceiptError`: the handler's effects roll back and the delivery counts as done. <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S25: a competing SQLite dispatcher gets busy and completes duplicate-hold compensation on retry --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a receipt whose has() missed once still delivers once and marks the row sent -->
 
 <!-- doc:check=delivery-attempts -->
 Both apps give a handler up to 5 attempts at an event: `MAXIMUM_DELIVERY_ATTEMPTS` in `apps/node/src/main.ts` and
-`MaximumDeliveryAttempts` in `apps/dotnet/src/Library/Main.cs`. Between the attempts both dispatchers wait 100, 200,
-400 and 800 ms, and a failure at attempt 5 dead-letters the event. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+`MaximumDeliveryAttempts` in `apps/dotnet/src/Library/Main.cs`, each passed to its dispatcher. After a handler's
+first, second, third and fourth failures its own next attempt is due 100, 200, 400 and 800 ms later, and a failure at
+attempt 5 dead-letters the event. These numbers are the only part of this page held for the C# port; every other
+statement is asserted by a Node test. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 
 ## Commons: bus, outbox, dispatcher
 
-`apps/node/src/commons` imports no Node built-in: G2 fails a commons file that does. Storage and time come in through
-ports (`OutboxStore`, `ReceiptStore`, `Transaction`, `Clock`), so the dispatcher's rules run in memory, on an injected
-clock, in the tests. <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt -->
+`apps/node/src/commons` imports no Node built-in: G2 refuses one in a commons file, and the real source passes G2.
+Storage and time come in through ports (`OutboxStore`, `ReceiptStore`, `Transaction`, `Clock`), so the dispatcher's
+rules run in memory, on an injected clock, in the tests. <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/all.test.ts > E: the real repository parses its contracts and passes --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt -->
 
 The face `apps/node/src/commons/index.ts` re-exports whole modules. The table lists every name it exports, in export
 order, with the members of each object type; it is generated from the face and its modules. <!-- verified-by: tools/verify/commons-exports.test.ts > slice 4d: the commons export table lists every name the face re-exports, in order, with the members of object types -->
@@ -124,14 +128,35 @@ order, with the members of each object type; it is generated from the face and i
   otherwise it runs and its receipt is recorded. A `DuplicateReceiptError` for this same `(eventId, handlerId)` means
   another dispatcher got there first: the effects roll back and it counts as delivered, not as a failure. One a
   handler raises for any other pair is an ordinary failure. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a receipt whose has() missed once still delivers once and marks the row sent --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler raising a DuplicateReceiptError for another pair is a failure -->
-- **Retries belong to the dispatcher.** It computes the attempt number from the row's `attempts` and the next
-  attempt time from the injected clock: after the n-th failure, `now + 2^(n-1) × 100` ms. At attempt `maxAttempts` it
-  calls `deadLetter` instead of `failed`. A retry reruns only the handlers with no receipt. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt -->
+- **Retries belong to the dispatcher.** It computes the attempt number from the row's `attempts` and the handler's
+  next attempt time from the injected clock, doubling the handler's delay after each of its failures (the numbers are
+  in the paragraph under [Event delivery](#event-delivery)). At attempt `maxAttempts` it calls `deadLetter` instead
+  of `failed`. A retry reruns only the handlers with no receipt. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt -->
 - **Ordering is per publishing aggregate.** A row that did not complete holds its aggregate (publishing module plus
   `aggregateId`) for the rest of the pass, so no event overtakes an earlier one from the same aggregate; other
   aggregates carry on. A dead letter keeps the aggregate held in later passes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a row waiting for a retry holds later rows of its aggregate only --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 - **A failing store ends the pass.** An error from the outbox's own bookkeeping (`failed`, `markSent`) ends the pass,
   as a crash would, and the next pass starts again from the receipts. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt -->
+
+### The stores, held to one contract
+
+The memory and SQLite stores run the same contract suite, `apps/node/test/support/port-contracts.ts`; each rule below
+cites the SQLite lending store's run of it and a memory store's. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: append order is due() order --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: append order is due() order -->
+
+- `due()` returns the unsent rows in append order. It skips a sent row, a dead-lettered row, every row of a held
+  aggregate, and a row waiting for its next attempt together with the later rows of its aggregate. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: append order is due() order --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a sent row --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a dead-lettered row --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips every row of a held aggregate --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a backoff row and the later rows of its aggregate --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: due() skips a backoff row and the later rows of its aggregate -->
+- An unknown `eventId` throws in `markSent`, `failed` and `deadLetter`. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: unknown eventIds throw in markSent, failed and deadLetter --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: unknown eventIds throw in markSent, failed and deadLetter -->
+- A second `record` of the same `(eventId, handlerId)` throws `DuplicateReceiptError` and keeps the receipt; the
+  SQLite store maps its primary-key error to it. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending receipts: a second record of the same pair throws DuplicateReceiptError --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryReceiptStore: a second record of the same pair throws DuplicateReceiptError -->
+- A transaction is not reentrant: calling it while it runs throws `NestedTransactionError`, and the outer
+  transaction still commits. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending transaction: a nested call throws NestedTransactionError and the outer commits --> <!-- verified-by: apps/node/test/support/port-contracts.ts > memory transaction: a nested call throws NestedTransactionError and the outer commits -->
+
+### Who opens the transaction
+
+The dispatcher runs each handler in its own module's transaction, and a module's command runs in one transaction, so
+a failed outbox append rolls the stored change back. Because a transaction is not reentrant, a use case a handler or
+a command calls cannot open one of its own: the duplicate-hold flow runs handlers that call lending's use cases and
+completes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() before a handler commit rolls its effect back --> <!-- verified-by: apps/node/test/catalogue/catalogue.test.ts > Event delivery: a failed outbox append rolls the stored instance back --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending transaction: a nested call throws NestedTransactionError and the outer commits --> <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled -->
 
 ## SQLite adapters
 

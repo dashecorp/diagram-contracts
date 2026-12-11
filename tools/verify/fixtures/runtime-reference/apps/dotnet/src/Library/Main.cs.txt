@@ -1,4 +1,7 @@
 public static class Main
 {
     private const int MaximumDeliveryAttempts = 5;
+
+    public static object Options(Bus bus, Dependencies dependencies, FlowRecorder recorder) =>
+        new DispatcherOptions(bus, dependencies.Clock, MaximumDeliveryAttempts, recorder);
 }

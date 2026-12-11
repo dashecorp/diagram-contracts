@@ -303,15 +303,23 @@ never runs or builds them in place).
 what the Node commons face exports is the `commons-exports` generated block
 ([commons-exports.ts](../../tools/verify/commons-exports.ts)): one row per name `apps/node/src/commons/index.ts`
 exports, in export order, with its kind, its module and, for an object type, its members. The face may only re-export
-whole modules (`export * from './<module>.ts'`), and each module's top-level `export` lines are read one by one: a face
-line of another form, an export form the reader does not know (`export default`, `export enum`, `export { ... }`) or a
+whole modules (`export * from './<module>.ts'`). Each module is read through the gates' own token stream, so a comment,
+a string or template text is never read as code, and an `export` counts wherever it stands (after a byte order mark,
+indented, or after another statement on its line). A face line of another form, an `export` that is not a top-level
+`export type|function|class|const <name>` (`export default`, `export enum`, `export { ... }`, one inside a block) or a
 name two modules export fails the generator instead of leaving a name out, and a stale block fails all.ts
 (`DOCS-blocks`). A test also holds the table's values to what the module exports at run time. The retry numbers follow
 a `<!-- doc:check=delivery-attempts -->` marker: every "N attempts" or "attempt N" in that paragraph must be the
-number both entry points use (`MAXIMUM_DELIVERY_ATTEMPTS` in `apps/node/src/main.ts`, `MaximumDeliveryAttempts` in
-`apps/dotnet/src/Library/Main.cs`) and the dispatcher tests' own dispatcher uses, and every list of delays before `ms`
-must be the backoff both dispatchers compute for the attempts after the first; sources that disagree fail the step.
-Every other statement ends with a `verified-by` marker naming the Node test that asserts it. Statements no test holds
+number both entry points set (`MAXIMUM_DELIVERY_ATTEMPTS` in `apps/node/src/main.ts`, `MaximumDeliveryAttempts` in
+`apps/dotnet/src/Library/Main.cs`) and the dispatcher tests' own dispatcher uses, each entry point must pass its
+constant to its dispatcher, every list of delays before `ms` must be the backoff both dispatchers compute for one
+handler's attempts after its first, and the C# dispatcher's exponent cap must leave room for the last delay; sources
+that disagree fail the step. Every other statement ends with a `verified-by` marker naming the Node test that asserts
+it. A marker may also name a port contract test by the title one instance gives it, such as
+`SQLite lending outbox: due() skips a sent row` in `apps/node/test/support/port-contracts.ts`. It counts when that
+helper, under an app's `test/` directory, calls ``test(`${name}: due() skips a sent row`, ...)`` directly in an
+exported function, not skipped; the evidence step then requires exactly that expanded title passed under that file in
+the JUnit report, as node:test reports it. Statements no test holds
 were dropped or reworded; the J06 rulings and the limits recorded at J05 moved to a dated record,
 [runtime-j06.md](../runtime-j06.md) (`historical`), and the test layers to [Test layers](#test-layers) below. Fixtures:
 [fixtures/runtime-reference](../../tools/verify/fixtures/runtime-reference) (its source and test files are stored as
@@ -457,7 +465,7 @@ If a feature intentionally changes a dependency, event, table owner or flow, cha
 | Module | A module through its `index.ts` | SQLite, temporary file |
 | Flow (G5) | Several components; real bus, outbox and dispatcher | SQLite |
 | HTTP | Patron profile routes over `node:http` | SQLite |
-| Gates | G1–G6 against `src/` and their fixtures | — |
+| Gates | G1–G4, G6 and G8 (all.ts) against `src/` and their fixtures; G5 compares the flow recordings and G7 is the type check and these tests | — |
 
 Every ported test names its Java source in a comment.
 
@@ -472,7 +480,7 @@ Every ported test names its Java source in a comment.
 | <a name="event-delivery"></a>How a failed handler retries | [Event delivery](../runtime.md#event-delivery) |
 | <a name="commons-bus-outbox-dispatcher"></a>How receipts prevent duplicate effects | [Bus, outbox and dispatcher](../runtime.md#commons-bus-outbox-dispatcher) |
 | What the SQLite adapters refuse | [SQLite adapters](../runtime.md#sqlite-adapters) |
-| <a name="sqlite-and-the-pilot-slice-j06"></a>Who owns the transaction for a hold (the J06 rulings, a dated record) | [J06 rulings](../runtime-j06.md) |
+| <a name="sqlite-and-the-pilot-slice-j06"></a>Who owns the transaction for a hold | [Who opens the transaction](../runtime.md#who-opens-the-transaction); the J06 rulings are a [dated record](../runtime-j06.md) |
 | <a name="concurrency-two-different-tests"></a>How the tests reproduce a duplicate hold and SQLite writer contention | [Concurrency tests](../runtime.md#concurrency-two-different-tests) |
 | Which tests use a real database | [Test layers](#test-layers) |
 
