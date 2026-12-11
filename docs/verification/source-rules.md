@@ -154,7 +154,7 @@ through it would hide a layer violation. <!-- verified-by: tools/verify/g2-layer
 
 ### Event manifest (G3)
 
-`G3-manifest-shape`: a module's `module.ts` holds one literal in this shape and nothing else, not even an import. The block
+`G3-manifest-shape`: a module's `module.ts` holds one literal in this shape and nothing else; an import in it fails `G1-manifest-import`. The block
 below is a step of this page: G3's own manifest reader reads it, and a module's real manifest lists each of its
 entries. <!-- verified-by: tools/verify/g3-events.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g1-modules.test.ts > C: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: the g3-manifest check reads the example with the G3 reader and holds it to a real manifest -->
 

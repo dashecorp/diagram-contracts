@@ -62,6 +62,15 @@ test('slice 4f: a backticked rule id on a current page must be in the rule regis
       { line: 2, target: 'NET-pin-' },
       { line: 2, target: 'PARITY-x' },
     ])
+    // Not ids: a range, a glob and a finding's template; the same spans without the mark are claims.
+    assert.deepEqual(unknownRuleIds('`G1-G4`, `PARITY-*`, `G1-container <file>:<line>: <message>` and `DOCS-G` are no ids.'), [
+      { line: 1, target: 'DOCS-G' },
+    ])
+    assert.deepEqual(unknownRuleIds('`G1-to-G4`, `PARITY-all` and `G1-containers`'), [
+      { line: 1, target: 'G1-to-G4' },
+      { line: 1, target: 'PARITY-all' },
+      { line: 1, target: 'G1-containers' },
+    ])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

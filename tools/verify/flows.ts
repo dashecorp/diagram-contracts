@@ -1,6 +1,6 @@
 // G5: a recorded flow against its diagram. Each app's recorder writes one log per flow in one
 // neutral format (D21), and the shared comparison holds every language to
-// the same rules (docs/verification/README.md, "G5: how a flow is compared"; D10, D12, D45).
+// the same rules (docs/verification/notes.md, "G5: how a flow is compared"; D10, D12, D45).
 //
 //   node tools/verify/flows.ts --logs <dir> --app node=full --app dotnet=from-use-case [--report]
 //

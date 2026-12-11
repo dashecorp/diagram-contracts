@@ -79,7 +79,7 @@ export function addCopy(library: Library, copy: Copy): BookId {
   return addInstance(library, copy)
 }
 
-/** Where recordFlow writes a flow's Node log (docs/verification/README.md, G5). */
+/** Where recordFlow writes a flow's Node log (docs/verification/notes.md, G5). */
 export function flowLogFile(flowLogDir: string, flow: string): string {
   return path.join(flowLogDir, 'node', `${flow}.jsonl`)
 }

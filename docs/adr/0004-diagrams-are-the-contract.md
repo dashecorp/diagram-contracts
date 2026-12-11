@@ -18,7 +18,7 @@ Architecture diagrams usually go stale, because nothing connects them to the cod
 ## Decision
 
 - Diagrams are **Mermaid** blocks in Markdown files under `docs/architecture/`. GitHub renders them;
-  the gates parse the same block (grammar v1 in [Verification](../verification/README.md)).
+  the gates parse the same block (grammar v1 in [How the gates read source code](../verification/source-rules.md#contract-grammar-v1)).
 - Each enforceable diagram has one gate (G1–G5); the mapping is in [Verification](../verification/README.md).
 - The C4 context presents the people who use the system. The container diagram names the shipped apps and their entry files. V-11 checks its app boxes against the committed tree under `apps/` and the configured composition roots.
 - **Changing the architecture means changing the diagram first**, in the same pull request. The
@@ -30,7 +30,7 @@ Architecture diagrams usually go stale, because nothing connects them to the cod
 ## Consequences
 
 Diagrams outside the code gates carry an `illustrative` comment with an owner and review dates.
-The [verification guide](../verification/README.md#diagram-markers) defines the marker and how
+The [verification notes](../verification/notes.md#diagram-markers) define the marker and how
 overdue reviews are reported. That check (DOCS-diagrams) is report-only, so this ADR does not claim
 it is enforced.
 

@@ -21,7 +21,7 @@ The [worker guide](worker.md) explains how to read these measurements. The ledge
 | J03 | G1 and G2 with fixtures | P2 |
 | J04 | G3, G4 with fixtures; the per-component SQL capability | P2 |
 | J05 | Commons: bus, outbox, dispatcher, receipts | P2 |
-| J06 | Pilot slice in four jobs (J06-A to J06-D, see [Verification](../verification/README.md#sqlite-and-the-pilot-slice-j06)): SQLite adapters, catalogue, patron and book, dailysheet and flows | P2 |
+| J06 | Pilot slice in four jobs (J06-A to J06-D, see the [J06 rulings](../runtime-j06.md)): SQLite adapters, catalogue, patron and book, dailysheet and flows | P2 |
 | J07 | G5 recorder and the three pilot flow tests; the `patronprofile` HTTP endpoint; crash and concurrency tests (version conflict with two dispatchers) | P2 |
 | J08–J13 | P3 to P6 | later |
 | P9-1a | C# commons, first part: result, errors, event and ports, `LibraryBranchId`, the table list, and the 7 matching Node tests ([plan](../00-plan.md#p9-the-c-port-step-by-step)) | P9 |

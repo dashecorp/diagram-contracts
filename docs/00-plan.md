@@ -122,7 +122,7 @@ The thinnest path that exercises every hard part:
 - Gates **G1–G5 and G7**, each with a broken fixture (G6 waits for P3).
 - Flows `add-book-instance`, `place-on-hold`, `duplicate-hold`, executed by tests, with final-state
   assertions.
-- Outbox with the delivery rules in [Verification](verification/README.md#event-delivery), and its
+- Outbox with the delivery rules in [Event delivery](runtime.md#event-delivery), and its
   crash tests.
 - Both [concurrency tests](runtime.md#concurrency-two-different-tests) cover the duplicate-hold outcome, first with one dispatcher and then with two competing SQLite connections.
 
