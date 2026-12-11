@@ -545,6 +545,12 @@ test('slice 3b: a run line plans to this Node on a repository script, never a sh
   assert.deepEqual(runPlan(repo, '.', 'npm run verify', real), { args: [flag, 'tools/verify/all.ts'] })
   assert.match(String(Object.values(runPlan(repo, '.', 'npm run typecheck', real))[0]), /sets an environment variable; the runner passes PATH only$/)
   assert.match(String(Object.values(runPlan(repo, '.', 'npm test', real))[0]), /^npm test runs every test, this runner included/)
+  // Review L2: npm would also run pre<name> and post<name>, which the runner does not, so it refuses.
+  const hooked = { ...scripts, greet: 'node tools/hello.mjs', pregreet: 'node tools/fail.mjs', wave: 'node tools/hello.mjs', postwave: 'node tools/fail.mjs' }
+  assert.deepEqual(runPlan(guides, '.', 'npm run greet', hooked),
+    { problem: 'npm run greet would also run pregreet, which the runner does not; call the script with node' })
+  assert.deepEqual(runPlan(guides, '.', 'npm run wave', hooked),
+    { problem: 'npm run wave would also run postwave, which the runner does not; call the script with node' })
   // Every shell character is refused, inside quotes too.
   for (const char of '|&;<>$\\`(){}*?~') {
     assert.deepEqual(runPlan(guides, '.', `node tools/hello.mjs "a${char}b"`, scripts),

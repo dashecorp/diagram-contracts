@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { changedFiles, confirmedDocs, pullRequestOf, scopeProblems } from './docs-scope.ts'
+import { changedFiles, confirmedDocs, fileAt, guideRunLines, mergeBase, pullRequestOf, runLinesReport, scopeProblems } from './docs-scope.ts'
 import { scopedDocs, type ScopedDoc } from './docs-standard.ts'
 
 const docs: ScopedDoc[] = [
@@ -145,6 +145,66 @@ test('docs-scope.ts: exit 2 on misuse, and a push event (no pull request) checks
       { cwd: root, encoding: 'utf8', env })
     assert.equal(push.status, 0, push.stderr)
     assert.equal(push.stdout, 'DOCS scope: not a pull request, nothing to check\n')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('slice 3b review L1: the log lists every doc:run line the pull request adds or changes, and npm run lines when package.json changes', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-scope-runs-'))
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), text)
+  }
+  const guide = (title: string, ...blocks: string[]) =>
+    `---\ntitle: ${title}\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [tools]\n---\n\n# ${title}\n\n` +
+    blocks.map(lines => '```sh doc:run\n' + lines + '\n```\n').join('\n')
+  try {
+    git(root, 'init', '-q', '-b', 'main')
+    write('tools/a.mjs', '')
+    write('tools/b.mjs', '')
+    write('package.json', '{ "scripts": { "a": "node tools/a.mjs" } }\n')
+    write('docs/kept.md', guide('Kept', 'npm run a\nnode tools/a.mjs'))
+    write('docs/edited.md', guide('Edited', 'node tools/a.mjs\nnode tools/a.mjs one'))
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'base')
+    const base = git(root, 'rev-parse', 'HEAD')
+    git(root, 'switch', '-q', '-c', 'topic')
+    // edited.md: one line kept, one changed, a copy of a kept line added; added.md is new; kept.md is untouched.
+    write('docs/edited.md', guide('Edited', 'node tools/a.mjs\nnode tools/a.mjs two', 'node tools/a.mjs'))
+    write('docs/added.md', guide('Added', 'node tools/b.mjs'))
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'topic')
+    const head = git(root, 'rev-parse', 'HEAD')
+    const start = mergeBase(root, base, head)
+    assert.equal(start, base)
+    const changed = changedFiles(root, base, head)
+    const runs = guideRunLines(root, changed, file => fileAt(root, start, file))
+    assert.deepEqual(runLinesReport(runs), [
+      'DOCS guide steps this pull request runs (added or changed doc:run lines; the Tests step runs each as written):',
+      'DOCS run docs/added.md:12: node tools/b.mjs',
+      'DOCS run docs/edited.md:13: node tools/a.mjs two',
+      'DOCS run docs/edited.md:17: node tools/a.mjs',
+    ])
+    // A changed package.json may change what an untouched npm run line runs: it is listed with its script.
+    write('package.json', '{ "scripts": { "a": "node tools/b.mjs" } }\n')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'script')
+    const next = git(root, 'rev-parse', 'HEAD')
+    assert.deepEqual(runLinesReport(guideRunLines(root, changedFiles(root, base, next), file => fileAt(root, start, file))).slice(1), [
+      'DOCS run docs/added.md:12: node tools/b.mjs',
+      'DOCS run docs/edited.md:13: node tools/a.mjs two',
+      'DOCS run docs/edited.md:17: node tools/a.mjs',
+      'DOCS run docs/kept.md:12: npm run a (package script: node tools/b.mjs)',
+    ])
+    // Nothing added: one line saying so. Control characters cannot start a new log line.
+    assert.deepEqual(runLinesReport(guideRunLines(root, [], () => '')), [
+      'DOCS guide steps this pull request runs (added or changed doc:run lines; the Tests step runs each as written): none',
+    ])
+    assert.deepEqual(runLinesReport([{ doc: 'docs/x\n.md', line: 3, text: 'node tools/a.mjs \u001b]x\r::error::y' }]).slice(1),
+      ['DOCS run docs/x?.md:3: node tools/a.mjs ?]x?::error::y'])
+    assert.equal(fileAt(root, base, 'docs/added.md'), '')
+    assert.throws(() => fileAt(root, '--output=x', 'docs/added.md'), /40-digit commit id/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

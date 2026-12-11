@@ -169,7 +169,16 @@ all.ts only reads the roles; it never runs a block. The steps run in ci.yml's Te
 environment variable, within the timeout (the process group is killed after it) and with at most 1 MiB of output. The
 evidence step then requires every step of every draft or current guide to be passed in the run's JUnit report
 (`DOCS-guide`), so a step the runner skipped fails as surely as one that broke. A step that writes into the checkout
-fails the check job at the clean-checkout proof before G5. Run one guide's steps locally with
+fails the check job at the clean-checkout proof before G5. The test's own timeout or a cancelled run kills the step's
+process group too; a grandchild that leaves the group (`setsid`) can outlive its step until the job ends, as anything
+a test file starts can. `npm run <script>` is refused when `package.json` also has `pre<script>` or `post<script>`,
+which npm would run and the runner does not.
+
+A pull request that changes only Markdown can still run repository scripts with arguments written in that Markdown.
+So the pull request's declared-scope step ([docs-scope.ts](../../tools/verify/docs-scope.ts)) prints, under the
+heading "DOCS guide steps this pull request runs", every `doc:run` line the pull request adds or changes against the
+merge base (guide, line, command, control characters shown as `?`), and, when `package.json` changes, every
+`npm run` line with the script it now expands to. Reviewers read that list in the check job's log. Run one guide's steps locally with
 `node --test --test-name-pattern="^docs/x.md step" tools/verify/docs-guides.test.ts`.
 
 Hand-written references stay `draft` until their mechanism exists: checked facts come in a later slice. An

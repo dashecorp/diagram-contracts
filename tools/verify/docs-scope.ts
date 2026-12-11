@@ -7,11 +7,16 @@
 // never through a shell or a `${{ }}` expression, and only matched line by line against one fixed pattern; nothing in
 // it is run, evaluated or used as a path. Git is run without a shell, with fixed arguments and commit ids checked to
 // be 40 hex digits. Plain Node, no package (ADR 0002).
+//
+// Slice 3b review L1 (issue #252): a guide's `doc:run` lines run in the Tests step, so a pull request that changes only
+// Markdown can run repository scripts with arguments written in that Markdown. This step lists every added or
+// changed run line (and, when package.json changes, every `npm run` line with its script) under one heading in the
+// log, so a reviewer sees what the pull request runs without reading each guide.
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
+import { guideSteps, packageScripts, readGuide, scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/
 const COMMIT = /^[0-9a-f]{40}$/
@@ -79,12 +84,77 @@ export function pullRequestOf(event: unknown): { base: string; head: string; bod
  * listed as a deletion and an addition, NUL-separated so no path is quoted. No shell, no user or system git config. */
 export function changedFiles(repo: string, base: string, head: string): string[] {
   if (!COMMIT.test(base) || !COMMIT.test(head)) throw new Error('base and head must be 40-digit commit ids')
-  const run = spawnSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', 'diff', '--name-only',
+  const run = spawnSync('git', [...GIT, 'diff', '--name-only',
     '--no-renames', '--no-ext-diff', '--no-textconv', '-z', `${base}...${head}`, '--'],
-  { cwd: repo, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } })
+  { cwd: repo, encoding: 'utf8', env: gitEnv() })
   if (run.error) throw run.error
   if (run.status !== 0) throw new Error(`git diff ${base}...${head} failed: ${run.stderr.trim()}`)
   return run.stdout.split('\0').filter(Boolean)
+}
+
+const gitEnv = () => ({ PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' })
+const GIT = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
+
+/** The merge base of two commits: where the pull request's changes start. */
+export function mergeBase(repo: string, base: string, head: string): string {
+  if (!COMMIT.test(base) || !COMMIT.test(head)) throw new Error('base and head must be 40-digit commit ids')
+  const run = spawnSync('git', [...GIT, 'merge-base', base, head], { cwd: repo, encoding: 'utf8', env: gitEnv() })
+  if (run.error) throw run.error
+  const found = run.stdout.trim()
+  if (run.status !== 0 || !COMMIT.test(found)) throw new Error(`git merge-base ${base} ${head} failed: ${run.stderr.trim()}`)
+  return found
+}
+
+/** The text of `file` at commit `at`, or '' when the file does not exist there (an added page). */
+export function fileAt(repo: string, at: string, file: string): string {
+  if (!COMMIT.test(at)) throw new Error('expected a 40-digit commit id')
+  const run = spawnSync('git', [...GIT, 'show', '--no-textconv', `${at}:${file}`], { cwd: repo, encoding: 'utf8', env: gitEnv() })
+  if (run.error) throw run.error
+  return run.status === 0 ? run.stdout : ''
+}
+
+/** A run line the pull request adds or changes, and for `npm run` the package script it expands to. */
+export type RunLine = { doc: string; line: number; text: string; script?: string }
+
+/** The `doc:run` lines of the checkout's guides that the pull request adds or changes: in each changed guide, the
+ * lines its merge-base version (`before`) does not hold as often; when package.json changes, also every `npm run`
+ * line, since its script may have changed under it. */
+export function guideRunLines(repo: string, changed: readonly string[], before: (file: string) => string): RunLine[] {
+  const scripts = packageScripts(repo)
+  const packageChanged = changed.includes('package.json')
+  const lines: RunLine[] = []
+  const byDoc = new Map<string, ReturnType<typeof guideSteps>>()
+  for (const step of guideSteps(repo).filter(step => step.role === 'run')) byDoc.set(step.doc, [...byDoc.get(step.doc) ?? [], step])
+  for (const [doc, steps] of byDoc) {
+    const old = new Map<string, number>()
+    if (changed.includes(doc)) {
+      for (const step of readGuide(repo, doc, before(doc), 'draft').steps) {
+        for (const { text } of step.commands) old.set(text, (old.get(text) ?? 0) + 1)
+      }
+    }
+    for (const { commands } of steps) {
+      for (const { line, text } of commands) {
+        const npm = /^npm\s+run\s+(\S+)$/.exec(text)?.[1]
+        const kept = old.get(text) ?? 0
+        if (kept) old.set(text, kept - 1)
+        const isNew = changed.includes(doc) && !kept
+        if (!isNew && !(packageChanged && npm !== undefined)) continue
+        const script = npm === undefined ? undefined : scripts[npm]
+        lines.push(script === undefined ? { doc, line, text } : { doc, line, text, script })
+      }
+    }
+  }
+  return lines
+}
+
+/** The log lines for `guideRunLines`: a heading, then one line per run line, with control characters shown as `?`
+ * so a command written in Markdown cannot start a new log line (and with it a workflow command). */
+export function runLinesReport(lines: readonly RunLine[]): string[] {
+  const safe = (text: string) => text.replace(/[\u0000-\u001f\u007f]/g, '?')
+  const heading = 'DOCS guide steps this pull request runs (added or changed doc:run lines; the Tests step runs each as written):'
+  if (!lines.length) return [heading + ' none']
+  return [heading, ...lines.map(({ doc, line, text, script }) =>
+    `DOCS run ${safe(doc)}:${line}: ${safe(text)}` + (script === undefined ? '' : ` (package script: ${safe(script)})`))]
 }
 
 /** `--event <file>`: the check on the event in that file (in CI, `$GITHUB_EVENT_PATH`). Exit 1 on any problem, 2 on
@@ -96,6 +166,8 @@ if (import.meta.main) {
   if (pr) {
     const repo = path.resolve(import.meta.dirname, '../..')
     const changed = changedFiles(repo, pr.base, pr.head)
+    const start = mergeBase(repo, pr.base, pr.head)
+    for (const line of runLinesReport(guideRunLines(repo, changed, file => fileAt(repo, start, file)))) console.log(line)
     const docs = scopedDocs(repo)
     const { problems, confirmed } = scopeProblems(changed, docs, pr.body)
     for (const doc of confirmed) console.log(`DOCS scope: ${doc} re-confirmed in the pull request body`)

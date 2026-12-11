@@ -48,6 +48,19 @@ test('slice 3b: a failing line, a timeout, too much output and a wrong output ea
   assert.equal(await run('docs/runtime/wrong.md step 1 (run)'), 'printed\nhello from a guide\nbut its doc:output block shows\ngoodbye')
 })
 
+test('slice 3b review L3: the abort signal of the test stops a running step and kills its process group', async () => {
+  const step: GuideStep = { doc: 'docs/x.md', line: 1, title: 'x', role: 'run', cwd: '.', timeout: 60,
+    commands: [{ line: 2, text: 'node tools/sleep.mjs' }, { line: 3, text: 'node tools/hello.mjs' }] }
+  const controller = new AbortController()
+  const started = Date.now()
+  const running = runGuideStep(copy, step, controller.signal)
+  setTimeout(() => controller.abort(), 300)
+  assert.equal(await running, 'line 2, "node tools/sleep.mjs": stopped with the test (its process group was killed)')
+  assert.ok(Date.now() - started < 20_000)
+  // Already stopped: the next line does not start.
+  assert.equal(await runGuideStep(copy, step, controller.signal), 'line 2, "node tools/sleep.mjs": not started, the test was stopped')
+})
+
 test('slice 3b: the runner refuses at run time every line all.ts refuses, and runs no server or check step yet', async () => {
   assert.match(await run('docs/broken/refused.md step 1 (run)') ?? '', /^line 12, "node tools\/hello\.mjs \| tr a-z A-Z": refused: "\|" is read by a shell/)
   const step = (text: string): GuideStep => ({ doc: 'docs/x.md', line: 1, title: 'x', role: 'run', commands: [{ line: 2, text }], cwd: '.', timeout: 5 })

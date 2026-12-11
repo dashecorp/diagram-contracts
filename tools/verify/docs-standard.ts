@@ -680,6 +680,10 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
     if (cwd !== '.') return { problem: 'npm run runs from the repository root; drop cwd=' }
     const script = scripts[name]
     if (script === undefined) return { problem: `package.json has no script "${name}"` }
+    // Review L2: npm itself would also run pre<name> and post<name>; the runner runs only the one script, so it
+    // refuses rather than run something other than what `npm run` does.
+    const hooks = [`pre${name}`, `post${name}`].filter(hook => scripts[hook] !== undefined)
+    if (hooks.length) return { problem: `npm run ${name} would also run ${hooks.join(' and ')}, which the runner does not; call the script with node` }
     const expanded = runPlan(repo, '.', script, undefined)
     return 'problem' in expanded ? { problem: `npm run ${name} is "${script}", which the runner cannot run: ${expanded.problem}` } : expanded
   }

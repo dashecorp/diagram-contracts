@@ -24,6 +24,8 @@ declare module 'node:assert/strict' {
 declare module 'node:test' {
   interface TestContext {
     test(name: string, fn: TestFn): Promise<void>
+    // Slice 3b review L3: a guide step's test passes its abort signal to the step's process.
+    readonly signal: AbortSignal
   }
   type TestFn = (t: TestContext) => void | Promise<void>
   function test(name: string, fn: TestFn): Promise<void>
@@ -205,6 +207,17 @@ declare module 'node:child_process' {
 
 declare module 'node:url' {
   export function pathToFileURL(path: string): { readonly href: string }
+}
+
+// Slice 3b review L3: the abort signal node:test gives a test, and a controller to stop a step in a test.
+interface AbortSignal {
+  readonly aborted: boolean
+  addEventListener(type: 'abort', listener: () => void, options: { once: boolean }): void
+  removeEventListener(type: 'abort', listener: () => void): void
+}
+declare class AbortController {
+  readonly signal: AbortSignal
+  abort(): void
 }
 
 declare function setTimeout(callback: () => void, ms: number): unknown

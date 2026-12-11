@@ -4,6 +4,9 @@
 // runPlan() (node on a repository script, or npm run of a package script that is one) and started as this Node
 // (process.execPath) with PATH as its only environment variable, a timeout, and capped output. A step that writes
 // into the checkout is caught after the Tests step by the G5 step's proof that the checkout is unchanged (ci.yml).
+// The test's abort signal (node:test's own timeout or a cancelled run) kills the process group too (review L3). A
+// grandchild that leaves the group (setsid) is out of reach of these kills and can outlive its step until the CI job
+// ends; that is no wider than what any test file may already start.
 // Plain Node, no package (ADR 0002).
 import { spawn } from 'node:child_process'
 import path from 'node:path'
@@ -25,10 +28,11 @@ function text(chunks: Uint8Array[]): string {
   return new TextDecoder('utf-8', { fatal: false }).decode(all)
 }
 
-type Ran = { code: number | null; signal: string | null; stdout: string; stderr: string; timedOut: boolean; overflow: boolean }
+type Ran = { code: number | null; signal: string | null; stdout: string; stderr: string; timedOut: boolean; overflow: boolean; aborted: boolean }
 
-/** Runs this Node with `args` in `cwd`, PATH alone in its environment; on timeout or overflow kills its process group. */
-function runNode(cwd: string, args: string[], timeoutMs: number): Promise<Ran> {
+/** Runs this Node with `args` in `cwd`, PATH alone in its environment; on timeout, overflow or `signal`'s abort kills
+ * its process group. */
+function runNode(cwd: string, args: string[], timeoutMs: number, signal: AbortSignal | undefined): Promise<Ran> {
   return new Promise((resolve, reject) => {
     // Detached on POSIX: the child leads its own process group, so a kill reaches anything it started.
     const child = spawn(process.execPath, args, {
@@ -40,6 +44,7 @@ function runNode(cwd: string, args: string[], timeoutMs: number): Promise<Ran> {
     let size = 0
     let timedOut = false
     let overflow = false
+    let aborted = false
     const kill = () => {
       try {
         if (child.pid !== undefined && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
@@ -52,6 +57,12 @@ function runNode(cwd: string, args: string[], timeoutMs: number): Promise<Ran> {
       timedOut = true
       kill()
     }, timeoutMs)
+    const abort = () => {
+      aborted = true
+      kill()
+    }
+    if (signal?.aborted) abort()
+    else signal?.addEventListener('abort', abort, { once: true })
     const collect = (into: Uint8Array[]) => (chunk: Uint8Array) => {
       size += chunk.length
       if (size > OUTPUT_CAP) {
@@ -63,13 +74,17 @@ function runNode(cwd: string, args: string[], timeoutMs: number): Promise<Ran> {
     }
     child.stdout.on('data', collect(stdout))
     child.stderr.on('data', collect(stderr))
-    child.on('error', error => {
+    const done = () => {
       clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
+    }
+    child.on('error', error => {
+      done()
       reject(error)
     })
-    child.on('close', (code, signal) => {
-      clearTimeout(timer)
-      resolve({ code, signal, stdout: text(stdout), stderr: text(stderr), timedOut, overflow })
+    child.on('close', (code, killedBy) => {
+      done()
+      resolve({ code, signal: killedBy, stdout: text(stdout), stderr: text(stderr), timedOut, overflow, aborted })
     })
   })
 }
@@ -99,7 +114,7 @@ function outputProblem(printed: string, output: NonNullable<GuideStep['output']>
 
 /** Runs one guide step; returns why it failed, or undefined when every line exited 0 and the output matched. The
  * plan is made again here, so a line all.ts refuses is refused at run time too. */
-export async function runGuideStep(repo: string, step: GuideStep): Promise<string | undefined> {
+export async function runGuideStep(repo: string, step: GuideStep, signal?: AbortSignal): Promise<string | undefined> {
   if (step.role !== 'run') return `no ${step.role} runner is built yet (slices 3c and 3e)`
   if (!step.commands.length) return 'the block holds no command'
   const scripts = packageScripts(repo)
@@ -107,7 +122,9 @@ export async function runGuideStep(repo: string, step: GuideStep): Promise<strin
   for (const { line, text } of step.commands) {
     const plan = runPlan(repo, step.cwd, text, scripts)
     if ('problem' in plan) return `line ${line}, "${text}": refused: ${plan.problem}`
-    const ran = await runNode(path.join(repo, step.cwd), plan.args, step.timeout * 1000)
+    if (signal?.aborted) return `line ${line}, "${text}": not started, the test was stopped`
+    const ran = await runNode(path.join(repo, step.cwd), plan.args, step.timeout * 1000, signal)
+    if (ran.aborted) return `line ${line}, "${text}": stopped with the test (its process group was killed)`
     if (ran.timedOut) return `line ${line}, "${text}": did not finish within ${step.timeout} s`
     if (ran.overflow) return `line ${line}, "${text}": printed more than ${OUTPUT_CAP} bytes`
     if (ran.code !== 0) return `line ${line}, "${text}": exited with ${ran.code ?? ran.signal}\n${excerpt(ran.stderr || ran.stdout)}`
@@ -119,9 +136,9 @@ export async function runGuideStep(repo: string, step: GuideStep): Promise<strin
 /** The test of one guide step, as `test(...)` takes it: its title (what docs-evidence.ts looks for), a timeout above
  * the step's own, and a body that fails with the guide's path, line and reason. The caller makes the `test()` call:
  * node:test records the file of that call in the report, and docs-evidence.ts expects GUIDE_RUNNER there. */
-export function guideTest(repo: string, step: GuideStep): [string, { timeout: number }, () => Promise<void>] {
-  return [step.title, { timeout: (step.timeout * Math.max(step.commands.length, 1) + 30) * 1000 }, async () => {
-    const problem = await runGuideStep(repo, step)
+export function guideTest(repo: string, step: GuideStep): [string, { timeout: number }, (t: { readonly signal: AbortSignal }) => Promise<void>] {
+  return [step.title, { timeout: (step.timeout * Math.max(step.commands.length, 1) + 30) * 1000 }, async t => {
+    const problem = await runGuideStep(repo, step, t.signal)
     if (problem !== undefined) throw new Error(`${step.doc}:${step.line}: ${problem}`)
   }]
 }
