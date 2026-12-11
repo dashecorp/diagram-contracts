@@ -1,12 +1,12 @@
 # Library: a modular monolith in Node and C#
 
-What happens when two patrons try to hold the same book? This project implements that scenario in Node/TypeScript and C#/.NET 10. Both apps use SQLite and follow the same sequence diagram. CI checks the messages they send, and the tests check who ends up holding the book. [See the duplicate-hold flow](docs/architecture/flows/duplicate-hold.md)
+What happens when two patrons try to hold the same book? This project implements that scenario in Node/TypeScript and C#/.NET 10. Both apps keep their [data](docs/architecture/data.md) in SQLite and follow the same sequence diagram. CI checks the messages they send, and the tests check who ends up holding the book. [See the duplicate-hold flow](docs/architecture/flows/duplicate-hold.md)
 
 **Try it.** [Download the duplicate-hold replay](demo/duplicate-hold.html?raw=true) and open the HTML file in a browser. Choose Node or C# and follow a recorded run through the same diagram. The page works offline.
 
-**Try the lending desk.** Choose Node or C#, catalogue a title, register a patron and place a hold. Follow the actual messages and see the daily sheet change. [Run the local demo](docs/architecture/demo.md#run-the-demo)
+**Try the lending desk.** Follow the [demo guide](docs/architecture/demo.md#run-the-demo) to run it against Node or C#, place a hold and follow its messages.
 
-Both apps port the MIT-licensed Java library example by Jakub Pilimon and Bartłomiej Słota. The pilot also covers adding a copy and placing a hold. [Original Java project](https://github.com/ddd-by-examples/library)
+Both apps port the MIT-licensed Java library example by Jakub Pilimon and Bartłomiej Słota. Each [flow contract](docs/architecture/flows) says in its front matter whether the pilot covers it (`pilot: yes`). [Original Java project](https://github.com/ddd-by-examples/library)
 
 **Why does the C# library pin two SQLite packages?** Follow the [project brain’s evidence diagram](brain/README.md) from the dependency declaration to the dated shared review.
 
@@ -24,14 +24,14 @@ Browse project decisions, findings, and their shared evidence on the [Diagram Co
 
 Find a file or scenario test in the [generated repository map](docs/repo-map.md).
 
-Everything is on `main`; work arrives through reviewed pull requests, and no other branch is long-lived.
+Bring work to `main` through a reviewed pull request; keep no other branch long-lived.
 
 | Part | Where | Entry point |
 |---|---|---|
 | Node/TypeScript app | [`apps/node/src`](apps/node/src) (modules `catalogue`, `lending`; `commons`) | [`main.ts`](apps/node/src/main.ts): `createLibrary(...)` returns the app (`catalogue`, `lending`, `http`, `listen`, `drain`, `close`) |
-| Node tests | [`apps/node/test`](apps/node/test) (`node --test`) | [`test/flows/`](apps/node/test/flows) runs each pilot flow end to end |
+| Node tests | [`apps/node/test`](apps/node/test) | [`test/flows/`](apps/node/test/flows); G5 compares the messages they record with each pilot flow ([flow recordings](docs/verification/flow-recordings.md)) |
 | C#/.NET app | [`apps/dotnet/src`](apps/dotnet/src): projects `Library.Commons`, `Library.Catalogue`, `Library.Lending`, `Library` | [`Library/Main.cs`](apps/dotnet/src/Library/Main.cs): `LibraryMain.CreateLibrary(LibraryDependencies)` returns a `LibraryApp` (`Catalogue`, `Lending`, `Drain`, `Dispose`) |
-| C# tests | [`apps/dotnet/tests/Library.Tests`](apps/dotnet/tests/Library.Tests) (MSTest on Microsoft.Testing.Platform) | [`Flows/`](apps/dotnet/tests/Library.Tests/Flows) and [`Scenarios/`](apps/dotnet/tests/Library.Tests/Scenarios), named after the Node tests |
+| C# tests | [`apps/dotnet/tests/Library.Tests`](apps/dotnet/tests/Library.Tests) | [`Flows/`](apps/dotnet/tests/Library.Tests/Flows) and [`Scenarios/`](apps/dotnet/tests/Library.Tests/Scenarios); the parity check in `all.ts` (`PARITY-missing`) fails a Node test title with no C# test of that display name, apart from reviewed exceptions |
 | Contracts (diagrams) | [`docs/architecture`](docs/architecture) | [`modules.md`](docs/architecture/modules.md), `layers.md`, `events.md`, `data.md`, [`flows/`](docs/architecture/flows) |
 | Gates | [`tools/verify`](tools/verify) | [`all.ts`](tools/verify/all.ts) runs the source checks. The [verification guide](docs/verification/README.md#gates) also lists the separate checks |
 
@@ -39,8 +39,8 @@ Everything is on `main`; work arrives through reviewed pull requests, and no oth
 
 When code gets cheap to write, verification becomes the bottleneck. This project is a small,
 complete example of a **paved road** for a modular monolith: bounded contexts found by Event
-Storming, contracts kept as diagrams, gates that hold the code to them, and event plumbing
-(outbox, idempotent handlers, retries, dead letters, replay) that a product team gets for free.
+Storming, contracts kept as diagrams, gates that hold the code to them, and shared event plumbing
+a product team reuses instead of writing ([runtime](docs/runtime.md)).
 
 ## Evidence so far
 
@@ -53,7 +53,7 @@ Across the J07 jobs so far, 552 worker lines had no finding above P3 at their fi
 The per-phase summary, its baseline and every job are in [the worker page](docs/experiments/worker.md#summary-per-phase).
 The numbers above are generated from the [job records](docs/experiments/worker-records.md#summary-per-phase): jobs,
 requests, cost, first-pass lines and the rate per 100 lines are summed from the job ledger and the first-pass table,
-and `npm run verify` fails when the paragraph or the phase summary disagrees with them. Only the count of findings
+and the gates (`tools/verify/all.ts`) fail when the paragraph or the phase summary disagrees with them. Only the count of findings
 above P3 is a reviewer's count, typed in the summary.
 
 ## All documents
@@ -71,30 +71,35 @@ above P3 is a reviewer's count, typed in the summary.
 | [Experiments](docs/experiments/README.md) | Worker VM, model costs and verifier budget |
 | [Decisions](docs/adr/) and [log](docs/decisions-log.md) | Architecture decisions and who made them |
 
-Each document's front matter gives its kind and status. Only a document CI keeps from drifting says `current`: the
-contracts a gate fails on (the pilot flows, not the four other flows), the decisions a gate enforces and the generated
-repository map. The others are drafts or dated records
-([Docs Standard](docs/verification/README.md#docs-standard)).
+Each document's front matter gives its kind and status (for this page and the principles, in
+`tools/verify/config/docs-standard.json`). A document says `current` only when CI keeps it from drifting; the others
+are drafts or dated records ([Docs Standard](docs/verification/README.md#docs-standard)).
 
 ## Commands
 
-```sh
+```sh doc:ci subset
 npm ci --ignore-scripts            # the one dev dependency, typescript 6.0.3
 npm test                           # Node tests (node --test)
 npm run verify                     # gates G1-G4, G6 and G8, and the C# extractor and test-name parity
 npm run typecheck                  # tsc --strict
 ```
 
-The C# app builds with the reviewed .NET SDK 10.0.404 and a local feed of exactly the pinned packages;
-CI's `dotnet` job (`.github/workflows/ci.yml`) is the reference command line. In short, from `apps/dotnet`:
+Build the C# app with the .NET SDK that `apps/dotnet/global.json` pins and the package feed its `NuGet.Config` names;
+CI's `dotnet` job (`.github/workflows/ci.yml`) is the reference command line. Gate the build files first, from the
+repository root:
 
-```sh
-node tools/verify/dotnet-build-files.ts        # from the repository root: the build files are gated first
+```sh doc:run
+node tools/verify/dotnet-build-files.ts
+```
+
+Then, in short, from `apps/dotnet`:
+
+```sh doc:ci subset cwd=apps/dotnet
 dotnet build tests/Library.Tests/Library.Tests.csproj -c Release --configfile NuGet.Config -p:RestoreLockedMode=true
 dotnet exec <artifacts>/bin/Library.Tests/release/Library.Tests.dll   # the exact count is in tools/verify/expected-tests.json
 ```
 
-The [local lending desk](docs/architecture/demo.md) runs the catalogue, copy, patron, hold and daily-sheet actions against either backend. The [demo plan](docs/00-plan.md#the-demo-on-cloudflare-d41-d48) tracks the public deployment.
+To run the local lending desk, follow the [demo guide](docs/architecture/demo.md). For the public deployment, see the [demo plan](docs/00-plan.md#the-demo-on-cloudflare-d41-d48).
 
 ## Credits
 

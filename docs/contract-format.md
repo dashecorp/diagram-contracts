@@ -19,7 +19,7 @@ This library's Mermaid reader already recognizes particular markers. A structura
 
 ## Event envelope
 
-An event names its type and wire version separately. `BookPlacedOnHold/v1` on paper corresponds to `"type": "BookPlacedOnHold", "schemaVersion": 1` on the wire. The library stores occurrence time as Unix milliseconds, read from the clock its host injects.
+An event names its type and wire version separately. `BookPlacedOnHold/v1` on paper corresponds to `"type": "BookPlacedOnHold", "schemaVersion": 1` on the wire. Store occurrence time as Unix milliseconds, read from a clock the host injects.
 
 ```json doc:check=event-envelope
 {
