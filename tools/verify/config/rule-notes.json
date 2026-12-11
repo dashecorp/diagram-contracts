@@ -129,7 +129,7 @@
     {
       "id": "G6-clone",
       "summary": "No clone of 60 or more normalised tokens in src/ or tools/verify unless one exception waives it",
-      "motivatedBy": "D19 (\"one concept, one home\" in code-standards.md)"
+      "motivatedBy": "D19 (\"one concept, one home\" in review-checklist.md)"
     },
     {
       "id": "G6-exception",
@@ -378,8 +378,8 @@
     },
     {
       "id": "DOCS-current",
-      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision whose enforced_by names only rule ids CI fails on or tests by file and title, a reference stamped by a configured generator whose exact --check runs as a live ci.yml step (neither it nor its job has an if: or continue-on-error:), or a hand-written reference with at least one verified-by marker (DOCS-verified holds each block). Fails all.ts. In CI each named test must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
-      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #250 (slice 2b: test evidence from the CI run); issue #271 (slice 4a: verified hand-written references)"
+      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision whose enforced_by names only rule ids CI fails on or tests by file and title, a reference stamped by a configured generator whose exact --check runs as a live ci.yml step (neither it nor its job has an if: or continue-on-error:; for docs-standard.ts itself, the live all.ts step that runs it), or a hand-written reference with at least one verified-by marker (DOCS-verified holds each block). Fails all.ts. In CI each named test must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #250 (slice 2b: test evidence from the CI run); issue #271 (slice 4a: verified hand-written references); issue #275 (slice 4c: the Docs Standard's own pages kept current by all.ts)"
     },
     {
       "id": "DOCS-exists",
@@ -388,8 +388,8 @@
     },
     {
       "id": "DOCS-blocks",
-      "summary": "Every generated block on a page the Docs Standard covers, the root README included, names a known generator, is closed and matches what its generator writes now; a generator that cannot derive its numbers fails its block. Fails all.ts. In CI each Node test a scenario-coverage block lists (a test whose title cites a scenario of the Java reference) must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
-      "motivatedBy": "issue #244 (Docs Standard slice 2: numbers and tables generated, owner decision M168); issue #273 (slice 4b: the Java reference's generated coverage table)"
+      "summary": "Every generated block on a page the Docs Standard covers, the root README included, names a known generator, is closed and matches what its generator writes now; a page a generator writes whole (docs/code-standards.md) matches it on every line; a generator that cannot derive its numbers fails its block. Fails all.ts. In CI each Node test a scenario-coverage block lists (a test whose title cites a scenario of the Java reference) must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
+      "motivatedBy": "issue #244 (Docs Standard slice 2: numbers and tables generated, owner decision M168); issue #273 (slice 4b: the Java reference's generated coverage table); issue #275 (slice 4c: code-standards.md written whole)"
     },
     {
       "id": "DOCS-guide",

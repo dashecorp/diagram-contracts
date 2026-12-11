@@ -11,9 +11,9 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { markdownBody } from './docs-check.ts'
-import { generators, tableUnder, workerPhases } from './docs-generators.ts'
+import { CODE_STANDARDS, codeStandardsPage, generators, tableUnder, workerPhases } from './docs-generators.ts'
 import { checkDocsStandard, docsReport, gatedContracts, guideSteps, liveCiCommands, liveRunSteps, packageScripts, referenceTests, runPlan, shellCommands,
-  standardPages, type GatedContracts } from './docs-standard.ts'
+  standardPages, WHOLE_PAGES, writeWholePages, type GatedContracts } from './docs-standard.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import { repositoryPolicy } from './repository-config.ts'
 
@@ -413,9 +413,10 @@ function proveGenerators(root: string): string[] {
 
 test('N1: the generators map is proven: each listed page, changed, fails its generator check', () => {
   assert.deepEqual(proveGenerators(repo), [])
-  // The map lists every page that holds a generated block under the Docs Standard's own check.
+  // The map lists every page that holds a generated block under the Docs Standard's own check, and every page it
+  // writes whole (issue #275).
   const withBlocks = standardPages(repo).filter(page => blockStarts(readFileSync(path.join(repo, page), 'utf8')).length)
-  assert.deepEqual(generatorMap(repo).get('tools/verify/docs-standard.ts')?.pages, withBlocks)
+  assert.deepEqual(generatorMap(repo).get('tools/verify/docs-standard.ts')?.pages, [...withBlocks, ...WHOLE_PAGES.keys()].sort())
   // Each check runs in CI: as its own live step, or, for the Docs Standard, inside all.ts's live step.
   const live = liveRunSteps(readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8'))
   for (const [name, { check }] of generatorMap(repo)) {
@@ -450,7 +451,105 @@ test('docs-standard.ts --check exits 2 on misuse', () => {
   const result = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(import.meta.dirname, 'docs-standard.ts')],
     { cwd: repo, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
   assert.equal(result.status, 2, result.stderr)
-  assert.equal(result.stdout.trimEnd(), 'Usage: node tools/verify/docs-standard.ts --check')
+  assert.equal(result.stdout.trimEnd(), 'Usage: node tools/verify/docs-standard.ts --check | --write')
+})
+
+// Issue #275 (slice 4c): docs/code-standards.md is written whole by the Docs Standard's own generator.
+const RULE_FILES = ['tools/verify/engine/rule-register.ts', 'tools/verify/config/rule-notes.json']
+const ALL_STEP = '      - run: node --disallow-code-generation-from-strings tools/verify/all.ts'
+
+/** A repository holding only the generated page, its inputs, the page it links and a workflow running all.ts. */
+function codeStandardsRepo(step = ALL_STEP): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-code-standards-'))
+  for (const file of [...RULE_FILES, 'tools/verify/docs-standard.ts', 'tools/verify/config/docs-standard.json']) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), readFileSync(path.join(repo, file), 'utf8'))
+  }
+  for (const dir of ['.github/workflows', 'docs']) mkdirSync(path.join(root, dir), { recursive: true })
+  writeFileSync(path.join(root, '.github/workflows/ci.yml'), ['on: push', 'jobs:', '  check:', '    steps:', step, ''].join('\n'))
+  writeFileSync(path.join(root, 'docs/review-checklist.md'),
+    '---\ntitle: Review checklist\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [tools]\n---\n\n# Review checklist\n')
+  writeFileSync(path.join(root, CODE_STANDARDS), codeStandardsPage(root))
+  return root
+}
+
+/** The page's 1-based line that starts with `prefix`. */
+function lineOf(text: string, prefix: string): number {
+  const index = text.split('\n').findIndex(line => line.startsWith(prefix))
+  assert.ok(index >= 0, prefix)
+  return index + 1
+}
+
+test('issue #275: code-standards.md is current and is, line for line, what the Docs Standard generator writes', () => {
+  const text = readFileSync(path.join(repo, CODE_STANDARDS), 'utf8')
+  assert.equal(text, codeStandardsPage(repo))
+  assert.match(text, /^status: current$/m)
+  assert.match(text, /^generated_by: tools\/verify\/docs-standard\.ts$/m)
+  assert.deepEqual(findings(repo).filter(finding => finding.includes(` ${CODE_STANDARDS}:`)), [])
+})
+
+test('issue #275: a hand edit, a stale stamp or a stale table in code-standards.md fails all.ts, and --write mends it', () => {
+  const whole = (line: number) => `DOCS-blocks ${CODE_STANDARDS}:${line}: this page is written whole by its generator and ` +
+    'differs from what it writes now (first on this line); run node tools/verify/docs-standard.ts --write'
+  const notes = 'tools/verify/config/rule-notes.json'
+  const row = '| `G1-cycle` | G1 | design | '
+  const cases: [string, (root: string, text: string) => number][] = [
+    ['a hand edit of a row', (root, text) => {
+      writeFileSync(path.join(root, CODE_STANDARDS), text.replace(`${row}No cycle`, `${row}Hardly a cycle`))
+      return lineOf(text, row)
+    }],
+    ['a stale stamp', (root, text) => {
+      writeFileSync(path.join(root, CODE_STANDARDS), text.replace(/sha256 [0-9a-f]{64}/, `sha256 ${'0'.repeat(64)}`))
+      return lineOf(text, 'Generated by ')
+    }],
+    ['notes changed, page not regenerated', (root, text) => {
+      const file = path.join(root, notes)
+      writeFileSync(file, readFileSync(file, 'utf8').replace('"No cycle of value imports', '"No cycle at all of value imports'))
+      return lineOf(text, 'Generated by ')
+    }],
+    ['notes changed, only the stamp regenerated', (root, text) => {
+      const file = path.join(root, notes)
+      writeFileSync(file, readFileSync(file, 'utf8').replace('"No cycle of value imports', '"No cycle at all of value imports'))
+      const stamp = (page: string) => page.split('\n')[lineOf(page, 'Generated by ') - 1] ?? ''
+      writeFileSync(path.join(root, CODE_STANDARDS), text.replace(stamp(text), stamp(codeStandardsPage(root))))
+      return lineOf(text, row)
+    }],
+    ['a line appended', (root, text) => {
+      writeFileSync(path.join(root, CODE_STANDARDS), text + 'Drift.\n')
+      return text.split('\n').length
+    }],
+  ]
+  for (const [label, drift] of cases) {
+    const root = codeStandardsRepo()
+    try {
+      assert.deepEqual(findings(root), [], label)
+      const line = drift(root, readFileSync(path.join(root, CODE_STANDARDS), 'utf8'))
+      assert.deepEqual(findings(root), [whole(line)], label)
+      assert.deepEqual(writeWholePages(root), [CODE_STANDARDS])
+      assert.deepEqual(findings(root), [], label)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('issue #275: code-standards.md is current only while a live step runs all.ts or the Docs Standard check', () => {
+  const missing = 'DOCS-current docs/code-standards.md:4: .github/workflows/ci.yml has no live step ' +
+    '`run: node --disallow-code-generation-from-strings tools/verify/docs-standard.ts --check` or ' +
+    '`run: node --disallow-code-generation-from-strings tools/verify/all.ts` (a step or job with any `if:` or `continue-on-error:` does not count)'
+  for (const [step, expected] of [
+    [ALL_STEP, []],
+    ['      - run: node --disallow-code-generation-from-strings tools/verify/docs-standard.ts --check', []],
+    ['      - if: false\n        run: node --disallow-code-generation-from-strings tools/verify/all.ts', [missing]],
+    ['      - run: node --disallow-code-generation-from-strings tools/verify/repo-map.ts --check', [missing]],
+  ] as const) {
+    const root = codeStandardsRepo(step)
+    try {
+      assert.deepEqual(findings(root), expected, step)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
 })
 
 // Issue #252 (Docs Standard slice 3a, M168, Q1 and Q2): the roles of a guide's fences, read and never run here.

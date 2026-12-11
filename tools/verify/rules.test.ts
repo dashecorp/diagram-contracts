@@ -58,7 +58,8 @@ test('D52: the verification README states both counts as the register has them',
 
 test('D52: the code standards table names every registered rule once, with its kind', () => {
   const standards = readFileSync(path.join(repo, 'docs/code-standards.md'), 'utf8')
-  const table = standards.slice(standards.indexOf('## What the gates check'), standards.indexOf('## What every review checks'))
+  // Issue #275: the page is generated whole; the table is the rest of it.
+  const table = standards.slice(standards.indexOf('## What the gates check'))
   const named: string[] = []
   for (const row of table.split('\n').filter((line) => line.startsWith('| '))) {
     const kind = row.includes('| worker |') ? 'worker' : row.includes('| design |') ? 'design' : 'none'

@@ -1,5 +1,5 @@
 // G6: copied code. Two runs of 60 or more tokens that are the same once names and literals are
-// replaced are one piece of knowledge written twice (docs/code-standards.md, "one concept, one
+// replaced are one piece of knowledge written twice (docs/review-checklist.md, "one concept, one
 // home"). Import and re-export statements are left out: their shape repeats by nature.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
