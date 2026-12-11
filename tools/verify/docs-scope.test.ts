@@ -11,8 +11,8 @@ import { changedFiles, confirmedDocs, fileAt, guideRunLines, mergeBase, pullRequ
 import { scopedDocs, type ScopedDoc } from './docs-standard.ts'
 
 const docs: ScopedDoc[] = [
-  { doc: 'docs/runtime.md', line: 6, describes: ['apps/node/src/commons'] },
-  { doc: 'docs/brain-site.md', line: 6, describes: ['scripts/brain-site-pages.mjs', '.github/workflows/site.yml'] },
+  { doc: 'docs/runtime.md', line: 6, describes: ['apps/node/src/commons'], status: 'current' },
+  { doc: 'docs/brain-site.md', line: 6, describes: ['scripts/brain-site-pages.mjs', '.github/workflows/site.yml'], status: 'current' },
 ]
 const findings = (changed: string[], body: string) =>
   scopeProblems(changed, docs, body).problems.map(({ rule, file, line, message }) => `${rule} ${file}:${line}: ${message}`)
@@ -24,13 +24,35 @@ test('slice 2b: a change under a described path asks for the doc; changing the d
   assert.deepEqual(findings(changed, ''), [runtimeProblem('apps/node/src/commons/clock.ts')])
   assert.deepEqual(findings([...changed, 'docs/runtime.md'], ''), [])
   assert.deepEqual(scopeProblems(changed, docs, 'Summary.\r\n\r\ndocs-confirmed: docs/runtime.md\r\n'),
-    { problems: [], confirmed: ['docs/runtime.md'] })
+    { problems: [], confirmed: ['docs/runtime.md'], drafts: [] })
   // A directory covers what is under it, not a sibling that shares its prefix; a file covers itself.
   assert.deepEqual(findings(['apps/node/src/commons-old/x.ts', 'apps/node/src/common.ts'], ''), [])
   assert.deepEqual(findings(['.github/workflows/site.yml'], 'docs-confirmed: docs/brain-site.md'), [])
   // More than three paths are counted, not listed.
   assert.deepEqual(findings(['a', 'b', 'c', 'd', 'e'].map(name => `apps/node/src/commons/${name}.ts`), ''), [runtimeProblem(
     'apps/node/src/commons/a.ts, apps/node/src/commons/b.ts, apps/node/src/commons/c.ts and 2 more')])
+})
+
+test('only a current doc is required: a draft the change touches is listed as not required and never fails', () => {
+  const scoped: ScopedDoc[] = [
+    { doc: 'docs/contract-format.md', line: 6, describes: ['tools/verify/flows.ts'], status: 'current' },
+    { doc: 'docs/engineering-approach.md', line: 6, describes: ['tools/verify'], status: 'draft' },
+    { doc: 'docs/verification/README.md', line: 6, describes: ['tools/verify'], status: 'draft' },
+  ]
+  // A change to flows.ts (a comment-only one too: the check never reads what changed inside a file) asks for the
+  // current doc only; the drafts are listed for the log.
+  const changed = ['tools/verify/flows.ts']
+  const result = scopeProblems(changed, scoped, '')
+  assert.deepEqual(result.problems.map(({ rule, file }) => `${rule} ${file}`), ['DOCS-scope docs/contract-format.md'])
+  assert.deepEqual(result.drafts, ['docs/engineering-approach.md', 'docs/verification/README.md'])
+  assert.deepEqual(result.confirmed, [])
+  // Confirming the current doc clears the step; a draft that is confirmed or changed is not listed as not required.
+  assert.deepEqual(scopeProblems(changed, scoped, 'docs-confirmed: docs/contract-format.md\ndocs-confirmed: docs/engineering-approach.md'),
+    { problems: [], confirmed: ['docs/contract-format.md', 'docs/engineering-approach.md'], drafts: ['docs/verification/README.md'] })
+  assert.deepEqual(scopeProblems([...changed, 'docs/verification/README.md'], scoped, '').drafts, ['docs/engineering-approach.md'])
+  // Only drafts touched: nothing fails.
+  assert.deepEqual(scopeProblems(['tools/verify/all.ts'], scoped, ''),
+    { problems: [], confirmed: [], drafts: ['docs/engineering-approach.md', 'docs/verification/README.md'] })
 })
 
 test('slice 2b: only an exact `docs-confirmed: <doc>` line confirms, and only that doc', () => {
@@ -103,7 +125,8 @@ test('slice 2b: the changed paths come from git, from the merge base to the head
   }
   try {
     git(root, 'init', '-q', '-b', 'main')
-    write('docs/runtime.md', '---\ntitle: Runtime\nkind: reference\nstatus: draft\nowner: lead\ndescribes: [apps/src]\n---\n\n# Runtime\n')
+    write('docs/runtime.md', '---\ntitle: Runtime\nkind: reference\nstatus: current\nowner: lead\ndescribes: [apps/src]\n---\n\n# Runtime\n')
+    write('docs/notes.md', '---\ntitle: Notes\nkind: reference\nstatus: draft\nowner: lead\ndescribes: [apps]\n---\n\n# Notes\n')
     write('docs/old.md', '---\ntitle: Old\nkind: reference\nstatus: historical\nowner: lead\ndescribes: [apps/src]\n---\n\n# Old\n')
     write('apps/src/a.ts', 'export const a = 1\n')
     git(root, 'add', '-A')
@@ -123,10 +146,15 @@ test('slice 2b: the changed paths come from git, from the merge base to the head
     const later = git(root, 'rev-parse', 'HEAD')
     assert.deepEqual(changedFiles(root, later, head).sort(), ['apps/lib-a.ts', 'apps/src/a.ts', 'apps/src/new\nline.ts'])
     assert.notEqual(base, later)
-    // Only the draft is asked for: a historical page is a record.
+    // A historical page is a record and is not scoped; the draft is scoped but only listed; the current page is asked for.
     const scoped = scopedDocs(root)
-    assert.deepEqual(scoped, [{ doc: 'docs/runtime.md', line: 6, describes: ['apps/src'] }])
-    assert.deepEqual(scopeProblems(changedFiles(root, later, head), scoped, '').problems.map(problem => problem.file), ['docs/runtime.md'])
+    assert.deepEqual(scoped, [
+      { doc: 'docs/notes.md', line: 6, describes: ['apps'], status: 'draft' },
+      { doc: 'docs/runtime.md', line: 6, describes: ['apps/src'], status: 'current' },
+    ])
+    const result = scopeProblems(changedFiles(root, later, head), scoped, '')
+    assert.deepEqual(result.problems.map(problem => problem.file), ['docs/runtime.md'])
+    assert.deepEqual(result.drafts, ['docs/notes.md'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -88,12 +88,16 @@ job's exact MTP count and the `PARITY-*` rules, so an `enforced_by` entry naming
 `--test-reporter=junit --test-reporter-destination=report.xml` to the test command and run
 `node tools/verify/docs-evidence.ts --junit report.xml`.
 
-**Declared scope on pull requests.** A draft or current page that names paths in `describes` is asked for whenever a
+**Declared scope on pull requests.** A current page that names paths in `describes` is asked for whenever a
 pull request changes one of them (a directory covers everything under it): the pull request changes the page too,
-or its body holds a line that is exactly `docs-confirmed: <page path>`, for example `docs-confirmed: docs/runtime.md`,
-saying the page was read and is still right (`DOCS-scope`, [docs-scope.ts](../../tools/verify/docs-scope.ts), a
-`ci.yml` step on pull requests; on a push to main it does nothing). Superseded and historical pages are records and
-are never asked for. The changed paths are `git diff --name-only --no-renames` from the merge base of the base and
+or its body holds a line that is exactly `docs-confirmed: <page path>`, for example
+`docs-confirmed: docs/contract-format.md`, saying the page was read and is still right (`DOCS-scope`,
+[docs-scope.ts](../../tools/verify/docs-scope.ts), a `ci.yml` step on pull requests; on a push to main it does
+nothing). A draft page claims nothing CI keeps true, so it is never asked for: the step lists each draft whose
+paths the pull request changes as `draft, not required` in its log and does not fail on it. Asking for drafts made
+one comment-only change ask for four confirmations, which teaches confirming without reading; the step still
+does not skip comment-only changes, since telling a comment from code would hide real ones. Superseded and
+historical pages are records and are never asked for. The changed paths are `git diff --name-only --no-renames` from the merge base of the base and
 head commits, so a rename asks for the pages describing either path. The body is untrusted input: the step passes
 only `$GITHUB_EVENT_PATH` to the script, which reads the body from that JSON file and matches it line by line against
 the one pattern; it is never placed in a shell command or a `${{ }}` expression, and the check prints only page paths

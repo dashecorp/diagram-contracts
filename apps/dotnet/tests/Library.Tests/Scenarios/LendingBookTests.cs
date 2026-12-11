@@ -223,6 +223,34 @@ public sealed class LendingBookTests
         Assert.AreEqual(0, opened.Ports.Outbox.Due(0).Count);
     }
 
+    [TestMethod(DisplayName = "Event delivery: a duplicate hold appends exactly one outbox row from the book component")]
+    public void EventDeliveryADuplicateHoldAppendsExactlyOneOutboxRowFromTheBookComponent()
+    {
+        (LendingDatabase opened, Bus bus, _) = CreateApp();
+        AddBook(bus);
+        PlaceHold(bus, "patron-A");
+        Assert.AreEqual(0, opened.Ports.Outbox.Due(0).Count);
+        PlaceHold(bus, "patron-B");
+
+        IReadOnlyList<OutboxRow> rows = opened.Ports.Outbox.Due(0);
+        Assert.AreEqual(1, rows.Count);
+        OutboxRow stored = rows[0];
+        Assert.AreEqual("lending", stored.Publisher.Module);
+        Assert.AreEqual("book", stored.Publisher.Component);
+        Assert.AreEqual("BookDuplicateHoldFound", stored.Event.Type);
+        Assert.AreEqual("book-1", stored.Event.AggregateId);
+        Assert.AreEqual("hold-patron-B-book-1", stored.Event.CausationId);
+        AssertPayload(
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["bookId"] = "book-1",
+                ["firstPatronId"] = "patron-A",
+                ["secondPatronId"] = "patron-B",
+                ["libraryBranchId"] = "branch-1",
+            },
+            stored.Event.Payload);
+    }
+
     [TestMethod(DisplayName = "S20/F10: saving from a stale version throws AggregateRootIsStale and keeps the stored version")]
     public void S20F10SavingFromAStaleVersionThrowsAggregateRootIsStaleAndKeepsTheStoredVersion()
     {

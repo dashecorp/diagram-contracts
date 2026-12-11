@@ -81,6 +81,38 @@ public sealed class LendingPatronTests
             placed[0].Payload);
     }
 
+    [TestMethod(DisplayName = "Event delivery: placing a hold appends exactly one outbox row from the patron component")]
+    public void EventDeliveryPlacingAHoldAppendsExactlyOneOutboxRowFromThePatronComponent()
+    {
+        (LendingDatabase opened, _, _, LendingFacade lending) = CreateApp();
+        AddBook(opened);
+        PatronCreated patron = lending.CreatePatron(new CreatePatronInput(PatronType.Regular));
+        IReadOnlyList<OutboxRow> created = opened.Ports.Outbox.Due(0);
+        Assert.AreEqual(1, created.Count);
+        Assert.AreEqual("PatronCreated", created[0].Event.Type);
+
+        Result<BookPlacedOnHold, PlaceOnHoldRejection> result = lending.PlaceOnHold(
+            new PlaceOnHoldInput(patron.PatronId, BookIdOf("book-1"), 7));
+        Assert.IsTrue(result.IsOk, "expected the hold to be placed");
+
+        IReadOnlyList<OutboxRow> rows = opened.Ports.Outbox.Due(0);
+        Assert.AreEqual(2, rows.Count);
+        OutboxRow stored = rows[1];
+        Assert.AreEqual("lending", stored.Publisher.Module);
+        Assert.AreEqual("patron", stored.Publisher.Component);
+        Assert.AreEqual("BookPlacedOnHold", stored.Event.Type);
+        Assert.AreEqual(patron.PatronId.Value, stored.Event.AggregateId);
+        AssertPayload(
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["patronId"] = patron.PatronId.Value,
+                ["bookId"] = "book-1",
+                ["libraryBranchId"] = "branch-1",
+                ["till"] = 1000 + 7 * Day,
+            },
+            stored.Event.Payload);
+    }
+
     [TestMethod(DisplayName = "S6: a regular patron with five holds cannot hold another book")]
     public void S6ARegularPatronWithFiveHoldsCannotHoldAnotherBook()
     {

@@ -347,6 +347,31 @@ test('S18: a repeat hold by the same patron publishes nothing', () => {
   opened.close()
 })
 
+test('Event delivery: a duplicate hold appends exactly one outbox row from the book component', () => {
+  const { opened, bus } = createApp()
+  addBook(bus)
+  placeHold(bus, 'patron-A')
+  assert.equal(opened.ports.outbox.due(0).length, 0)
+  placeHold(bus, 'patron-B')
+
+  const rows = opened.ports.outbox.due(0)
+  assert.equal(rows.length, 1)
+  const stored = rows[0]
+  assert.ok(stored !== undefined)
+  assert.equal(stored.publisher.module, 'lending')
+  assert.equal(stored.publisher.component, 'book')
+  assert.equal(stored.event.type, 'BookDuplicateHoldFound')
+  assert.equal(stored.event.aggregateId, 'book-1')
+  assert.equal(stored.event.causationId, 'hold-patron-B-book-1')
+  assert.deepEqual(stored.event.payload, {
+    bookId: 'book-1',
+    firstPatronId: 'patron-A',
+    secondPatronId: 'patron-B',
+    libraryBranchId: 'branch-1',
+  })
+  opened.close()
+})
+
 test('S20/F10: saving from a stale version throws AggregateRootIsStale and keeps the stored version', () => {
   const { opened, bus } = createApp()
   addBook(bus)

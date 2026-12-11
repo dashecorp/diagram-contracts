@@ -1,7 +1,9 @@
 // Docs Standard slice 2b (issue #250, owner decision M168), declared scope: a pull request that changes a path a
-// draft or current doc names in `describes` must change that doc too, or re-confirm it with a line
+// current doc names in `describes` must change that doc too, or re-confirm it with a line
 // `docs-confirmed: <doc path>` in the pull request body (the plan's open question, answered: a body line, recorded by
-// this check, so no churn commits). On any other event it does nothing.
+// this check, so no churn commits). A draft doc claims nothing CI keeps true, so it is only listed in the log as
+// "draft, not required" and never fails the step: asking for a confirmation of a draft taught authors to confirm
+// without reading. On any other event it does nothing.
 //
 // The pull request body is untrusted input. It is read here from the event file GitHub writes ($GITHUB_EVENT_PATH),
 // never through a shell or a `${{ }}` expression, and only matched line by line against one fixed pattern; nothing in
@@ -37,19 +39,25 @@ function covers(described: string, changed: string): boolean {
   return changed === described || changed.startsWith(described + '/')
 }
 
-/** Each doc whose described paths the change touches, when the change neither touches the doc nor the body confirms
- * it. `confirmed` lists what the body re-confirmed, for the log. */
+/** Each current doc whose described paths the change touches, when the change neither touches the doc nor the body
+ * confirms it. `confirmed` lists what the body re-confirmed and `drafts` the draft docs the change touches but does not
+ * require, both for the log. */
 export function scopeProblems(changed: readonly string[], docs: readonly ScopedDoc[], body: string):
-  { problems: DocsViolation[]; confirmed: string[] } {
+  { problems: DocsViolation[]; confirmed: string[]; drafts: string[] } {
   const confirmations = confirmedDocs(body)
   const problems: DocsViolation[] = []
   const confirmed: string[] = []
-  for (const { doc, line, describes } of docs) {
+  const drafts: string[] = []
+  for (const { doc, line, describes, status } of docs) {
     if (changed.includes(doc)) continue
     const touched = changed.filter(file => describes.some(described => covers(described, file)))
     if (!touched.length) continue
     if (confirmations.has(doc)) {
       confirmed.push(doc)
+      continue
+    }
+    if (status === 'draft') {
+      drafts.push(doc)
       continue
     }
     // A path is the pull request author's text: control characters are shown as `?`, so a name cannot start a new
@@ -58,7 +66,7 @@ export function scopeProblems(changed: readonly string[], docs: readonly ScopedD
     problems.push({ rule: 'DOCS-scope', file: doc, line,
       message: `this pull request changes what the doc describes (${shown}) but not the doc: update it, or add the line "docs-confirmed: ${doc}" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)` })
   }
-  return { problems, confirmed }
+  return { problems, confirmed, drafts }
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -169,10 +177,11 @@ if (import.meta.main) {
     const start = mergeBase(repo, pr.base, pr.head)
     for (const line of runLinesReport(guideRunLines(repo, changed, file => fileAt(repo, start, file)))) console.log(line)
     const docs = scopedDocs(repo)
-    const { problems, confirmed } = scopeProblems(changed, docs, pr.body)
+    const { problems, confirmed, drafts } = scopeProblems(changed, docs, pr.body)
     for (const doc of confirmed) console.log(`DOCS scope: ${doc} re-confirmed in the pull request body`)
+    for (const doc of drafts) console.log(`DOCS scope: ${doc} describes a changed path; draft, not required`)
     for (const { file, line, message } of problems) console.log(`DOCS ${file}:${line}: ${message}`)
-    console.log(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
+    console.log(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
     process.exitCode = problems.length ? 1 : 0
   }
 }
