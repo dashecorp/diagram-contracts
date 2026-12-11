@@ -365,6 +365,26 @@
       "id": "DOCS-diagrams",
       "summary": "Every fenced diagram has a code gate or an illustrative marker with valid review metadata. Overdue reviews are report-only",
       "motivatedBy": "issue #200; report-only first"
+    },
+    {
+      "id": "DOCS-fields",
+      "summary": "Every doc under docs/ has title, kind, status and owner front matter (the root README and PRINCIPLES in docs-standard.json instead), each key once and lists on one line, with a known kind and status; a superseded doc names its successor. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
+    },
+    {
+      "id": "DOCS-scope",
+      "summary": "A reference, guide or illustration names the paths it describes; every path in describes, generated_by and superseded_by exists; enforced_by names only registered rules or existing checker, test and workflow files. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
+    },
+    {
+      "id": "DOCS-current",
+      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision with enforced_by, a reference stamped by a configured generator whose exact --check step for that page runs in ci.yml. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
+    },
+    {
+      "id": "DOCS-exists",
+      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
     }
   ]
 }

@@ -1,6 +1,9 @@
 ---
 title: "Flow: Placing a book on hold"
-status: reviewed 2026-11-26
+kind: contract
+status: current
+owner: lead
+updated: reviewed 2026-11-26
 pilot: yes
 ---
 

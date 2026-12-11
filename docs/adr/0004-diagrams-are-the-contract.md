@@ -1,6 +1,10 @@
 ---
 title: "ADR 0004: Diagrams are the contract"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: current
+owner: lead
+enforced_by: [tools/verify/contracts.ts, tools/verify/all.ts, tools/verify/flows.ts]
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 
@@ -18,8 +22,9 @@ Architecture diagrams usually go stale, because nothing connects them to the cod
 - The C4 context presents the people who use the system. The container diagram names the shipped apps and their entry files. V-11 checks its app boxes against the committed tree under `apps/` and the configured composition roots.
 - **Changing the architecture means changing the diagram first**, in the same pull request. The
   diff of the diagram is the architecture review.
-- **Ownership at scale:** each module's contract file is owned by that module's team (CODEOWNERS);
-  the platform team owns the gates. An architecture change needs both.
+- **Ownership at scale (planned, not in force):** once there is more than one owner, each module's
+  contract file gets a CODEOWNERS entry for that module's team, the platform team owns the gates, and an
+  architecture change needs both. Today CODEOWNERS has a single owner and nothing checks this.
 
 ## Consequences
 
@@ -27,6 +32,7 @@ Diagrams outside the code gates carry an `illustrative` comment with an owner an
 The [verification guide](../verification/README.md#diagram-markers) defines the marker and how
 overdue reviews are reported.
 
-- A stale diagram fails CI.
+- A stale contract diagram fails CI: the module, layer, event, data and container diagrams on every run,
+  and a flow diagram when its flow is a pilot (`pilot: yes`). A flow that is not a pilot does not fail a run.
 - We support a small Mermaid subset (flowchart edges, sequence messages, class tags). The parser
   rejects anything else rather than guessing.

@@ -1,6 +1,9 @@
 ---
 title: "ADR 0005: AI worker under review"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: historical
+owner: lead
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 

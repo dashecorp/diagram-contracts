@@ -102,12 +102,14 @@ function targetEntry(repo: string, relative: string) {
   return entryAt(current)
 }
 
-/** Local destinations in docs/ and the root README, reported in path and source order. */
-export function checkLinks(repo: string): string[] {
-  const anchorCache = new Map<string, Set<string>>()
-  const problems: string[] = []
+export type LinkProblem = { page: string; line: number; target: string; problem: string }
 
-  for (const page of docsPages(repo)) {
+/** Broken local destinations in `pages` (repository paths), in path and source order. */
+export function linkProblems(repo: string, pages: string[]): LinkProblem[] {
+  const anchorCache = new Map<string, Set<string>>()
+  const problems: LinkProblem[] = []
+
+  for (const page of pages) {
     const source = path.resolve(repo, page)
     const lines = markdownBody(readFileSync(source, 'utf8'))
     const visible = maskCodeSpans(lines.join('\n'))
@@ -118,14 +120,14 @@ export function checkLinks(repo: string): string[] {
       const local = decode(pathname.replace(/\\([()])/g, '$1'))
       const file = local ? path.resolve(path.dirname(source), local) : source
       const relative = path.relative(repo, file)
-      const finding = `${page}:${line}: ${target}`
+      const report = (problem: string) => problems.push({ page, line, target, problem })
       if (path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)) {
-        problems.push(`${finding}: outside the repository`)
+        report('outside the repository')
         continue
       }
       const entry = local.includes('\0') ? undefined : targetEntry(repo, relative)
       if (!entry?.isFile() && !entry?.isDirectory()) {
-        problems.push(`${finding}: missing file`)
+        report('missing file')
         continue
       }
       // Fragments in non-Markdown files belong to other formats and are outside this check.
@@ -138,10 +140,15 @@ export function checkLinks(repo: string): string[] {
         anchors = anchorsIn(body, file === source ? visible.split('\n') : maskCodeSpans(body.join('\n')).split('\n'))
         anchorCache.set(file, anchors)
       }
-      if (!anchors.has(anchor)) problems.push(`${finding}: missing anchor`)
+      if (!anchors.has(anchor)) report('missing anchor')
     }
   }
   return problems
+}
+
+/** Local destinations in docs/ and the root README, reported in path and source order. */
+export function checkLinks(repo: string): string[] {
+  return linkProblems(repo, docsPages(repo)).map(({ page, line, target, problem }) => `${page}:${line}: ${target}: ${problem}`)
 }
 
 if (import.meta.main) {

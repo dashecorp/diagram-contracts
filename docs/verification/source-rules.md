@@ -1,3 +1,11 @@
+---
+title: How the gates read source code
+kind: reference
+status: draft
+owner: lead
+describes: [tools/verify/contracts.ts, tools/verify/imports.ts, tools/verify/source.ts]
+---
+
 # How the gates read source code
 
 Use this reference when a file, declaration or SQL statement is rejected. For an example of a gate failure, see the [verification guide](README.md#reading-a-failure).

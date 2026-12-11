@@ -1,10 +1,14 @@
 ---
 title: "Review findings: protected .NET build files and the build-file gate"
+kind: working-paper
+status: historical
+owner: lead
 description: "Two fresh security reviews of PR #51: the lead's apps/dotnet build files and tools/verify/dotnet-build-files.ts. Verdicts, findings and what happened to each."
 type: review-record
 audience: owner, reviewers, anyone changing the .NET build
 updated: 2026-11-29 (by hand, by the lead)
 ---
+
 # Review findings: protected .NET build files and the build-file gate
 
 PR #51 (closes #50, step 5 of #45). The lead wrote every line; no worker job. Each reviewer was a fresh Claude

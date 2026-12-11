@@ -98,7 +98,7 @@ test('D10: a delivery reordered across publications fails', () => {
   assert.deepEqual(compare(diagram('duplicate-hold'), reordered([0, 1, 2, 3, 4, 5, 8, 6, 7, 9, 10, 11])), [{
     flow: 'duplicate-hold',
     position: 7,
-    expected: 'patron-->>book, dailysheet: BookPlacedOnHold (lines 23, 24)',
+    expected: 'patron-->>book, dailysheet: BookPlacedOnHold (lines 26, 27)',
     recorded: 'book-->>patron: BookDuplicateHoldFound (publication D)',
   }])
 })
@@ -107,7 +107,7 @@ test("D12: B's publication starting before A's is complete fails", () => {
   assert.deepEqual(compare(diagram('duplicate-hold'), reordered([0, 1, 2, 3, 4, 6, 5, 7, 8, 9, 10, 11])), [{
     flow: 'duplicate-hold',
     position: 5,
-    expected: 'patron-->>book, dailysheet: BookPlacedOnHold (lines 21, 22)',
+    expected: 'patron-->>book, dailysheet: BookPlacedOnHold (lines 24, 25)',
     recorded: 'patron-->>book: BookPlacedOnHold (publication A)',
   }])
 })
@@ -116,13 +116,13 @@ test('G5: a missing event fails at its publication, and a recording that stops e
   assert.deepEqual(compare(diagram('duplicate-hold'), DUPLICATE_HOLD.slice(0, 11)), [{
     flow: 'duplicate-hold',
     position: 11,
-    expected: 'patron-->>book, dailysheet: BookHoldCanceled (lines 27, 28)',
+    expected: 'patron-->>book, dailysheet: BookHoldCanceled (lines 30, 31)',
     recorded: 'patron-->>book: BookHoldCanceled (publication C)',
   }])
   assert.deepEqual(compare(diagram('duplicate-hold'), DUPLICATE_HOLD.slice(0, 10)), [{
     flow: 'duplicate-hold',
     position: 11,
-    expected: 'patron-->>book, dailysheet: BookHoldCanceled (lines 27, 28)',
+    expected: 'patron-->>book, dailysheet: BookHoldCanceled (lines 30, 31)',
     recorded: 'nothing',
   }])
 })
@@ -138,7 +138,7 @@ test('G5: an extra event fails, after the last step or inside a publication', ()
   ]), [{
     flow: 'place-on-hold',
     position: 4,
-    expected: 'patron-->>book, dailysheet: BookPlacedOnHold (lines 21, 22)',
+    expected: 'patron-->>book, dailysheet: BookPlacedOnHold (lines 24, 25)',
     recorded: 'patron-->>book, dailysheet, patron: BookPlacedOnHold (publication P)',
   }])
 })
@@ -147,7 +147,7 @@ test('G5: a call compares sender, receiver and name in strict order', () => {
   assert.deepEqual(compare(diagram('duplicate-hold'), reordered([1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])), [{
     flow: 'duplicate-hold',
     position: 1,
-    expected: 'actor->>patron: PlaceOnHold (line 17)',
+    expected: 'actor->>patron: PlaceOnHold (line 20)',
     recorded: 'patron->>book: FindAvailableBook',
   }])
 })
@@ -157,7 +157,7 @@ test('D41: from-use-case passes a C#-shaped place-on-hold log, and full fails it
   assert.deepEqual(compare(diagram('place-on-hold'), PLACE_ON_HOLD_USE_CASE, 'full'), [{
     flow: 'place-on-hold',
     position: 1,
-    expected: 'actor->>patronprofile: POST /profiles/{patronId}/holds (line 18)',
+    expected: 'actor->>patronprofile: POST /profiles/{patronId}/holds (line 21)',
     recorded: 'actor->>patron: PlaceOnHold',
   }])
 })
@@ -167,7 +167,7 @@ test('D41: full passes the HTTP place-on-hold log, and from-use-case fails it', 
   assert.deepEqual(compare(diagram('place-on-hold'), PLACE_ON_HOLD_HTTP, 'from-use-case'), [{
     flow: 'place-on-hold',
     position: 1,
-    expected: 'actor->>patron: PlaceOnHold (line 19)',
+    expected: 'actor->>patron: PlaceOnHold (line 22)',
     recorded: 'actor->>patronprofile: POST /profiles/{patronId}/holds',
   }])
 })
@@ -277,7 +277,7 @@ test('G5: an empty log, an unknown flow, a malformed log, a difference and a str
       'FLOWS dotnet duplicate-hold: logs/dotnet/duplicate-hold.jsonl:1: not a JSON object',
       'FLOWS dotnet lend-a-unicorn: no diagram names this flow',
       'FLOWS dotnet notes.txt: not a flow log (a file named <flow-name>.jsonl)',
-      'FLOWS dotnet place-on-hold: record 1: the diagram expects actor->>patron: PlaceOnHold (line 19), ' +
+      'FLOWS dotnet place-on-hold: record 1: the diagram expects actor->>patron: PlaceOnHold (line 22), ' +
         'recorded actor->>patronprofile: POST /profiles/{patronId}/holds',
       'design vs tests: dotnet flows 3/7',
     ],

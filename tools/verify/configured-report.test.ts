@@ -8,6 +8,7 @@ import { readConfigFile } from './engine/config-data.ts'
 import { validateLibraryConfig } from './engine/config.ts'
 import { runAll, runDotnet, droppedLine, repositoryStandards } from './all.ts'
 import { configuredVerification } from './configured-verification.ts'
+import { docsReport, gatedContracts } from './docs-standard.ts'
 import { loadRepositoryConfig } from './repository-config.ts'
 import { RULES } from './rules.ts'
 
@@ -23,7 +24,7 @@ test('both CLI modes reproduce production stdout and exit status on the full che
     const without = args.length ? 'worker' : null
     const node = runAll(path.join(repo, 'apps/node/src'), contracts, repositoryStandards(repo, new Date().toISOString().slice(0, 10)), without)
     const managed = runDotnet(repo, contracts, without)
-    const lines = [...node.lines, ...managed.lines]
+    const lines = [...node.lines, ...managed.lines, ...docsReport(repo, gatedContracts(policy.library)).lines]
     if (without) lines.push(droppedLine(without, node.dropped + managed.dropped))
     const status = Math.max(node.exitCode, managed.exitCode)
     assert.equal(cli.status, 0, cli.stderr + cli.stdout)
@@ -76,7 +77,8 @@ test('malformed contracts with no managed tree preserve the original diagnostic,
       const node = runAll(path.join(root, policy.library.roots.nodeSource), contracts, repositoryStandards(root, day), without)
       const managed = runDotnet(root, contracts, without)
       assert.deepEqual(managed, { lines: [], exitCode: 0, dropped: 0 })
-      const original = [...node.lines, ...managed.lines]
+      // The Docs Standard reads the same tree: the fixture's contract pages have no front matter.
+      const original = [...node.lines, ...managed.lines, ...docsReport(root, gatedContracts(policy.library)).lines]
       if (without) original.push(droppedLine(without, node.dropped + managed.dropped))
       const lines: string[] = []
       const status = configuredVerification(policy).command(root, without ? ['--without', without] : [], day, line => lines.push(line))

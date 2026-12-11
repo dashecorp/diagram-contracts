@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "pages": {
+    "README.md": {
+      "title": "Library: a modular monolith in Node and C#",
+      "kind": "guide",
+      "status": "draft",
+      "owner": "lead",
+      "describes": [
+        "apps",
+        "tools/verify",
+        "docs"
+      ]
+    },
+    "PRINCIPLES.md": {
+      "title": "Minimum bar for new code",
+      "kind": "guide",
+      "status": "draft",
+      "owner": "lead",
+      "describes": [
+        "starter",
+        "docs/adr"
+      ]
+    }
+  },
+  "generators": {
+    "tools/verify/repo-map.ts": {
+      "pages": [
+        "docs/repo-map.md"
+      ],
+      "check": "node --disallow-code-generation-from-strings tools/verify/repo-map.ts --check"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+jobs:
+  check:
+    steps:
+      - run: sh scripts/make-map.sh --check
+      # later: run: sh scripts/make-other.sh --check

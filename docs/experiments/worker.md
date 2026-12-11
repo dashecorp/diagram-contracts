@@ -1,3 +1,10 @@
+---
+title: The AI worker
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # The AI worker
 
 The worker writes a patch for one bounded job. A lead supplies the brief, reads the patch line by line and checks it against the acceptance tests. The owner decides whether it merges.

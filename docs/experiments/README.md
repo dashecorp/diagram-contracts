@@ -1,3 +1,10 @@
+---
+title: Experiments
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # Experiments
 
 The project used a metered AI worker to port a library to two languages. Its VM, model choice, spending cap and verification costs describe this particular trial.

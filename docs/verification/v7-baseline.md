@@ -1,3 +1,10 @@
+---
+title: V-7 migration evidence
+kind: working-paper
+status: historical
+owner: lead
+---
+
 # V-7 migration evidence
 
 V-7 moved the repository’s names, paths, grants and build pins into four [reviewed policy files](../../tools/verify/config). The original census found 72 core spellings in 23 production files. The [full census and evidence at the Step 5 merge](https://github.com/dashecorp/diagram-contracts/blob/5abc3e087aa2da1a48f22f2bf10d54321675a004/docs/verification/v7-baseline.md) links to the original and configured readers, input inventories and recorded outcomes at the revision where they coexisted.

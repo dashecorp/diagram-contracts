@@ -264,6 +264,7 @@ const VERIFY = [
   'design vs code: dotnet events 26/26 edges built',
   'design vs code: dotnet data 12/12 edges built',
   'DOTNET: 0 violation(s); PARITY: 0 violation(s)',
+  'DOCS: 0 violation(s) in 64 page(s)',
 ].join('\n');
 const CONTRACT_FILES = ['modules', 'layers', 'events', 'data'];
 const FLOW_NAMES = ['add-book-instance', 'cancel-hold', 'checkout-and-return', 'duplicate-hold', 'expire-holds', 'place-on-hold', 'register-overdue'];
@@ -467,7 +468,7 @@ test('a contract diagram in a tilde fence, which the verifier does not read, fai
   writeFileSync(layersFile(f), layersText(f).replace('```mermaid\nflowchart LR\n  %% contract: layers', '~~~mermaid\nflowchart LR\n  %% contract: layers').replace('  web --> domain\n```', '  web --> domain\n~~~'));
   assert.match(layersText(f), /^~~~mermaid$/m);
   f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 12 parsed');
-  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /the site's contract diagrams differ from the verifier's: only the site: docs\/architecture\/layers\.md#L10 layers/);
+  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /the site's contract diagrams differ from the verifier's: only the site: docs\/architecture\/layers\.md#L13 layers/);
   assert.equal(existsSync(f.out), false);
 });
 
@@ -809,6 +810,11 @@ for (const [name, contracts, error] of [
   ['a malformed summary line', { verify: VERIFY.replace('DOTNET: 0 violation(s); PARITY: 0 violation(s)', 'DOTNET: 0 violation(s)'), runUrl: RUN }, /a malformed summary line/],
   ['violation lines the summary does not count', { verify: `${VERIFY}\nG2 apps/node/src/a.ts:1: an import`, runUrl: RUN }, /1 G2 violation line\(s\), but the summary counts 0/],
   ['a summary count without its violation lines', { verify: VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)'), runUrl: RUN }, /the summary counts 1 G3 violation\(s\), but the report lists 0/],
+  ['no Docs Standard count', { verify: VERIFY.replace(/^DOCS: .*$/m, ''), runUrl: RUN }, /no DOCS count/],
+  ['a second Docs Standard count', { verify: `${VERIFY}\nDOCS: 0 violation(s) in 64 page(s)`, runUrl: RUN }, /two DOCS counts/],
+  ['a malformed Docs Standard count', { verify: VERIFY.replace('in 64 page(s)', 'in 0 page(s)'), runUrl: RUN }, /a malformed summary line: "DOCS: /],
+  ['a Docs Standard line the count does not include', { verify: `${VERIFY}\nDOCS docs/x.md:1: no front matter: add title, kind, status and owner`, runUrl: RUN }, /the DOCS count is 0, but the report lists 1 DOCS line/],
+  ['a malformed Docs Standard line', { verify: `${VERIFY}\nDOCS docs/x.md: no line`, runUrl: RUN }, /a malformed violation line: "DOCS /],
   ['two inventory lines', { verify: `${VERIFY}\ncontracts: 13 parsed`, runUrl: RUN }, /2 "contracts:" lines/],
   ['Node gates that did not run', { verify: VERIFY.replace(/^G1: .*$/m, 'G1, G2, G3, G4: src/ does not exist yet; nothing to check'), runUrl: RUN }, /the Node gates did not run/],
 ]) {

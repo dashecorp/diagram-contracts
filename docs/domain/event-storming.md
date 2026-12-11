@@ -1,6 +1,10 @@
 ---
 title: Domain — Event Storming of the library
-status: reviewed 2026-11-26
+kind: reference
+status: draft
+owner: lead
+describes: [apps/node/src/catalogue, apps/node/src/lending]
+updated: reviewed 2026-11-26
 date: 2026-11-26
 source: ddd-by-examples/library @ 5225ff7 (README domain description, docs/big-picture.md, docs/design-level.md, and the code)
 ---

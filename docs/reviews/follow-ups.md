@@ -1,7 +1,9 @@
 ---
 title: Open review follow-ups
-status: updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex; gathered from the pull request bodies of #127 to #149
+kind: working-paper
+status: draft
 owner: lead
+updated: updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex; gathered from the pull request bodies of #127 to #149
 checked_on: 2026-12-02
 review_by: 2027-01-01
 ---

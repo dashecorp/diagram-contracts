@@ -1,6 +1,10 @@
 ---
 title: Decisions log
-status: living document
+kind: reference
+status: draft
+owner: lead
+describes: [docs/adr]
+updated: living document
 ---
 
 # Decisions log

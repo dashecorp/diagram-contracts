@@ -1,6 +1,10 @@
 ---
 title: "ADR 0003: One database per module"
-status: accepted (Claude as owner, 2026-11-26; owner may overrule)
+kind: decision
+status: current
+owner: lead
+enforced_by: [tools/verify/g4-data.ts, G4-table-owner, G1-database-import]
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
 date: 2026-11-26
 ---
 

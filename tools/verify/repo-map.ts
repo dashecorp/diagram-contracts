@@ -78,6 +78,11 @@ function contractNames(contract: Contract): string[] {
   return contract.kind === 'sequence' ? contract.participants : contract.edges.flatMap(edge => [edge.from, edge.to])
 }
 
+// The Docs Standard (issue #239): a generated reference is current because CI runs this generator with --check.
+const FRONT_MATTER = ['---', 'title: Repository map', 'kind: reference', 'status: current', 'owner: lead',
+  'generated_by: tools/verify/repo-map.ts', 'describes: [apps, docs/architecture, docs/java-reference/README.md]',
+  '---', '', ''].join('\n')
+
 export function repositoryMap(repo: string): string {
   const { roots, modules } = repositoryPolicy().library
   const hash = createHash('sha256')
@@ -146,7 +151,7 @@ export function repositoryMap(repo: string): string {
   })
   for (const name of [...inputs.keys()].sort()) hash.update(name + '\0' + inputs.get(name) + '\0')
   const stamp = generatedFromInputs('tools/verify/repo-map.ts', hash.digest('hex'))
-  return ['# Repository map', stamp,
+  return FRONT_MATTER + ['# Repository map', stamp,
     'Open a module or project to find a file and its declared exports or public C# surface. Test counts use the same named cases as the parity check. Star exports point to their defining files.',
     '## Modules and their diagrams', ownership.join('\n'),
     '## Source and tests', ...[...groups.keys()].sort().map(key => section(key, groups.get(key) ?? [])),

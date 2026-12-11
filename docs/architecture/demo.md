@@ -1,3 +1,11 @@
+---
+title: Local lending desk
+kind: guide
+status: draft
+owner: lead
+describes: [demo, apps/dotnet/src/Library]
+---
+
 # Local lending desk
 
 The sample has one circulating copy and one regular patron. The page places a three-day hold through the library’s existing HTTP route. The demo adapter lives at the composition boundary and uses the same recorder and flow comparison as CI.

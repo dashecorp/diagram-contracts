@@ -1,6 +1,9 @@
 ---
 title: "Flow: Checking out and returning a book"
-status: reviewed 2026-11-26
+kind: contract
+status: draft
+owner: lead
+updated: reviewed 2026-11-26
 pilot: no
 ---
 

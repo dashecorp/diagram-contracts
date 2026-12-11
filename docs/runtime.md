@@ -1,3 +1,11 @@
+---
+title: Event delivery and persistence
+kind: reference
+status: draft
+owner: lead
+describes: [apps/node/src/commons, apps/dotnet/src/Library.Commons]
+---
+
 # Event delivery and persistence
 
 When a flow has the right messages but the wrong final state, check who writes the outbox row, when the handler commits, and which receipt suppresses a retry. The examples below follow the pilot through both modules. See the [duplicate-hold sequence](architecture/flows/duplicate-hold.md).

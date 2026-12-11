@@ -1,10 +1,13 @@
 ---
 title: "Security review: npm typescript (7.0.2, and 6.0.3 as the alternative) as the one dev dependency"
+kind: working-paper
+status: historical
+owner: lead
 description: "Review under the third-party code rule of the single devDependency allowed by ADR 0002: `tsc --noEmit --strict` and a parser for the G1/G2 import-graph gates, in CI on GitHub-hosted ubuntu-latest (no secrets) and in the isolated worker VM, never at runtime. The latest stable, 7.0.2, is a Go binary behind a JS launcher: it is Microsoft-signed and clean for `tsc --noEmit`, but it installs a second, native package per platform, puts 21 entries in the lockfile, and offers a parser only through an `unstable` API that spawns that binary. 6.0.3, the last JavaScript release, matches the ADR as written: one package with no dependencies and no native code, byte-identical to its git tag, with an in-process parser. Both get APPROVE-WITH-CONDITIONS. The recommendation for ADR 0002 is 6.0.3. The owner decides."
 type:     decision
 date:     2026-11-26
 updated:  2026-11-26
-status:   accepted (6.0.3, owner, 2026-11-26)
+decided:   accepted (6.0.3, owner, 2026-11-26)
 recommended: ["typescript 6.0.3 (sha512-y2Tvux...qWcdBw==): tsc --noEmit and ts.createSourceFile/ts.preProcessFile, CI and worker VM"]
 conditional: ["typescript 7.0.2 plus @typescript/typescript-linux-x64 7.0.2 (and -linux-arm64 7.0.2 for an arm64 VM): tsc --noEmit; parser only through typescript/unstable/sync"]
 rejected: ["tsserver, typingsInstaller, tsc --lsp, tsc --api with a pipe, --watch, --build, any language-service plugin, any npx invocation of tsc"]
