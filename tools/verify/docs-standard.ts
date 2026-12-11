@@ -1217,9 +1217,31 @@ const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
 const TABLE_ROW = /^ {0,3}\|/
 const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
-/** A line that only links elsewhere (a list of links, a "see also"): it states nothing to verify. */
-const LINK_ONLY = /^[ \t]*(?:[-*+][ \t]+)?(?:\[[^\]]*\]\([^)\s]*\)[ \t]*[,;.·|]?[ \t]*)+$/
-const ONLY_COMMENTS = /^[ \t]*(?:<!--.*?-->[ \t]*)+$/
+/** A line that only links elsewhere (a list of links, a "see also"): it states nothing to verify. Read link by link,
+ * with no nested repetition, so a long line cannot make the check backtrack. */
+function linkOnly(line: string): boolean {
+  let rest = line.trim().replace(/^[-*+][ \t]+/, '')
+  if (!rest) return false
+  while (rest) {
+    const link = /^\[[^\]]*\]\([^)\s]*\)/.exec(rest)
+    if (!link) return false
+    rest = rest.slice(link[0].length).replace(/^[ \t]*[,;.|\u00b7]?[ \t]*/, '')
+  }
+  return true
+}
+
+/** A line of HTML comments and spaces only, each comment closed on the line. */
+function onlyComments(line: string): boolean {
+  let rest = line.trim()
+  if (!rest) return false
+  while (rest) {
+    if (!rest.startsWith('<!--')) return false
+    const close = rest.indexOf('-->', 4)
+    if (close < 0) return false
+    rest = rest.slice(close + 3).trimStart()
+  }
+  return true
+}
 
 /** A marker a reference holds: the page, the marker's line, the test file and title. */
 export type VerifiedTest = DecisionTest
@@ -1280,7 +1302,7 @@ function proseBlocks(lines: string[]): ProseBlock[] {
   close()
   for (const block of blocks) {
     const text = lines.slice(block.start, block.end + 1)
-    if (text.every(line => LINK_ONLY.test(line)) || text.every(line => ONLY_COMMENTS.test(line))) {
+    if (text.every(linkOnly) || text.every(onlyComments)) {
       block.exempt = true
     }
   }
@@ -1311,7 +1333,7 @@ export function readReference(repo: string, file: string, text: string, current:
     if (block.kind === 'table row') tail = tail.replace(/\|$/, '').trimEnd()
     let found = false
     // A block of comments alone states nothing, so a marker there verifies nothing: it is misplaced.
-    const commentsOnly = lines.slice(block.start, block.end + 1).every(line => ONLY_COMMENTS.test(line))
+    const commentsOnly = lines.slice(block.start, block.end + 1).every(onlyComments)
     while (!commentsOnly) {
       const last = comments.find(comment => comment.line === block.end && comment.end === tail.length)
       if (!last) break
