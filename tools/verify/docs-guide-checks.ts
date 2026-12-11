@@ -1,0 +1,191 @@
+// Docs Standard slice 3c (issue #256, owner decision M168; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md,
+// section 1 rows C2 and C3): the named checkers a guide calls with a `doc:check=<name>` block or a
+// `<!-- doc:check=<name> -->` marker before a paragraph. Each one holds a snippet of the guide against this
+// repository's own code, never a copy of it: the event envelope against newEvent() and the DomainEvent type
+// (apps/node/src/commons/event.ts), the module manifests and the C# outbox writer; the Mermaid markers against the
+// contract reader the gates use (contracts.ts). docs-standard.ts (all.ts) reads only each checker's name and what it
+// takes; the checks run in the Tests step through docs-guides.ts. A verifier module never imports app code
+// (production-dependencies.test.ts), so the test file that runs the steps hands newEvent() in as AppCode.
+// Plain Node, no package (ADR 0002).
+import { existsSync, readFileSync } from 'node:fs'
+import path, { posix } from 'node:path'
+
+import { ContractError, extractContracts, type Contract } from './contracts.ts'
+
+/** The app code a checker runs: newEvent() from apps/node/src/commons/event.ts, passed in by docs-guides.test.ts. */
+export type AppCode = {
+  newEvent(input: { type: string; aggregateId: string; payload: Readonly<Record<string, unknown>>; eventId: string; occurredAt: number
+    correlationId: string; causationId: string | null }): Readonly<Record<string, unknown>>
+}
+/** The snippet a checker reads: the body of its block, or the paragraph after its marker, with file line numbers. */
+export type CheckInput = { repo: string; doc: string; line: number; lines: { line: number; text: string }[]; code?: AppCode | undefined }
+type Checker = {
+  /** `json`: a ```json doc:check=<name>``` block; `prose`: the paragraph or table after a comment marker. */
+  takes: 'json' | 'prose'
+  /** Why the snippet is wrong, one problem per line, or undefined when it holds. */
+  check(input: CheckInput): Promise<string | undefined>
+}
+
+/** This repository: the code a checker holds a guide to, wherever the guide itself lives (a fixture copy too). */
+const SOURCE = path.resolve(import.meta.dirname, '../..')
+const EVENT_MODULE = 'apps/node/src/commons/event.ts'
+const OUTBOX_WRITER = 'apps/dotnet/src/Library.Commons/OutboxJson.cs'
+const NODE_SOURCE = 'apps/node/src'
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The fields of `export type DomainEvent = { ... }` in event.ts with their declared types, in order. */
+function declaredFields(source: string): Map<string, string> {
+  const fields = new Map<string, string>()
+  const lines = source.split('\n')
+  const start = lines.findIndex(line => line.trim() === 'export type DomainEvent = {')
+  for (const line of start < 0 ? [] : lines.slice(start + 1)) {
+    if (line.trim() === '}') break
+    const field = /^\s+([A-Za-z_]\w*):\s*(.+?)\s*$/.exec(line)
+    if (field?.[1] && field[2]) fields.set(field[1], field[2])
+  }
+  return fields
+}
+
+/** The property names OutboxJson.WriteEvent writes for an event, in order, up to and including `payload`. */
+function writtenFields(source: string): string[] {
+  const start = source.indexOf('static string WriteEvent(')
+  const end = source.indexOf('WriteStartObject("payload")', start)
+  if (start < 0 || end < 0) return []
+  const names = [...source.slice(start, end + 'WriteStartObject("payload")'.length).matchAll(/\.Write\w*\("(\w+)"/g)]
+    .map(match => match[1] ?? '')
+  return [...new Set(names)]
+}
+
+/** Whether a value has the TypeScript type a DomainEvent field declares, or undefined for a type this checker does not
+ * know (so a new field type fails loudly instead of passing unchecked). Numbers are whole: both apps store occurredAt
+ * and schemaVersion as integers (the C# port reads them as `long` and `int`). */
+function hasType(declared: string, value: unknown): boolean | undefined {
+  switch (declared) {
+    case 'string': return typeof value === 'string'
+    case 'number': return Number.isSafeInteger(value)
+    case 'string | null': return value === null || typeof value === 'string'
+    case 'Readonly<Record<string, unknown>>': return isRecord(value)
+    default: return undefined
+  }
+}
+
+/** Every event type a Node module's manifest publishes, read by G3's own manifest reader. */
+async function publishedTypes(): Promise<Set<string>> {
+  const { readManifest } = await import('./g3-events.ts')
+  const { repositoryPolicy } = await import('./repository-config.ts')
+  const types = new Set<string>()
+  for (const domain of repositoryPolicy().library.modules.domains) {
+    const file = path.join(SOURCE, NODE_SOURCE, domain.nodeDirectory, domain.nodeManifest)
+    if (!existsSync(file)) continue
+    for (const { events } of readManifest(file).publishes) for (const { name } of events) types.add(name)
+  }
+  return types
+}
+
+/** C3: the JSON block is one event envelope exactly as newEvent() builds it. */
+async function eventEnvelope({ line, lines, code }: CheckInput): Promise<string | undefined> {
+  if (!code) return 'refused: the runner was given no app code; docs-guides.test.ts passes newEvent() from ' + EVENT_MODULE
+  let example: unknown
+  try {
+    example = JSON.parse(lines.map(({ text }) => text).join('\n'))
+  } catch (error) {
+    return `the example is not JSON: ${error instanceof Error ? error.message : String(error)}`
+  }
+  if (!isRecord(example)) return 'the example is not a JSON object'
+  const declared = declaredFields(readFileSync(path.join(SOURCE, EVENT_MODULE), 'utf8'))
+  const made = code.newEvent({ type: 't', aggregateId: 'a', payload: {}, eventId: 'e', occurredAt: 0, correlationId: 'c', causationId: null })
+  const fields = Object.keys(made)
+  // The three sources of the envelope's shape agree before the example is held to them.
+  if (fields.join() !== [...declared.keys()].join()) {
+    return `newEvent() returns ${fields.join(', ')} but ${EVENT_MODULE} declares DomainEvent as ${[...declared.keys()].join(', ')}`
+  }
+  const written = writtenFields(readFileSync(path.join(SOURCE, OUTBOX_WRITER), 'utf8'))
+  if (written.join() !== fields.join()) return `${OUTBOX_WRITER} writes ${written.join(', ')}; newEvent() returns ${fields.join(', ')}`
+  const at = (key: string) => lines.find(({ text }) => text.includes(`${JSON.stringify(key)}:`))?.line ?? line
+  const problems: string[] = []
+  const missing = fields.filter(field => !(field in example))
+  if (missing.length) problems.push(`line ${line}: the envelope lacks ${missing.map(field => `"${field}"`).join(', ')}; newEvent() always sets ${missing.length > 1 ? 'them' : 'it'}`)
+  for (const key of Object.keys(example).filter(key => !fields.includes(key))) {
+    problems.push(`line ${at(key)}: "${key}" is not an envelope field; newEvent() returns ${fields.join(', ')}`)
+  }
+  for (const field of fields.filter(field => field in example)) {
+    const type = declared.get(field) ?? ''
+    const ok = hasType(type, example[field])
+    if (ok === undefined) problems.push(`line ${at(field)}: the checker knows no rule for DomainEvent.${field}'s type ${type}; teach hasType() in docs-guide-checks.ts`)
+    else if (!ok) problems.push(`line ${at(field)}: "${field}" is ${JSON.stringify(example[field])}, not a ${type === 'number' ? 'whole number' : type === 'string | null' ? 'string or null' : type === 'string' ? 'string' : 'JSON object'} (DomainEvent.${field}: ${type})`)
+  }
+  if ('schemaVersion' in example && example.schemaVersion !== made.schemaVersion) {
+    problems.push(`line ${at('schemaVersion')}: "schemaVersion" is ${JSON.stringify(example.schemaVersion)}; newEvent() publishes version ${made.schemaVersion}`)
+  }
+  if (typeof example.type === 'string' && !(await publishedTypes()).has(example.type)) {
+    problems.push(`line ${at('type')}: "type" is "${example.type}", which no module manifest in ${NODE_SOURCE} publishes (read by the G3 manifest reader)`)
+  }
+  return problems.length ? problems.join('\n') : undefined
+}
+
+const CONTRACT_SPAN = /^%% contract:/
+const TEST_SPAN = /^%% test:/
+
+/** C2: each Mermaid marker the paragraph shows in inline code is read by extractContracts() as that marker, in a
+ * minimal diagram of the kind it belongs to (a `%% contract:` followed by a `%% test:` is a sequence diagram), and a
+ * page the paragraph links to holds a contract with that name (and flow), read by the same reader. */
+async function contractMarkers({ repo, doc, line, lines }: CheckInput): Promise<string | undefined> {
+  const spans = lines.flatMap(({ line, text }) =>
+    [...text.matchAll(/(?<!`)`([^`]+)`(?!`)/g)].map(match => ({ line, text: match[1] ?? '' }))).filter(span => span.text.startsWith('%%'))
+  if (!spans.length) return `line ${line}: the paragraph after the marker shows no Mermaid marker (\`%% ...\`) in inline code`
+  const problems: string[] = []
+  const links = [...new Set(lines.flatMap(({ text }) => [...text.matchAll(/\]\(([^)#\s]+\.md)(?:#[^)\s]*)?\)/g)]
+    .map(match => posix.join(path.dirname(doc), match[1] ?? ''))))]
+  const linked: Contract[] = []
+  for (const link of links) {
+    try {
+      linked.push(...extractContracts(readFileSync(path.join(repo, link), 'utf8'), link))
+    } catch (error) {
+      problems.push(`line ${line}: the linked page ${link} cannot be read as contracts: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  for (let index = 0; index < spans.length; index += 1) {
+    const span = spans[index]
+    if (!span) continue
+    if (TEST_SPAN.test(span.text)) {
+      problems.push(`line ${span.line}: "${span.text}" follows no "%% contract: ..." example; a sequence diagram carries "%% contract: flow" then "%% test: <flow>"`)
+      continue
+    }
+    const next = spans[index + 1]
+    const test = next && CONTRACT_SPAN.test(span.text) && TEST_SPAN.test(next.text) ? next : undefined
+    if (test) index += 1
+    const flow = test?.text.slice('%% test:'.length).trim()
+    const file = test ? `${flow || 'flow'}.md` : 'example.md'
+    const diagram = test
+      ? ['```mermaid', 'sequenceDiagram', `  ${span.text}`, `  ${test.text}`, '  participant A', '  participant B', '  A->>B: go', '```']
+      : ['```mermaid', 'flowchart LR', `  ${span.text}`, '  A --> B', '```']
+    const shown = test ? `"${span.text}" with "${test.text}"` : `"${span.text}"`
+    let read: Contract[]
+    try {
+      read = extractContracts(diagram.join('\n'), file)
+    } catch (error) {
+      if (!(error instanceof ContractError)) throw error
+      problems.push(`line ${span.line}: the contract reader refuses ${shown} in a ${test ? 'sequence' : 'flowchart'} diagram: ${error.message.slice(`${error.file}:${error.line}: `.length)}`)
+      continue
+    }
+    const contract = read[0]
+    if (read.length !== 1 || !contract) {
+      problems.push(`line ${span.line}: the contract reader does not read ${shown} as a contract marker`)
+      continue
+    }
+    const flowOf = (candidate: Contract) => candidate.kind === 'sequence' ? candidate.flow : undefined
+    if (!linked.some(candidate => candidate.kind === contract.kind && candidate.name === contract.name && flowOf(candidate) === flowOf(contract))) {
+      problems.push(`line ${span.line}: no page the paragraph links to (${links.join(', ') || 'none'}) holds a ${contract.kind} contract "${contract.name}"` +
+        (flowOf(contract) ? ` for flow "${flowOf(contract)}"` : ''))
+    }
+  }
+  return problems.length ? problems.join('\n') : undefined
+}
+
+/** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
+export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
+  'contract-markers': { takes: 'prose', check: contractMarkers },
+  'event-envelope': { takes: 'json', check: eventEnvelope },
+}

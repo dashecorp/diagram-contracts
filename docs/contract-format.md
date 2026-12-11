@@ -1,9 +1,9 @@
 ---
 title: Writing a contract
 kind: guide
-status: draft
+status: current
 owner: lead
-describes: [tools/verify/contracts.ts, docs/architecture]
+describes: [tools/verify/contracts.ts, tools/verify/flows.ts, apps/node/src/commons/event.ts, apps/dotnet/src/Library.Commons/Event.cs, apps/dotnet/src/Library.Commons/OutboxJson.cs, apps/node/src/lending/patronprofile/web/holds.ts]
 ---
 
 # Writing a contract
@@ -14,13 +14,14 @@ Give a contract a stable name, an owner, a version, and an example another imple
 
 For a new portable contract, use a short identifier and positive integer, for example `place-hold/v1`. Record its owner and compatible inputs in its contract file. A breaking change gets a new version. Keep both versions readable while callers migrate, then retire the old one.
 
-This library's Mermaid reader already recognizes particular markers. A structural diagram carries a line such as `%% contract: modules`. A sequence diagram carries `%% contract: flow` and `%% test: place-on-hold`. The latter ties the drawing to the recorded test. Keep the version in the surrounding document or wire envelope when the reader expects a fixed marker. [Module contract](architecture/modules.md) · [Place-on-hold contract](architecture/flows/place-on-hold.md)
+<!-- doc:check=contract-markers -->
+This library's Mermaid reader already recognizes particular markers. A structural diagram carries a line such as `%% contract: modules`. A sequence diagram carries `%% contract: flow` and `%% test: place-on-hold`. The latter names the flow: it must equal the diagram file's name, and G5 compares the drawing with the log the tests record under that name. Keep the version in the surrounding document or wire envelope when the reader expects a fixed marker. [Module contract](architecture/modules.md) · [Place-on-hold contract](architecture/flows/place-on-hold.md)
 
 ## Event envelope
 
-An event names its type and wire version separately. `BookPlacedOnHold/v1` on paper corresponds to `"type": "BookPlacedOnHold", "schemaVersion": 1` on the wire. The library stores occurrence time as Unix milliseconds.
+An event names its type and wire version separately. `BookPlacedOnHold/v1` on paper corresponds to `"type": "BookPlacedOnHold", "schemaVersion": 1` on the wire. The library stores occurrence time as Unix milliseconds, read from the clock its host injects.
 
-```json
+```json doc:check=event-envelope
 {
   "eventId": "evt-2",
   "type": "BookPlacedOnHold",
@@ -33,7 +34,7 @@ An event names its type and wire version separately. `BookPlacedOnHold/v1` on pa
 }
 ```
 
-The example shows the envelope and an abbreviated payload. Give each publication its own `eventId`. Carry the operation's `correlationId` through the whole chain. `causationId` identifies the triggering message, or is null at the root. A consumer validates required fields and supported versions before applying effects. [Envelope type](../apps/node/src/commons/event.ts) · [Publishers and handlers](architecture/events.md)
+The example shows the envelope and an abbreviated payload. Give each publication its own `eventId`. Carry the operation's `correlationId` through the whole chain. `causationId` identifies the triggering message, or is null at the root. A consumer validates each payload field it reads before applying effects. Every event is published at `schemaVersion` 1 today and no consumer checks the version yet, so a second version starts by adding that check. [Envelope type](../apps/node/src/commons/event.ts) · [Publishers and handlers](architecture/events.md)
 
 ## Unknown fields
 
