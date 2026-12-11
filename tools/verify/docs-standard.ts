@@ -1222,15 +1222,38 @@ const GENERATED_MARKER = /^ {0,3}<!-- (\/?)generated:([^\s<>]+) -->[ \t]*$/
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
 const TABLE_ROW = /^ {0,3}\|/
-const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
-/** A line that only links elsewhere (a list of links, a "see also"): it states nothing to verify. Read link by link,
- * with no nested repetition, so a long line cannot make the check backtrack. */
-function linkOnly(line: string): boolean {
+
+/** A table's delimiter row (`|---|:--:|`, with or without outer pipes), read cell by cell so it cannot backtrack. */
+function delimiterRow(line: string): boolean {
+  if (!line.includes('|')) return false
+  const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|')
+  return cells.length > 0 && cells.every(cell => /^:?-+:?$/.test(cell.trim()))
+}
+
+/** A thematic break (`---`, `***`, `___`): a separator, not a statement. */
+function thematicBreak(line: string): boolean {
+  return /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/[ \t]/g, ''))
+}
+
+/** A link target's last path segment, without its anchor and trailing `/` (split, not a pattern, so it cannot backtrack). */
+function lastSegment(target: string): string {
+  return target.split('#')[0]?.split('/').filter(Boolean).at(-1) ?? ''
+}
+
+/** A line that only links elsewhere (a list of links, a "see also"), so it states nothing to verify: every link has a
+ * target, and its text is the target's file or directory name (with or without its extension) or the linked page's
+ * `title` (`title` reads it). Read link by link, with no nested repetition, so a long line cannot make it backtrack. */
+function linkOnly(line: string, title: (target: string) => string | undefined): boolean {
   let rest = line.trim().replace(/^[-*+][ \t]+/, '')
   if (!rest) return false
   while (rest) {
-    const link = /^\[[^\]]*\]\([^)\s]*\)/.exec(rest)
-    if (!link) return false
+    const link = /^\[([^\]]*)\]\(([^)\s]*)\)/.exec(rest)
+    const text = (link?.[1] ?? '').replace(/`/g, '').trim().toLowerCase()
+    const target = link?.[2] ?? ''
+    if (!link || !text || !target.replace(/^#/, '')) return false
+    const segment = lastSegment(target)
+    const names = [segment, segment.replace(/\.md$/, ''), title(target) ?? '']
+    if (!names.some(name => name && name.toLowerCase() === text)) return false
     rest = rest.slice(link[0].length).replace(/^[ \t]*[,;.|\u00b7]?[ \t]*/, '')
   }
   return true
@@ -1255,64 +1278,97 @@ export type VerifiedTest = DecisionTest
 type MarkerComment = { line: number; start: number; end: number; text: string }
 type ProseBlock = { kind: 'paragraph' | 'list item' | 'table row'; start: number; end: number; exempt: boolean }
 
-/** The prose blocks of a page whose fences and front matter are blanked and code spans masked: paragraphs, list items
- * (an item runs to the next item or a blank line) and table rows, each with its first and last line (0-based). A
- * heading, a table's header and delimiter rows and a generated block are not blocks; a block that only links, holds
- * only comments, or is the paragraph or table a `<!-- doc:check=... -->` marker checks, is exempt. */
-function proseBlocks(lines: string[]): ProseBlock[] {
+/** The prose blocks of a page: paragraphs, list items (an item runs to the next item or a blank line) and table rows,
+ * each with its first and last line (0-based). `raw` is the page with front matter and fences blanked, `masked` the
+ * same with code spans blanked too: blankness is read from `raw`, so a line of code spans is content, and structure
+ * and comments from `masked`. `fenced` holds the lines of fenced blocks. Headings, a table's delimiter row, its header
+ * row when the table has a body, and generated blocks are not blocks. A block of comments only, or of lines that only
+ * link (linkOnly), is exempt, and so is exactly the one paragraph or table right after a `<!-- doc:check=... -->`
+ * marker, blank lines between them skipped, as readGuide hands the checker: the exemption ends at the first blank
+ * line or change of block type after it (a heading, list item, fence or generated block). A table row without a
+ * leading `|` is refused (`problems`), so each row is read as a row. */
+function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, title: (target: string) => string | undefined):
+  { blocks: ProseBlock[]; problems: GuideFinding[] } {
   const blocks: ProseBlock[] = []
+  const problems: GuideFinding[] = []
   let open: ProseBlock | undefined
   let generated = false
-  let checked = false
+  /** After a doc:check= marker: waiting for its block, inside it (a paragraph or a table), or no exemption. */
+  let checked: 'none' | 'waiting' | 'paragraph' | 'table' = 'none'
   const close = () => {
     if (open) blocks.push(open)
     open = undefined
   }
-  for (const [index, line] of lines.entries()) {
+  /** Whether a block of `kind` starting here is the checked one; any other block ends the exemption. */
+  const enter = (kind: 'paragraph' | 'table'): boolean => {
+    checked = checked === 'waiting' || checked === kind ? kind : 'none'
+    return checked === kind
+  }
+  for (const [index, line] of masked.entries()) {
+    if (fenced.has(index)) {
+      close()
+      checked = 'none'
+      continue
+    }
     const marker = GENERATED_MARKER.exec(line)
     if (marker) {
       close()
+      checked = 'none'
       generated = !marker[1]
       continue
     }
     if (generated) continue
-    if (!line.trim()) {
-      // A checker reads the first paragraph or table after its marker, blank lines before it skipped (readGuide).
-      if (open || TABLE_ROW.test(lines[index - 1] ?? '')) checked = false
+    if (!(raw[index] ?? '').trim()) {
       close()
+      if (checked !== 'waiting') checked = 'none'
       continue
     }
     if (/^\s*<!--\s*doc:check=/.test(line)) {
       close()
-      checked = true
+      checked = 'waiting'
       continue
     }
     if (HEADING.test(line)) {
       close()
+      checked = 'none'
       continue
     }
-    if (TABLE_ROW.test(line)) {
+    if (thematicBreak(line)) {
       close()
-      const header = TABLE_DELIMITER.test(lines[index + 1] ?? '') && !TABLE_DELIMITER.test(line)
-      if (!header && !TABLE_DELIMITER.test(line)) blocks.push({ kind: 'table row', start: index, end: index, exempt: checked })
+      checked = 'none'
+      continue
+    }
+    if (TABLE_ROW.test(line) || delimiterRow(line)) {
+      close()
+      if (!TABLE_ROW.test(line)) {
+        problems.push({ line: index + 1, message: 'write each table row with a leading |, so each row is read as a row' })
+        continue
+      }
+      const exempt = enter('table')
+      if (delimiterRow(line)) continue
+      // A header is exempt when the table has a body: then its rows hold the facts. A table of a header alone states one.
+      const header = delimiterRow(masked[index + 1] ?? '') && TABLE_ROW.test(masked[index + 2] ?? '') && !fenced.has(index + 2)
+      if (!header) blocks.push({ kind: 'table row', start: index, end: index, exempt })
       continue
     }
     if (LIST_ITEM.test(line)) {
       close()
-      open = { kind: 'list item', start: index, end: index, exempt: checked }
+      checked = 'none'
+      open = { kind: 'list item', start: index, end: index, exempt: false }
       continue
     }
-    if (open) open.end = index
-    else open = { kind: 'paragraph', start: index, end: index, exempt: checked }
+    if (open) {
+      open.end = index
+      continue
+    }
+    open = { kind: 'paragraph', start: index, end: index, exempt: enter('paragraph') }
   }
   close()
   for (const block of blocks) {
-    const text = lines.slice(block.start, block.end + 1)
-    if (text.every(linkOnly) || text.every(onlyComments)) {
-      block.exempt = true
-    }
+    const range = (lines: string[]) => lines.slice(block.start, block.end + 1)
+    if (range(raw).every(line => linkOnly(line, title)) || range(masked).every(onlyComments)) block.exempt = true
   }
-  return blocks
+  return { blocks, problems }
 }
 
 /** A reference's verified-by markers and the DOCS-verified findings: a malformed or misplaced marker, a marker naming
@@ -1323,8 +1379,17 @@ export function readReference(repo: string, file: string, text: string, current:
   { markers: VerifiedTest[]; attempted: number; findings: GuideFinding[] } {
   const findings: GuideFinding[] = []
   const markers: VerifiedTest[] = []
-  // Code spans are masked, so a page may show the marker's grammar in backticks.
-  const lines = maskCodeSpans(markdownBody(text).join('\n')).split('\n')
+  // Code spans are masked, so a page may show the marker's grammar in backticks; blankness is read from `raw`.
+  const raw = markdownBody(text)
+  const lines = maskCodeSpans(raw.join('\n')).split('\n')
+  const fenced = new Set(scanMarkdown(text).fences.flatMap(fence =>
+    Array.from({ length: fence.end - fence.start }, (_, at) => fence.start + at)))
+  /** The `title` of a linked page of the repository, for linkOnly. */
+  const title = (target: string): string | undefined => {
+    const relative = posix.normalize(posix.join(posix.dirname(file), target.split('#')[0] ?? ''))
+    if (!relative.endsWith('.md') || entryInside(repo, relative)?.isFile() !== true) return undefined
+    return frontMatter(readFileSync(path.join(repo, relative), 'utf8'), () => {})?.get('title')?.value
+  }
   const comments: MarkerComment[] = []
   for (const [index, line] of lines.entries()) {
     for (const match of line.matchAll(/<!--(?:(?!-->).)*(?:-->|$)/g)) {
@@ -1333,7 +1398,9 @@ export function readReference(repo: string, file: string, text: string, current:
   }
   /** Comments at the end of a block's last line: a table row's closing `|` and spaces are passed over. */
   const ending = new Set<MarkerComment>()
-  const blocks = proseBlocks(lines)
+  const { blocks, problems } = proseBlocks(raw, lines, fenced, title)
+  // A draft need not mark its rows, so only a current page must write them so each is read.
+  if (current) findings.push(...problems)
   for (const block of blocks) {
     let tail = (lines[block.end] ?? '').trimEnd()
     if (block.kind === 'table row') tail = tail.replace(/\|$/, '').trimEnd()
@@ -1417,10 +1484,15 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
       if (kind === 'reference' && handWritten) {
         for (const { line, message } of readReference(repo, file, text, status?.value === 'current').findings) report('DOCS-verified', line, message)
       }
-    } else if (kind !== 'guide' && kind !== 'reference') {
-      // A role elsewhere would promise a check that never runs: only guides' and references' blocks are read.
+    } else if (kind !== 'guide') {
+      // A role elsewhere would promise a check that never runs: only the blocks of draft and current guides and
+      // references are read. A superseded or historical reference is a record, so its blocks are not (as before 4a).
       const tagged = scanMarkdown(text).fences.find(fence => readTag(fence.info))
-      if (tagged) report('DOCS-guide', tagged.start + 1, `only a guide's or a reference's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
+      if (tagged) {
+        report('DOCS-guide', tagged.start + 1, kind === 'reference'
+          ? `a ${status?.value || 'page without a status'} reference is a record: its blocks take no doc: role`
+          : `only a guide's or a reference's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
+      }
     }
     if (status?.value !== 'current') continue
     current.push(file)

@@ -150,13 +150,26 @@ test('G5: an extra event fails, after the last step or inside a publication', ()
   }])
 })
 
-test('G5: a call compares sender, receiver and name in strict order', () => {
+test('G5: two calls recorded in swapped order fail at the first, and only that difference is reported', () => {
   assert.deepEqual(compare(diagram('duplicate-hold'), reordered([1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])), [{
     flow: 'duplicate-hold',
     position: 1,
     expected: 'actor->>patron: PlaceOnHold (line 20)',
     recorded: 'patron->>book: FindAvailableBook',
   }])
+})
+
+test('G5: a call that differs from the diagram only in its sender, only in its receiver or only in its name fails', () => {
+  const first = (line: Line) => [line, ...DUPLICATE_HOLD.slice(1)]
+  const expected = 'actor->>patron: PlaceOnHold (line 20)'
+  const cases: Array<[Line, string]> = [
+    [['patron', 'patron', 'call', 'PlaceOnHold', null], 'patron->>patron: PlaceOnHold'],
+    [['actor', 'book', 'call', 'PlaceOnHold', null], 'actor->>book: PlaceOnHold'],
+    [['actor', 'patron', 'call', 'CancelHold', null], 'actor->>patron: CancelHold'],
+  ]
+  for (const [line, recorded] of cases) {
+    assert.deepEqual(compare(diagram('duplicate-hold'), first(line)), [{ flow: 'duplicate-hold', position: 1, expected, recorded }], recorded)
+  }
 })
 
 test('D41: from-use-case passes a C#-shaped place-on-hold log, and full fails it', () => {

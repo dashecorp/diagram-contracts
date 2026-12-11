@@ -713,6 +713,22 @@ const referenceFindings = [
   // A draft need not verify every block, but each marker it holds is checked (Q2).
   `DOCS-verified docs/broken/draft.md:13: ${malformed}`,
   `DOCS-verified docs/broken/draft.md:15: ${notRunning}tools/verify/x.test.ts > never written`,
+  // Issue #271 review M1-M3 and L1: a doc:check= exemption covers only the next paragraph or table (here the one on
+  // line 18): not a list item, not a second paragraph, not a paragraph after a heading. A link whose text is a claim,
+  // or whose target is empty, is no link-only line; a line of code spans is content; a table of a header alone states
+  // a fact; a table without leading pipes is refused.
+  'DOCS-current docs/broken/exemptions.md:4: a current hand-written reference ends its prose blocks with verified-by markers (or names its generator in `generated_by`); this one has none',
+  `DOCS-verified docs/broken/exemptions.md:12: ${unverified('list item')}`,
+  `DOCS-verified docs/broken/exemptions.md:14: ${unverified('paragraph')}`,
+  `DOCS-verified docs/broken/exemptions.md:20: ${unverified('paragraph')}`,
+  `DOCS-verified docs/broken/exemptions.md:25: ${unverified('paragraph')}`,
+  `DOCS-verified docs/broken/exemptions.md:27: ${unverified('list item')}`,
+  `DOCS-verified docs/broken/exemptions.md:28: ${unverified('list item')}`,
+  `DOCS-verified docs/broken/exemptions.md:30: ${unverified('paragraph')}`,
+  `DOCS-verified docs/broken/exemptions.md:32: ${unverified('table row')}`,
+  `DOCS-verified docs/broken/exemptions.md:35: ${unverified('paragraph')}`,
+  'DOCS-verified docs/broken/exemptions.md:36: write each table row with a leading |, so each row is read as a row',
+  `DOCS-verified docs/broken/exemptions.md:37: ${unverified('paragraph')}`,
   // Malformed: no space after the colon, an underscore, no title, not a test file, spread over two lines.
   `DOCS-verified docs/broken/malformed.md:11: ${malformed}`,
   `DOCS-verified docs/broken/malformed.md:13: ${malformed}`,
@@ -732,6 +748,8 @@ const referenceFindings = [
   'DOCS-guide docs/broken/roles.md:13: a reference\'s blocks take doc:ci or doc:check=<name>; doc:run is for guides',
   'DOCS-guide docs/broken/roles.md:17: a fence in a current reference takes a role: doc:ci or doc:check=<name>',
   'DOCS-guide docs/broken/roles.md:22: no live step of .github/workflows/ci.yml runs "node tools/verify/x.mjs --app dotnet=full" from the repository root',
+  // Review L2: a superseded or historical reference is a record; its blocks take no role, as before slice 4a.
+  'DOCS-guide docs/broken/superseded.md:12: a superseded reference is a record: its blocks take no doc: role',
   // Unknown title, unknown file, a skipped test, a path not in normal form.
   `DOCS-verified docs/broken/unknown.md:11: ${notRunning}tools/verify/x.test.ts > never written`,
   `DOCS-verified docs/broken/unknown.md:13: ${notRunning}tools/verify/gone.test.ts > passes`,
@@ -770,8 +788,9 @@ test('slice 4a: the verified-by markers of draft and current references are the 
     ])
     // A malformed marker, or one naming no test that runs, is no test to prove.
     assert.ok(!referenceTests(root).some(marker => marker.doc === 'docs/broken/unknown.md' || marker.doc === 'docs/broken/malformed.md'))
-    // The guide runner gets no step from a reference without a doc:check= block.
-    assert.deepEqual(guideSteps(root), [])
+    // A reference's doc:check= markers are steps the guide runner runs; nothing else of a reference is.
+    assert.deepEqual(guideSteps(root).map(step => step.title), ['docs/broken/exemptions.md step 1 (check)',
+      'docs/broken/exemptions.md step 2 (check)', 'docs/broken/exemptions.md step 3 (check)'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -784,7 +803,7 @@ test('slice 4a: a generated block and a doc:check= paragraph need no marker, and
     writeFileSync(path.join(root, 'docs/good/checked.md'), ['---', 'title: C', 'kind: reference', 'status: current', 'owner: lead',
       'describes: [tools]', '---', '', '# C', '', '<!-- doc:check=contract-markers -->', '',
       'A sequence diagram carries `%% contract: flow`.', '', 'Verified. <!-- verified-by: tools/verify/x.test.ts > passes -->', ''].join('\n'))
-    assert.deepEqual(guideSteps(root).map(step => step.title), ['docs/good/checked.md step 1 (check)'])
+    assert.ok(guideSteps(root).some(step => step.title === 'docs/good/checked.md step 1 (check)'))
     writeFileSync(path.join(root, 'docs/good/current.md'), readFileSync(path.join(root, 'docs/good/current.md'), 'utf8') + [
       '', '<!-- generated:no-such-generator -->', 'A generated paragraph.', '',
       '- A generated item. <!-- verified-by: tools/verify/x.test.ts > passes -->', '<!-- /generated:no-such-generator -->', '',

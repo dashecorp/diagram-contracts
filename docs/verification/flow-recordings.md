@@ -20,7 +20,7 @@ to `<logs>/<app>/<flow>.jsonl`; G5 then reads each named app's directory. <!-- v
 | `flow` | The flow's name, which is also the log file's name | <!-- verified-by: tools/verify/flows.test.ts > G5: a log line that is not exactly one record fails at its line -->
 | `seq` | The record's line in the log, from 1 | <!-- verified-by: tools/verify/flows.test.ts > G5: a log line that is not exactly one record fails at its line -->
 | `sender`, `receiver` | A participant as the diagram names it, or `actor` for a call from outside the app; every diagram `actor X` is read as `actor` | <!-- verified-by: tools/verify/flows.test.ts > G5: the exact duplicate-hold recording passes (every diagram actor is "actor") -->
-| `kind` | `call` for a diagram `->>` (a command, a query, an HTTP request); `event` for a `-->>` (one delivery of a published event) | <!-- verified-by: tools/verify/flows.test.ts > G5: the exact duplicate-hold recording passes (every diagram actor is "actor") --> <!-- verified-by: tools/verify/flows.test.ts > D41: full passes the HTTP place-on-hold log, and from-use-case fails it -->
+| `kind` | `call` for a diagram `->>` (the HTTP request too); `event` for a `-->>`, one record per delivery | <!-- verified-by: tools/verify/flows.test.ts > G5: the exact duplicate-hold recording passes (every diagram actor is "actor") --> <!-- verified-by: tools/verify/flows.test.ts > D41: full passes the HTTP place-on-hold log, and from-use-case fails it -->
 | `name` | The message as the diagram writes it: `PlaceOnHold`, `POST /profiles/{patronId}/holds` | <!-- verified-by: tools/verify/flows.test.ts > D41: full passes the HTTP place-on-hold log, and from-use-case fails it -->
 | `publication` | For an event, its id, shared by every delivery of one publication; `null` for a call | <!-- verified-by: tools/verify/flows.test.ts > G5: a log line that is not exactly one record fails at its line --> <!-- verified-by: tools/verify/flows.test.ts > D10: the receivers of one publication may be recorded in any order -->
 
@@ -38,13 +38,13 @@ A line that is not exactly that shape, including a `seq` that is not its line, f
   a difference, not two publications. <!-- verified-by: tools/verify/flows.test.ts > D12: a repeated receiver starts the next publication (fixture diagram) -->
 - In `duplicate-hold`, the four `BookPlacedOnHold` lines are patron A's publication (to `book` and `dailysheet`, in
   any order), then patron B's, and B's may not start before A's is complete. <!-- verified-by: tools/verify/flows.test.ts > D12: B's publication starting before A's is complete fails --> <!-- verified-by: tools/verify/flows.test.ts > D10: the receivers of one publication may be recorded in any order -->
-- **Calls compare in strict order:** sender, receiver and name. <!-- verified-by: tools/verify/flows.test.ts > G5: a call compares sender, receiver and name in strict order -->
+- **Calls compare in strict order:** two calls recorded in swapped order fail. <!-- verified-by: tools/verify/flows.test.ts > G5: two calls recorded in swapped order fail at the first, and only that difference is reported -->
+- A call fails when only its sender, only its receiver or only its name differs from the diagram. <!-- verified-by: tools/verify/flows.test.ts > G5: a call that differs from the diagram only in its sender, only in its receiver or only in its name fails -->
 - A missing event fails at its publication, a recording that stops early fails, and an extra event fails, after the
   last step or inside a publication. <!-- verified-by: tools/verify/flows.test.ts > G5: a missing event fails at its publication, and a recording that stops early fails --> <!-- verified-by: tools/verify/flows.test.ts > G5: an extra event fails, after the last step or inside a publication -->
 - The comparison **stops at the first difference** and names the flow, the record, what the diagram expects (with its
-  lines) and what was recorded; after it the two no longer line up. <!-- verified-by: tools/verify/flows.test.ts > G5: a call compares sender, receiver and name in strict order -->
-- **What the log cannot show:** it has no patron identity, so the comparer can only refuse B's publication starting
-  before A's is complete. The `duplicate-hold` flow test also asserts the final state: A holds the book and B holds
+  lines) and what was recorded; after it the two no longer line up. <!-- verified-by: tools/verify/flows.test.ts > G5: two calls recorded in swapped order fail at the first, and only that difference is reported -->
+- **The comparer refuses B's publication starting before A's is complete**, and the `duplicate-hold` flow test also asserts the final state: A holds the book and B holds
   nothing. <!-- verified-by: tools/verify/flows.test.ts > D12: B's publication starting before A's is complete fails --> <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled -->
 - Each pilot flow's Node test asserts the final state as well as the recording: a correct sequence can still end in
   the wrong state. <!-- verified-by: apps/node/test/flows/add-book-instance.test.ts > S3/F6: a copy added to the catalogue becomes available in lending at the branch it was added to --> <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled --> <!-- verified-by: apps/node/test/flows/place-on-hold.test.ts > S5/S16: a hold leaves the patron holding it, the book on hold by that patron, and the sheet showing it active -->
@@ -81,10 +81,10 @@ node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs>
 ## How the evidence is produced
 
 - An HTTP request on a route is recorded from the request on; a request on no route is not recorded. <!-- verified-by: apps/node/test/lending/patronprofile.test.ts > J07-3: only a request on a route is recorded, from the request on -->
-- The dispatcher records a delivery immediately before it invokes the handler, records it again on a retry, and
+- The dispatcher records a delivery before it invokes the handler, records it again on a retry, and
   records nothing for an event whose receipt already exists or that no handler takes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > G5: the dispatcher records a delivery before its handler, again on a retry, and nothing for a held receipt or an unhandled event -->
 - Starting a recording creates the flow's log empty, and starting it again empties it. <!-- verified-by: apps/node/test/main.test.ts > G5/F5: recordFlow creates its flow's log empty at once, and empties it again when the flow is recorded again -->
 - A test file that reaches the flow log writer, or a file writer, fails G8. <!-- verified-by: tools/verify/g8-standards.test.ts > casts without a reason, unused exports (a same-named local and a test-only use do not count), skippable assertions, a test reaching the flow log writer and a test reaching a file writer each fail -->
 
-- [The flow diagrams](../architecture/flows/)
-- [The flow comparison tests](../../tools/verify/flows.test.ts)
+- [flows](../architecture/flows/)
+- [flows.test.ts](../../tools/verify/flows.test.ts)

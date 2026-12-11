@@ -28,5 +28,5 @@ node tools/verify/x.mjs --logs <logs> --app node=full
 
 <!-- A plain comment is not prose. -->
 
-- [Link only](draft.md)
-[Also link only](draft.md), [and another](draft.md).
+- [A draft reference](draft.md)
+[draft](draft.md), [draft.md](draft.md#a-draft-reference).

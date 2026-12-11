@@ -242,9 +242,16 @@ or table row (in a row's last cell or after its closing `|`), on one line, with 
 colon. A block may end with several markers when it states several facts. The test is named as in `enforced_by`: a
 `.test.ts` or `.test.mjs` file under `apps/`, `scripts/`, `tools/` or `demo/`, outside fixtures, and the exact title of
 a test node:test would run (the same reading as above); a C# test cannot be named. A `current` hand-written reference
-needs every paragraph, list item and table row either inside a generated block or ending with a marker; headings, a
-table's header and delimiter rows, blocks of HTML comments only, blocks that only link (`[text](target)` lines), and
-the paragraph or table right after a `<!-- doc:check=<name> -->` marker (its checker holds it) are exempt. It needs at
+needs every paragraph, list item and table row either inside a generated block or ending with a marker. A line of
+only code spans is content and needs one too. Exempt are headings, thematic breaks, a table's delimiter row, its
+header row when the table has body rows (a table of a header alone states a fact, so its header needs a marker), and
+blocks of HTML comments only. A line that only links is exempt when each link's text is its target's file or
+directory name (with or without the extension) or the linked page's `title`, and its target is not empty; other link
+text can state a claim. Also exempt is exactly one paragraph or table after a `<!-- doc:check=<name> -->` marker
+(blank lines between them skipped), the snippet its checker holds. The exemption ends at the first blank line after
+that block, and at a heading, list item, fence or generated block before it. A table row is written with a leading
+`|`: a delimiter row without one is refused, so each row is read as a row. A superseded or historical reference is a
+record: its blocks take no `doc:` role, as before. It needs at
 least one marker (`DOCS-current`), tags every fence `doc:ci` or `doc:check=` and puts no command in inline code
 (`DOCS-guide`). As with draft guides (Q2), the markers of a **draft** reference are checked too: a malformed marker
 (`verified_by`, no space, no title, not a test file, spread over two lines), one that does not end its block, or one
