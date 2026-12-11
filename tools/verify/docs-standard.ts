@@ -1241,23 +1241,27 @@ function lastSegment(target: string): string {
 }
 
 /** A line that only links elsewhere (a list of links, a "see also"), so it states nothing to verify: every link has a
- * target, and its text is the target's file or directory name (with or without its extension) or the linked page's
- * `title` (`title` reads it). Read link by link, with no nested repetition, so a long line cannot make it backtrack. */
-function linkOnly(line: string, title: (target: string) => string | undefined): boolean {
+ * relative target inside the repository (`local` resolves it, or returns undefined for a URL or a path outside), and
+ * its text is the target's file or directory name (with or without its extension) or the linked page's `title`. Read link by link, with no nested repetition, so a long line cannot make it backtrack. */
+function linkOnly(line: string, local: LocalTarget): boolean {
   let rest = line.trim().replace(/^[-*+][ \t]+/, '')
   if (!rest) return false
   while (rest) {
     const link = /^\[([^\]]*)\]\(([^)\s]*)\)/.exec(rest)
     const text = (link?.[1] ?? '').replace(/`/g, '').trim().toLowerCase()
     const target = link?.[2] ?? ''
-    if (!link || !text || !target.replace(/^#/, '')) return false
+    const page = link && text ? local(target) : undefined
+    if (!page) return false
     const segment = lastSegment(target)
-    const names = [segment, segment.replace(/\.md$/, ''), title(target) ?? '']
+    const names = [segment, segment.replace(/\.md$/, ''), page.title ?? '']
     if (!names.some(name => name && name.toLowerCase() === text)) return false
     rest = rest.slice(link[0].length).replace(/^[ \t]*[,;.|\u00b7]?[ \t]*/, '')
   }
   return true
 }
+
+/** A link target resolved inside the repository (with the linked page's `title`), or undefined. */
+type LocalTarget = (target: string) => { title: string | undefined } | undefined
 
 /** A line of HTML comments and spaces only, each comment closed on the line. */
 function onlyComments(line: string): boolean {
@@ -1287,7 +1291,7 @@ type ProseBlock = { kind: 'paragraph' | 'list item' | 'table row'; start: number
  * marker, blank lines between them skipped, as readGuide hands the checker: the exemption ends at the first blank
  * line or change of block type after it (a heading, list item, fence or generated block). A table row without a
  * leading `|` is refused (`problems`), so each row is read as a row. */
-function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, title: (target: string) => string | undefined):
+function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, local: LocalTarget):
   { blocks: ProseBlock[]; problems: GuideFinding[] } {
   const blocks: ProseBlock[] = []
   const problems: GuideFinding[] = []
@@ -1366,7 +1370,7 @@ function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, title
   close()
   for (const block of blocks) {
     const range = (lines: string[]) => lines.slice(block.start, block.end + 1)
-    if (range(raw).every(line => linkOnly(line, title)) || range(masked).every(onlyComments)) block.exempt = true
+    if (range(raw).every(line => linkOnly(line, local)) || range(masked).every(onlyComments)) block.exempt = true
   }
   return { blocks, problems }
 }
@@ -1384,11 +1388,16 @@ export function readReference(repo: string, file: string, text: string, current:
   const lines = maskCodeSpans(raw.join('\n')).split('\n')
   const fenced = new Set(scanMarkdown(text).fences.flatMap(fence =>
     Array.from({ length: fence.end - fence.start }, (_, at) => fence.start + at)))
-  /** The `title` of a linked page of the repository, for linkOnly. */
-  const title = (target: string): string | undefined => {
-    const relative = posix.normalize(posix.join(posix.dirname(file), target.split('#')[0] ?? ''))
-    if (!relative.endsWith('.md') || entryInside(repo, relative)?.isFile() !== true) return undefined
-    return frontMatter(readFileSync(path.join(repo, relative), 'utf8'), () => {})?.get('title')?.value
+  /** A relative link target of this page that exists inside the repository, with the linked page's `title`, for
+   * linkOnly. A URL (any `scheme:`), an absolute path, an anchor alone, or a path outside the repository is not one. */
+  const local: LocalTarget = target => {
+    const pathPart = target.split('#')[0] ?? ''
+    if (!pathPart || pathPart.startsWith('/') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(pathPart)) return undefined
+    const relative = posix.normalize(posix.join(file.slice(0, file.lastIndexOf('/') + 1), pathPart)).replace(/\/$/, '')
+    const entry = entryInside(repo, relative)
+    if (!entry) return undefined
+    const page = relative.endsWith('.md') && entry.isFile() ? readFileSync(path.join(repo, relative), 'utf8') : undefined
+    return { title: page === undefined ? undefined : frontMatter(page, () => {})?.get('title')?.value }
   }
   const comments: MarkerComment[] = []
   for (const [index, line] of lines.entries()) {
@@ -1398,7 +1407,7 @@ export function readReference(repo: string, file: string, text: string, current:
   }
   /** Comments at the end of a block's last line: a table row's closing `|` and spaces are passed over. */
   const ending = new Set<MarkerComment>()
-  const { blocks, problems } = proseBlocks(raw, lines, fenced, title)
+  const { blocks, problems } = proseBlocks(raw, lines, fenced, local)
   // A draft need not mark its rows, so only a current page must write them so each is read.
   if (current) findings.push(...problems)
   for (const block of blocks) {

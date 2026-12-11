@@ -246,8 +246,8 @@ needs every paragraph, list item and table row either inside a generated block o
 only code spans is content and needs one too. Exempt are headings, thematic breaks, a table's delimiter row, its
 header row when the table has body rows (a table of a header alone states a fact, so its header needs a marker), and
 blocks of HTML comments only. A line that only links is exempt when each link's text is its target's file or
-directory name (with or without the extension) or the linked page's `title`, and its target is not empty; other link
-text can state a claim. Also exempt is exactly one paragraph or table after a `<!-- doc:check=<name> -->` marker
+directory name (with or without the extension) or the linked page's `title`, and its target is a relative path inside the
+repository (not a URL); other link text can state a claim. Also exempt is exactly one paragraph or table after a `<!-- doc:check=<name> -->` marker
 (blank lines between them skipped), the snippet its checker holds. The exemption ends at the first blank line after
 that block, and at a heading, list item, fence or generated block before it. A table row is written with a leading
 `|`: a delimiter row without one is refused, so each row is read as a row. A superseded or historical reference is a

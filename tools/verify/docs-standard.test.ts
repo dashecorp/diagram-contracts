@@ -724,11 +724,13 @@ const referenceFindings = [
   `DOCS-verified docs/broken/exemptions.md:25: ${unverified('paragraph')}`,
   `DOCS-verified docs/broken/exemptions.md:27: ${unverified('list item')}`,
   `DOCS-verified docs/broken/exemptions.md:28: ${unverified('list item')}`,
-  `DOCS-verified docs/broken/exemptions.md:30: ${unverified('paragraph')}`,
-  `DOCS-verified docs/broken/exemptions.md:32: ${unverified('table row')}`,
-  `DOCS-verified docs/broken/exemptions.md:35: ${unverified('paragraph')}`,
-  'DOCS-verified docs/broken/exemptions.md:36: write each table row with a leading |, so each row is read as a row',
-  `DOCS-verified docs/broken/exemptions.md:37: ${unverified('paragraph')}`,
+  // Re-review: a link's text names its target only for a relative target inside the repository, not a URL.
+  `DOCS-verified docs/broken/exemptions.md:29: ${unverified('list item')}`,
+  `DOCS-verified docs/broken/exemptions.md:31: ${unverified('paragraph')}`,
+  `DOCS-verified docs/broken/exemptions.md:33: ${unverified('table row')}`,
+  `DOCS-verified docs/broken/exemptions.md:36: ${unverified('paragraph')}`,
+  'DOCS-verified docs/broken/exemptions.md:37: write each table row with a leading |, so each row is read as a row',
+  `DOCS-verified docs/broken/exemptions.md:38: ${unverified('paragraph')}`,
   // Malformed: no space after the colon, an underscore, no title, not a test file, spread over two lines.
   `DOCS-verified docs/broken/malformed.md:11: ${malformed}`,
   `DOCS-verified docs/broken/malformed.md:13: ${malformed}`,

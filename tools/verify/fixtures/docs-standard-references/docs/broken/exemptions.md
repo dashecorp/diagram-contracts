@@ -26,6 +26,7 @@ The paragraph after the heading needs a marker.
 
 - [A claim: the comparer never fails](../good/draft.md)
 - [draft]()
+- [never-fails](https://example.com/never-fails)
 
 `x.test.ts` `flows.test.ts`
 
