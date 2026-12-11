@@ -1248,9 +1248,10 @@ function linkOnly(line: string, local: LocalTarget): boolean {
   if (!rest) return false
   while (rest) {
     const link = /^\[([^\]]*)\]\(([^)\s]*)\)/.exec(rest)
-    const text = (link?.[1] ?? '').replace(/`/g, '').trim().toLowerCase()
-    const target = link?.[2] ?? ''
-    const page = link && text ? local(target) : undefined
+    if (!link) return false
+    const text = (link[1] ?? '').replace(/`/g, '').trim().toLowerCase()
+    const target = link[2] ?? ''
+    const page = text ? local(target) : undefined
     if (!page) return false
     const segment = lastSegment(target)
     const names = [segment, segment.replace(/\.md$/, ''), page.title ?? '']
