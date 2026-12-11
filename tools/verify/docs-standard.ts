@@ -999,6 +999,18 @@ export function readGuide(repo: string, file: string, text: string, status: stri
   items.sort((left, right) => left.line - right.line)
   const scripts = packageScripts(repo)
   let ci: CiCommand[] | undefined
+  /** Whether a block's `cwd=` names a directory of the repository in normal form; reports it when not. */
+  const cwdHolds = (line: number, cwd: string): boolean => {
+    if (cwd === '.' || (normalPath(cwd) && entryInside(repo, cwd)?.isDirectory() === true)) return true
+    findings.push({ line, message: `cwd=${cwd} is not a directory of the repository in normal form (${NORMAL_FORM})` })
+    return false
+  }
+  /** The non-blank lines of a run or ci block, with their lines; an empty block is reported. */
+  const blockCommands = (fence: (typeof fences)[number], line: number, role: string) => {
+    const commands = fence.body.flatMap((text, index) => text.trim() ? [{ line: line + 1 + index, text: text.trim() }] : [])
+    if (!commands.length) findings.push({ line, message: `a doc:${role} block holds at least one command` })
+    return commands
+  }
   let previous: { fence: (typeof fences)[number]; step?: GuideStep } | undefined
   const add = (line: number, role: GuideStep['role'], fields: Partial<GuideStep> = {}) => {
     const step: GuideStep = { doc: file, line, title: `${file} step ${steps.length + 1} (${role})`, role, commands: [], cwd: '.',
@@ -1069,14 +1081,9 @@ export function readGuide(repo: string, file: string, text: string, status: stri
       }
     } else if (role === 'ci') {
       const cwd = options.get('cwd') ?? '.'
-      if (cwd !== '.' && (!normalPath(cwd) || entryInside(repo, cwd)?.isDirectory() !== true)) {
-        findings.push({ line, message: `cwd=${cwd} is not a directory of the repository in normal form (${NORMAL_FORM})` })
-        continue
-      }
+      if (!cwdHolds(line, cwd)) continue
       ci ??= workflowCommands(repo)
-      const commands = fence.body.flatMap((text, index) => text.trim() ? [{ line: line + 1 + index, text: text.trim() }] : [])
-      if (!commands.length) findings.push({ line, message: 'a doc:ci block holds at least one command' })
-      for (const command of commands) {
+      for (const command of blockCommands(fence, line, role)) {
         const problem = ciMismatch(command.text, ci, scripts, { subset: options.has('subset'), job: options.get('job'), cwd })
         if (problem) findings.push({ line: command.line, message: problem })
       }
@@ -1089,16 +1096,13 @@ export function readGuide(repo: string, file: string, text: string, status: stri
       checkStep(line, tag.name, fence)
     } else {
       const cwd = options.get('cwd') ?? '.'
-      if (cwd !== '.' && (!normalPath(cwd) || entryInside(repo, cwd)?.isDirectory() !== true)) {
-        findings.push({ line, message: `cwd=${cwd} is not a directory of the repository in normal form (${NORMAL_FORM})` })
-      }
+      cwdHolds(line, cwd)
       let timeout = Number(options.get('timeout') ?? DEFAULT_TIMEOUT)
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) {
         findings.push({ line, message: `timeout=${options.get('timeout')} is not a whole number of seconds from 1 to ${MAX_TIMEOUT}` })
         timeout = DEFAULT_TIMEOUT
       }
-      const commands = fence.body.flatMap((text, index) => text.trim() ? [{ line: line + 1 + index, text: text.trim() }] : [])
-      if (!commands.length) findings.push({ line, message: 'a doc:run block holds at least one command' })
+      const commands = blockCommands(fence, line, role)
       for (const command of commands) {
         const plan = runPlan(repo, cwd, command.text, scripts)
         if ('problem' in plan) findings.push({ line: command.line, message: plan.problem })
