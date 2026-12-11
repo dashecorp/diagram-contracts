@@ -1,0 +1,7 @@
+// The test file the reference fixtures name. The test renames it to x.test.ts in a copy, so CI never runs it here.
+import test from 'node:test'
+
+test('passes', () => {})
+test('also passes', () => {})
+test('a row', () => {})
+test('skipped', { skip: true }, () => {})
