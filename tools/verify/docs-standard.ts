@@ -382,16 +382,32 @@ function fieldProblems(repo: string, page: Page, report: Report): void {
   }
 }
 
+/** The single-backtick code spans in the prose of `text`, trimmed, with their lines. */
+function codeSpans(text: string): { line: number; target: string }[] {
+  return markdownBody(text).flatMap((line, index) =>
+    [...line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)].map(span => ({ line: index + 1, target: (span[1] ?? '').trim() })))
+}
+
 /** Backticked repository paths in the prose of `text` that do not exist, with their lines. */
 function missingPaths(repo: string, text: string): { line: number; target: string }[] {
-  const missing: { line: number; target: string }[] = []
-  for (const [index, line] of markdownBody(text).entries()) {
-    for (const span of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
-      const target = (span[1] ?? '').trim().replace(/\/$/, '')
-      if (REPO_PATH.test(target) && !exists(repo, target)) missing.push({ line: index + 1, target })
-    }
-  }
-  return missing
+  return codeSpans(text).map(({ line, target }) => ({ line, target: target.replace(/\/$/, '') }))
+    .filter(({ target }) => REPO_PATH.test(target) && !exists(repo, target))
+}
+
+/** Slice 4f (issue #283): the gate prefixes the register spells its ids with (`G1`, `CS`, `DOCS` ...). */
+const RULE_PREFIXES = new Set(ruleIds.map(id => id.slice(0, id.indexOf('-'))))
+
+/** Whether a code span is written as a rule id: a prefix the register uses, or G and a digit, then `-` and lower-case
+ * words joined by `-` (read word by word, so it cannot backtrack). */
+function ruleLike(span: string): boolean {
+  const [prefix = '', ...words] = span.split('-')
+  return (RULE_PREFIXES.has(prefix) || /^G\d$/.test(prefix)) && /^[a-z]/.test(words[0] ?? '') &&
+    words.every(word => /^[a-z0-9]+$/.test(word))
+}
+
+/** The code spans of a page written as a rule id (`G1-scan`) that the register does not hold, with their lines. */
+export function unknownRuleIds(text: string): { line: number; target: string }[] {
+  return codeSpans(text).filter(({ target }) => ruleLike(target) && !ruleIds.includes(target))
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -1102,8 +1118,8 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     }
     if (!checker) {
       findings.push({ line, message: `no checker named "${name}" is registered (docs-guide-checks.ts has ${Object.keys(GUIDE_CHECKS).join(', ')})` })
-    } else if (checker.takes === 'json' && (fence?.info.split(/\s+/)[0] ?? '') !== 'json') {
-      findings.push({ line, message: `doc:check=${name} checks a json block: \`\`\`json doc:check=${name}` })
+    } else if (checker.takes !== 'prose' && (fence?.info.split(/\s+/)[0] ?? '') !== checker.takes) {
+      findings.push({ line, message: `doc:check=${name} checks a ${checker.takes} block: \`\`\`${checker.takes} doc:check=${name}` })
     } else if (checker.takes === 'prose' && fence) {
       findings.push({ line, message: `doc:check=${name} checks the paragraph after a <!-- doc:check=${name} --> marker, not a block` })
     } else if (!snippet.some(({ text }) => text.trim())) {
@@ -1583,6 +1599,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
       ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
     for (const { line, target } of missingPaths(repo, text)) report('DOCS-exists', line, `names a missing path: ${target}`)
+    for (const { line, target } of unknownRuleIds(text)) report('DOCS-exists', line, `names a rule the register does not hold: ${target}`)
   }
   for (const { page, line, target, problem } of linkProblems(repo, current)) {
     violations.push({ rule: 'DOCS-exists', file: page, line, message: `links to ${target}: ${problem}` })

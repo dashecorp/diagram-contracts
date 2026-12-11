@@ -4,22 +4,22 @@
     {
       "id": "G1-scan",
       "summary": "The import scanner fails closed: a file it cannot read, a package, require, a non-literal import(), a specifier not spelled plainly, a path that leaves src/ or does not resolve",
-      "motivatedBy": "README \"What the scanner reads\"; ADR 0002 (no packages); G1 reviews"
+      "motivatedBy": "source-rules.md \"What the scanner reads\"; ADR 0002 (no packages); G1 reviews"
     },
     {
       "id": "G1-source-layout",
       "summary": "Every file under src/ has a place in the source layout",
-      "motivatedBy": "README \"Source layout (what G1 and G2 read)\""
+      "motivatedBy": "source-rules.md \"Source layout (what G1 and G2 read)\""
     },
     {
       "id": "G1-loading",
       "summary": "No dynamic loading names (process, globalThis, eval, Function, createRequire, ...) and no regex literals; main.ts may read process.env and process.argv only",
-      "motivatedBy": "README \"No loading behind the scanner's back\"; three independent reviews"
+      "motivatedBy": "source-rules.md \"No loading behind the scanner's back\"; three independent reviews"
     },
     {
       "id": "G1-manifest-import",
       "summary": "module.ts imports nothing, is never re-exported, and only its module face or main.ts imports it",
-      "motivatedBy": "G3 reads each manifest as one literal (README \"Code shapes G3 and G4 read\")"
+      "motivatedBy": "G3 reads each manifest as one literal (source-rules.md \"Code shapes G3 and G4 read\")"
     },
     {
       "id": "G1-database-import",
@@ -44,7 +44,7 @@
     {
       "id": "G1-cycle",
       "summary": "No cycle of value imports between files",
-      "motivatedBy": "README G1"
+      "motivatedBy": "source-rules.md G1"
     },
     {
       "id": "G1-container",
@@ -54,7 +54,7 @@
     {
       "id": "G2-scan",
       "summary": "The import scanner's refusal (G1-scan), reported by G2",
-      "motivatedBy": "README \"What the scanner reads\""
+      "motivatedBy": "source-rules.md \"What the scanner reads\""
     },
     {
       "id": "G2-builtin",
@@ -64,7 +64,7 @@
     {
       "id": "G2-own-face",
       "summary": "A layer does not import its own component's index.ts",
-      "motivatedBy": "README G2 (going through the face would hide a layer violation)"
+      "motivatedBy": "source-rules.md G2 (going through the face would hide a layer violation)"
     },
     {
       "id": "G2-layer-edge",
@@ -79,7 +79,7 @@
     {
       "id": "G3-manifest-shape",
       "summary": "module.ts is the one manifest literal G3 reads: the accepted shape, no component or event listed twice",
-      "motivatedBy": "README \"Code shapes G3 and G4 read\"; G3 review addition"
+      "motivatedBy": "source-rules.md \"Code shapes G3 and G4 read\"; G3 review addition"
     },
     {
       "id": "G3-manifest-component",
@@ -99,7 +99,7 @@
     {
       "id": "G4-scan",
       "summary": "The import scanner's refusal (G1-scan), reported by G4",
-      "motivatedBy": "README \"What the scanner reads\""
+      "motivatedBy": "source-rules.md \"What the scanner reads\""
     },
     {
       "id": "G4-sql-tag",
@@ -114,7 +114,7 @@
     {
       "id": "G4-sql-unreadable",
       "summary": "SQL the gate cannot analyse fails: ATTACH, PRAGMA, comments, more than one statement, quoted or dynamic identifiers, backslashes, load_extension",
-      "motivatedBy": "README G4 (G4 fails closed on SQL it cannot read)"
+      "motivatedBy": "source-rules.md G4 (G4 fails closed on SQL it cannot read)"
     },
     {
       "id": "G4-table-owner",
@@ -383,8 +383,8 @@
     },
     {
       "id": "DOCS-exists",
-      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit. Fails all.ts",
-      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
+      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit, and every backticked rule id (a gate prefix the register uses, or G and a digit, then a dash and lower-case words) is a rule of the register. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #283 (slice 4f: rule ids named in a current doc)"
     },
     {
       "id": "DOCS-blocks",
