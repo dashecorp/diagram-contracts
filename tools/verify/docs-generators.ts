@@ -158,21 +158,55 @@ function ruleKinds(): string {
 export const CODE_STANDARDS = 'docs/code-standards.md'
 const RULE_REGISTER = 'tools/verify/engine/rule-register.ts'
 const RULE_NOTES = 'tools/verify/config/rule-notes.json'
+const PACKAGE = 'package.json'
+const TSCONFIG = 'tools/verify/tsconfig.json'
+/** What `npm run typecheck` must run for the page to say which compiler options the type check sets. */
+const TYPECHECK = `--noEmit --strict -p ${TSCONFIG}`
 
-/** A table cell: a pipe or a line break would end the cell or the row early, a backslash could escape the next
- * character, and a `<` could open an HTML tag. */
-function cell(text: string): string {
-  return text.replace(/[\\|]/g, char => '\\' + char).replace(/\s+/g, ' ').replace(/</g, '&lt;')
+/** Outside a code span, characters Markdown or HTML would read: `&` and `<` (an entity or a tag), `\` (an escape). */
+const PLAIN_ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '\\': '\\\\' }
+
+/** A table cell. A line break would end the row and a `|` the cell, inside a code span too (GFM removes the
+ * backslash of `\|` there). Outside code spans `&`, `<` and `\` are escaped; inside one they are literal already. A
+ * backtick without its pair opens no span, so then nothing counts as code. */
+export function tableCell(text: string): string {
+  const flat = text.replace(/\s+/g, ' ')
+  const spans = flat.split('`').length % 2 === 1
+  let code = false
+  let out = ''
+  for (const char of flat) {
+    if (char === '`' && spans) code = !code
+    out += char === '|' ? '\\|' : code ? char : PLAIN_ESCAPES[char] ?? char
+  }
+  return out
+}
+
+/** The compiler options the type check turns on: those `tools/verify/tsconfig.json` sets to true, once
+ * `npm run typecheck` is checked to run tsc with that file. */
+function typecheckOptions(repo: string): string[] {
+  const scripts = (readConfigFile(repo, PACKAGE) as { scripts?: Record<string, unknown> }).scripts ?? {}
+  const typecheck = scripts['typecheck']
+  if (typeof typecheck !== 'string' || !typecheck.endsWith(`/tsc.js ${TYPECHECK}`)) {
+    throw new Error(`${PACKAGE}: the typecheck script no longer ends with "/tsc.js ${TYPECHECK}"`)
+  }
+  const options = (readConfigFile(repo, TSCONFIG) as { compilerOptions?: Record<string, unknown> }).compilerOptions ?? {}
+  const enabled = Object.keys(options).filter(name => options[name] === true)
+  if (!enabled.length) throw new Error(`${TSCONFIG}: no compiler option is set to true`)
+  return enabled
 }
 
 /** The whole of docs/code-standards.md: one row per registered rule, its id, gate and kind from the engine's register
- * and its rule and motivation from the repository's rule notes, under a stamp of the sha256 of both files. */
+ * and its rule and motivation from the repository's rule notes, and the type check's options, under a stamp of the
+ * sha256 of its input files (line endings as LF, as the comparison reads them). */
 export function codeStandardsPage(repo: string): string {
   const hash = createHash('sha256')
-  for (const file of [RULE_REGISTER, RULE_NOTES]) hash.update(file + '\0' + readFileSync(path.join(repo, file), 'utf8') + '\0')
+  for (const file of [RULE_REGISTER, RULE_NOTES, PACKAGE, TSCONFIG]) {
+    hash.update(file + '\0' + readFileSync(path.join(repo, file), 'utf8').replace(/\r\n/g, '\n') + '\0')
+  }
   const rules = configuredRules(validateRuleNotes(readConfigFile(repo, RULE_NOTES), ruleIds))
+  const options = typecheckOptions(repo).map(name => `\`${name}\``)
   return ['---', 'title: Code standards', 'kind: reference', 'status: current', 'owner: lead',
-    'generated_by: tools/verify/docs-standard.ts', `describes: [${RULE_REGISTER}, ${RULE_NOTES}]`,
+    'generated_by: tools/verify/docs-standard.ts', `describes: [${RULE_REGISTER}, ${RULE_NOTES}, ${PACKAGE}, ${TSCONFIG}]`,
     'enforced_by: [DOCS-blocks, DOCS-current]', '---', '',
     '# Code standards', '',
     generatedFromInputs('tools/verify/docs-standard.ts', hash.digest('hex')), '',
@@ -183,6 +217,9 @@ export function codeStandardsPage(repo: string): string {
     ruleKinds() + ' A `design` rule holds good design or trustworthy evidence for any team; a `worker` rule is a guard ' +
       'rail for the DeepSeek worker (D19).', '',
     '| Rule id | Gate | Kind | Rule | Motivated by |', '|---|---|---|---|---|',
-    ...rules.map(rule => `| \`${rule.id}\` | ${rule.gate} | ${rule.kind} | ${cell(rule.summary)} | ${cell(rule.motivatedBy)} |`),
+    ...rules.map(rule => `| \`${rule.id}\` | ${rule.gate} | ${rule.kind} | ${tableCell(rule.summary)} | ${tableCell(rule.motivatedBy)} |`),
+    '', '## Type check (G7)', '',
+    `\`npm run typecheck\` runs tsc ${TYPECHECK.replace(TSCONFIG, `\`${TSCONFIG}\``)}, outside all.ts. That file sets ` +
+      `${options.slice(0, -1).join(', ')} and ${options.at(-1) ?? ''} to true.`,
     ''].join('\n')
 }

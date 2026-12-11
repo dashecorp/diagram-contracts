@@ -164,12 +164,12 @@
     {
       "id": "G8-flow-log-writer",
       "summary": "No test imports main.ts's flow log writer, by name or with *",
-      "motivatedBy": "G5 evidence: the recorder, not the test, writes the flow log (D46)"
+      "motivatedBy": "G5 evidence: the recorder, not the test, writes the flow log (D46); design, not worker, because it keeps the evidence honest (D52)"
     },
     {
       "id": "G8-test-reads-only",
       "summary": "A test reaches no file writer: node:fs only by name and only its readers, no other built-in or package, plain relative imports from src/, test/ and two verify tools, node:test's test only called, no declare, dynamic import, process, globalThis, require, getBuiltinModule or JSON, every file under test/ a regular .ts file",
-      "motivatedBy": "G5 evidence (D46); G5 reviews R1, N1, N2, P2-A to P2-H"
+      "motivatedBy": "G5 evidence (D46); G5 reviews R1, N1, N2, P2-A to P2-H; design, not worker, because it keeps the evidence honest (D52)"
     },
     {
       "id": "CS-layout",
@@ -213,7 +213,7 @@
     },
     {
       "id": "CS-file-types",
-      "summary": "Commons and the factories name no file or network type: only Library/Main.cs writes the flow log",
+      "summary": "Commons and the factories name no file or network type: only Library/Main.cs writes the flow log, and it is the one file in src/ that may name File, Directory and Path (with CS-builtin)",
       "motivatedBy": "D50; J07-4 lead review F1"
     },
     {
@@ -244,7 +244,7 @@
     {
       "id": "CS-test-reads-only",
       "summary": "A C# test only reads files (File.ReadAllText, File.Exists, Path.Combine, Path.GetTempPath; the support also its log directory): no other file type, process, environment, reflection, P/Invoke, or System or Microsoft name outside the allowed namespaces",
-      "motivatedBy": "D50 (G8-test-reads-only's twin); J07-4"
+      "motivatedBy": "D50 (G8-test-reads-only's twin); J07-4; design, not worker, because it keeps the evidence and the sandbox honest (D52)"
     },
     {
       "id": "PARITY-unreadable",
@@ -378,7 +378,7 @@
     },
     {
       "id": "DOCS-current",
-      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision whose enforced_by names only rule ids CI fails on or tests by file and title, a reference stamped by a configured generator whose exact --check runs as a live ci.yml step (neither it nor its job has an if: or continue-on-error:; for docs-standard.ts itself, the live all.ts step that runs it), or a hand-written reference with at least one verified-by marker (DOCS-verified holds each block). Fails all.ts. In CI each named test must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
+      "summary": "A doc is current only when its kind has a drift mechanism in CI: a contract whose every diagram a gate fails on (flows only as pilots), a decision whose enforced_by names only rule ids CI fails on or tests by file and title, a reference stamped by a configured generator whose exact --check runs as a live ci.yml step (neither it nor its job has an if: or continue-on-error:; for a page docs-standard.ts writes whole, also the live all.ts step, which compares every line of it), or a hand-written reference with at least one verified-by marker (DOCS-verified holds each block). Fails all.ts. In CI each named test must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
       "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #250 (slice 2b: test evidence from the CI run); issue #271 (slice 4a: verified hand-written references); issue #275 (slice 4c: the Docs Standard's own pages kept current by all.ts)"
     },
     {
