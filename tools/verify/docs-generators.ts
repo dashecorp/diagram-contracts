@@ -6,6 +6,11 @@ import { loadFlows } from './engine/flows.ts'
 import { validateRuleNotes } from './engine/policy-data.ts'
 import { configuredKind, configuredRules, ruleIds } from './engine/rule-register.ts'
 
+// Slice 4b (issue #273): the scenario coverage reads Node test titles with the parity gate's reader, which loads the
+// reviewed TypeScript compiler. A standalone copy of the docs tools without it (generated-blocks.test.ts) still runs:
+// there the import fails, and only a scenario-coverage block would fail, with that error as its generator's failure.
+const coverage = await import('./scenario-coverage.ts').catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
+
 export const projectSourceLink = /^https?:\/\/github\.com\/[^/]+\/library-modular-monolith\//i
 
 const readDomainPolicy = record({
@@ -143,5 +148,10 @@ export const generators = new Map<string, (repo: string) => string>([
     const { minimumCoverage, mutations } = readDomainPolicy(readConfigFile(repo, file), file)
     const scenarios = mutations.map(({ scenario, label }) => `${label} (${scenario.split(/[:/]/)[0]})`)
     return `Each Node domain file needs ${minimumCoverage}% line coverage. The ${scenarios.length} patron policy checks cover ${scenarios.join(', ')}.`
+  }],
+  // Slice 4b (issue #273): the Java reference's "Covered by" table, from the test titles that cite each scenario.
+  ['scenario-coverage', repo => {
+    if (coverage instanceof Error) throw coverage
+    return coverage.coverageTable(coverage.scenarioCoverage(repo))
   }],
 ])

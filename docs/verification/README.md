@@ -263,8 +263,24 @@ which test holds the statement; whether the test really asserts it is for review
 `x.test.ts.txt` so CI never runs it in place). [Reading a flow recording](flow-recordings.md) is the first current
 reference: its two G5 commands are `doc:ci` lines (`--app node=full` in the check job, `--app dotnet=full` in the
 dotnet job) and each statement ends with the `flows.test.ts` (or app) test that asserts it. Other hand-written
-references stay `draft` until each block is verified. An
-illustration is never current. A working paper (a plan, review, experiment or security
+references stay `draft` until each block is verified.
+
+**The Java reference's coverage (issue #273, slice 4b).** [Java reference](../java-reference/README.md) is current:
+its hand-written scenario table follows a `<!-- doc:check=scenario-table -->` marker, so the checker holds it (rows
+S1, S2, ... in order, each with its header's cells, and no Node or C# test title citing a scenario the table lacks)
+and it needs no marker of its own. Under it, the `scenario-coverage` generated block lists, per scenario, the tests
+that cite it: a test cites a scenario when its title starts with the id, alone or among other ids before the first
+`: ` (`S18/S19/F2: ...`), and `S4-S12` cites each id in it. Node titles are read as the parity gate reads them, C#
+DisplayNames as literals ([scenario-coverage.ts](../../tools/verify/scenario-coverage.ts)). A scenario no title cites
+shows `none`. A stale block, or a title citing a scenario the table lacks, fails all.ts (`DOCS-blocks`), and the
+evidence step requires every Node test the block lists passed in the Tests step's JUnit report (`DOCS-blocks`). C#
+tests are listed but not proven one by one: the dotnet job writes no JUnit report, and its Test step fails unless every
+C# test passed and none was skipped, at the count in `tools/verify/expected-tests.json`. The findings F1 to F14 moved
+to a dated record, [findings.md](../java-reference/findings.md) (`historical`). Fixtures:
+[fixtures/scenario-coverage](../../tools/verify/fixtures/scenario-coverage) (its test files are stored as `.txt` so CI
+never runs or builds them in place).
+
+An illustration is never current. A working paper (a plan, review, experiment or security
 review) is `draft` while open and `historical` once closed, and never current. In a current page, every relative link
 and every backticked path under `apps/`, `tools/`, `docs/` or `scripts/` must exist (`DOCS-exists`); code blocks are
 not read.
@@ -320,6 +336,7 @@ the generator. Keep blocks separate.
 - `architecture-flows` counts the sequence diagrams and their pilot flags using the G5 reader.
 - `domain-policy` reads the coverage threshold and mutation scenarios from the policy used by G7.
 - `worker-evidence` writes the root README's evidence sentence from the job records (see [Docs Standard](#docs-standard)).
+- `scenario-coverage` lists the tests whose titles cite each scenario of the Java reference (see [Docs Standard](#docs-standard)).
 
 Run `node tools/verify/generated-blocks.ts --write` after changing those inputs. It rewrites stale
 blocks in place and exits with an error if findings remain. Its own CI step only reports; all.ts fails on a stale

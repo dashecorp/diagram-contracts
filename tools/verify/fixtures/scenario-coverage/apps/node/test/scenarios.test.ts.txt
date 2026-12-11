@@ -1,0 +1,9 @@
+// Fixture for issue #273: renamed to scenarios.test.ts in a copy; its titles are read, never run.
+import test from 'node:test'
+
+test('S1: one scenario', () => {})
+test('S1/S2: two scenarios', () => {})
+test('F1/S2-S3: a range of scenarios after a finding', () => {})
+test('S2: another test of one scenario', () => {})
+test('J07-3: no scenario', () => {})
+test('S-10: a review id, not a scenario', () => {})

@@ -1,0 +1,4 @@
+// Fixture for issue #273: renamed to x.test.ts in a copy, never run in place.
+import test from 'node:test'
+
+test('passes', () => {})

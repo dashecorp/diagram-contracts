@@ -6,6 +6,8 @@
 // contract reader the gates use (contracts.ts). docs-standard.ts (all.ts) reads only each checker's name and what it
 // takes; the checks run in the Tests step through docs-guides.ts. A verifier module never imports app code
 // (production-dependencies.test.ts), so the test file that runs the steps hands newEvent() in as AppCode.
+// Slice 4b (issue #273) adds `scenario-table`: the Java reference's scenario table against the test titles that cite
+// its scenarios (scenario-coverage.ts).
 // Plain Node, no package (ADR 0002).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
@@ -208,8 +210,40 @@ async function contractMarkers({ repo, doc, line, lines }: CheckInput): Promise<
   return problems.length ? problems.join('\n') : undefined
 }
 
+/** The cells of a table row, split at each `|` that is not escaped (`\|` stays in its cell). */
+function tableCells(text: string): string[] {
+  return text.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim())
+}
+
+/** Slice 4b (issue #273): the hand-written scenario table of the Java reference. Its rows are S1, S2, ... in order,
+ * each with as many cells as its header, and every scenario a Node or C# test title cites is a row, read as the
+ * scenario-coverage generator reads the titles (scenario-coverage.ts), so no test cites a scenario the page lacks. */
+async function scenarioTable({ repo, line, lines }: CheckInput): Promise<string | undefined> {
+  const { citingTests, unlistedCitations } = await import('./scenario-coverage.ts')
+  const [header, delimiter, ...rows] = lines
+  if (!header || !delimiter || !header.text.trimStart().startsWith('|') ||
+    !tableCells(delimiter.text).every(cell => /^:?-+:?$/.test(cell))) {
+    return `line ${line}: the marker is not followed by a table with a header and a delimiter row`
+  }
+  const width = tableCells(header.text).length
+  const problems: string[] = []
+  const ids = rows.map(row => tableCells(row.text)[0] ?? '')
+  for (const row of rows) {
+    const cells = tableCells(row.text).length
+    if (cells !== width) problems.push(`line ${row.line}: the row has ${cells} cells, its header ${width}`)
+  }
+  const expected = ids.map((_, index) => `S${index + 1}`)
+  if (!rows.length) problems.push(`line ${header.line}: the scenario table has no row`)
+  else if (ids.join() !== expected.join()) {
+    problems.push(`line ${header.line}: the rows are ${ids.join(', ')}; the scenarios are numbered in order, ${expected[0]} to ${expected.at(-1)}`)
+  }
+  problems.push(...unlistedCitations(ids, citingTests(repo)))
+  return problems.length ? problems.join('\n') : undefined
+}
+
 /** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
 export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
   'event-envelope': { takes: 'json', check: eventEnvelope },
+  'scenario-table': { takes: 'prose', check: scenarioTable },
 }

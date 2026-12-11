@@ -6,11 +6,16 @@
 // the same report, so a runner that skips a step, or a step that failed, fails here too.
 // Slice 4a (issue #271): each verified-by marker of a draft or current hand-written reference names a test that must
 // be passed in the same report, so a reference's statement is held by a test that ran.
+// Slice 4b (issue #273): each Node test a generated scenario-coverage block lists (scenario-coverage.ts) must be passed
+// in the same report, so the Java reference's "Covered by" table names only Node tests that ran and passed.
 // Plain Node, no package (ADR 0002).
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { decisionTests, GUIDE_RUNNER, guideSteps, referenceTests, singleOption, type DecisionTest, type DocsViolation } from './docs-standard.ts'
+import { markdownBody } from './docs-check.ts'
+import { decisionTests, GUIDE_RUNNER, guideSteps, referenceTests, singleOption, standardPages, type DecisionTest,
+  type DocsViolation } from './docs-standard.ts'
+import { COVERAGE_BLOCK, listedNodeTests, scenarioCoverage } from './scenario-coverage.ts'
 
 export type Outcome = 'passed' | 'skipped' | 'todo' | 'failed'
 
@@ -52,25 +57,24 @@ export function junitOutcomes(xml: string, repo: string): Map<string, Outcome[]>
   return outcomes
 }
 
-/** A test that must have passed: one a current decision names, a guide step (`step`) the runner defines, or one a
- * reference's verified-by marker names (`marker`). */
-export type ProvenTest = DecisionTest & { step?: true; marker?: true }
+/** A test that must have passed: one a current decision names, a guide step (`step`) the runner defines, one a
+ * reference's verified-by marker names (`marker`), or a Node test a scenario-coverage block lists (`coverage`). */
+export type ProvenTest = DecisionTest & { step?: true; marker?: true; coverage?: true }
 
 /** Each named test that the report does not show as passed: absent, or any run of it skipped, todo or failed. */
 export function evidenceProblems(named: ProvenTest[], outcomes: Map<string, Outcome[]>): DocsViolation[] {
   const problems: DocsViolation[] = []
-  for (const { doc, line, file, title, step, marker } of named) {
+  for (const { doc, line, file, title, step, marker, coverage } of named) {
     const runs = outcomes.get(`${file} > ${title}`) ?? []
     const bad = runs.find(outcome => outcome !== 'passed')
-    const message = marker
-      ? !runs.length ? `a verified-by marker names a test this run's report does not hold (not run, renamed, or a test with subtests): ${file} > ${title}`
-        : bad ? `a verified-by marker names a test this run reports as ${bad}, not passed: ${file} > ${title}` : undefined
-      : step
+    const names = marker ? 'a verified-by marker names a test' : coverage ? `the ${COVERAGE_BLOCK} block lists a Node test` : 'names a test'
+    const message = step
       ? !runs.length ? `this run's report does not hold the guide step (not run by ${file}): ${title}`
         : bad ? `this run reports the guide step as ${bad}, not passed: ${title}` : undefined
-      : !runs.length ? `names a test this run's report does not hold (not run, renamed, or a test with subtests): ${file} > ${title}`
-        : bad ? `names a test this run reports as ${bad}, not passed: ${file} > ${title}` : undefined
-    if (message) problems.push({ rule: marker ? 'DOCS-verified' : step ? 'DOCS-guide' : 'DOCS-current', file: doc, line, message })
+      : !runs.length ? `${names} this run's report does not hold (not run, renamed, or a test with subtests): ${file} > ${title}`
+        : bad ? `${names} this run reports as ${bad}, not passed: ${file} > ${title}` : undefined
+    const rule = marker ? 'DOCS-verified' : coverage ? 'DOCS-blocks' : step ? 'DOCS-guide' : 'DOCS-current'
+    if (message) problems.push({ rule, file: doc, line, message })
   }
   return problems
 }
@@ -85,22 +89,38 @@ export function markerTests(repo: string): ProvenTest[] {
   return referenceTests(repo).map(test => ({ ...test, marker: true }))
 }
 
+/** The opening marker of a scenario-coverage block (COVERAGE_BLOCK), as generated-blocks.ts reads it. */
+const COVERAGE_MARKER = /^ {0,3}<!-- generated:scenario-coverage -->[ \t]*$/
+
+/** Every Node test a scenario-coverage block lists, once per page that holds the block (at its opening marker). The
+ * tests come from the generator itself; a block that differs from it already fails all.ts (DOCS-blocks). */
+export function coverageTests(repo: string): ProvenTest[] {
+  const holders = standardPages(repo).flatMap(doc => {
+    const at = markdownBody(readFileSync(path.join(repo, doc), 'utf8')).findIndex(line => COVERAGE_MARKER.test(line))
+    return at < 0 ? [] : [{ doc, line: at + 1 }]
+  })
+  if (!holders.length) return []
+  const tests = listedNodeTests(scenarioCoverage(repo))
+  return holders.flatMap(({ doc, line }) => tests.map(({ file, title }) => ({ doc, line, file, title, coverage: true as const })))
+}
+
 /** The lines the CI step prints: one per problem and a count. An empty report is a problem in itself. */
 export function evidenceReport(repo: string, xml: string): { lines: string[]; exitCode: number } {
   const outcomes = junitOutcomes(xml, repo)
   const named = decisionTests(repo)
   const steps = guideTests(repo)
   const markers = markerTests(repo)
-  const problems = evidenceProblems([...named, ...steps, ...markers], outcomes)
+  const coverage = coverageTests(repo)
+  const problems = evidenceProblems([...named, ...steps, ...markers, ...coverage], outcomes)
   const lines = problems.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
   const cases = [...outcomes.values()].reduce((sum, runs) => sum + runs.length, 0)
   if (cases === 0) lines.push('DOCS evidence: the report holds no test case; was it written by the Tests step?')
-  lines.push(`DOCS evidence: ${problems.length} problem(s) for ${named.length} named test(s), ${steps.length} guide step(s) and ` +
-    `${markers.length} verified-by marker(s) in ${cases} reported test case(s)`)
+  lines.push(`DOCS evidence: ${problems.length} problem(s) for ${named.length} named test(s), ${steps.length} guide step(s), ` +
+    `${markers.length} verified-by marker(s) and ${coverage.length} scenario test(s) in ${cases} reported test case(s)`)
   return { lines, exitCode: problems.length || cases === 0 ? 1 : 0 }
 }
 
-/** `--junit <report>`: the named tests, guide steps and verified-by markers against a node:test JUnit report. Exit 1 on any problem, 2 on misuse. */
+/** `--junit <report>`: the named tests, guide steps, verified-by markers and listed scenario tests against a node:test JUnit report. Exit 1 on any problem, 2 on misuse. */
 if (import.meta.main) {
   const junit = singleOption('--junit', 'Usage: node tools/verify/docs-evidence.ts --junit <node:test JUnit report>')
   if (junit !== undefined) {

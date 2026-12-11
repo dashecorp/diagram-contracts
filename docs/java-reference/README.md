@@ -1,27 +1,25 @@
 ---
 title: Java reference — scenarios and findings
 kind: reference
-status: draft
+status: current
 owner: lead
-describes: [apps/node/test, apps/dotnet/tests/Library.Tests]
-updated: reviewed 2026-11-26 (fact-checked against the source)
+describes: [apps/node/test/catalogue, apps/node/test/flows, apps/node/test/lending, apps/dotnet/tests/Library.Tests/Scenarios, apps/dotnet/tests/Library.Tests/Flows, tools/verify/scenario-coverage.ts]
+enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
+updated: 2026-12-11 (slice 4b, issue #273; scenarios fact-checked against the source on 2026-11-26)
 source: ddd-by-examples/library @ 5225ff7 (read only; nothing was built or run)
 ---
 
 # Java reference
 
-The original is the specification. Paths below are relative to
-`src/main/java/io/pillopl/library/` (main), `src/test/groovy/io/pillopl/library/` (unit specs) and
-`src/integration-test/groovy/io/pillopl/library/` (integration tests, marked IT). Java packages map
-to port folders one to one (`lending/patron/model` → `apps/node/src/lending/patron/domain`); Vavr's
-`Either`/`Try` become `Result` unions; H2 becomes `node:sqlite`; Spock becomes `node:test`; ArchUnit
-becomes gates G1 and G2.
+[Covered by](#covered-by) lists the Node and C# tests that cite each scenario below. CI fails when a test cites a
+scenario the table does not list, when the table's ids are not S1, S2, ... in order, and when the coverage table
+differs from the test titles. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: the scenario-table check refuses rows out of order, a row with the wrong number of cells and a test citing a scenario the table lacks --> <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a stale scenario-coverage block fails all.ts, and a test citing an unlisted scenario fails its generator -->
 
 ## Scenarios the port must reproduce
 
-The owner approves this table before a module is ported. Each Node test names its source.
+<!-- doc:check=scenario-table -->
 
-| # | Source | Scenario | Expected in the port |
+| # | Java source (roots in [findings](findings.md)) | Scenario | Expected in the port |
 |---|---|---|---|
 | S1 | `catalogue/BookTitleAuthorISBNTest` | Title and author non-empty; ISBN matches `^\d{9}[\d\|X]$` | Invalid input rejected, **including whitespace-only** title or author (F13) and an ISBN ending in `\|` (F14) |
 | S2 | `catalogue/AddBookToCatalogueTest` | Instance for an unknown ISBN | Rejection |
@@ -50,29 +48,94 @@ The owner approves this table before a module is ported. Each Node test names it
 | S25 | new | Two SQLite dispatchers compete for the lending writer | The contender receives `SQLITE_BUSY`, retries, and completes duplicate-hold compensation |
 | S26 | new | Outbox crash points | Re-delivered; no double effect |
 
+## Covered by
+
+A test covers a scenario when its title starts with the scenario's id, alone or among other ids before the first
+colon (`S18/S19/F2: ...`); a range such as `S4-S12` covers each id in it. Node titles are read from
+`apps/node/test`, C# DisplayNames from `apps/dotnet/tests/Library.Tests`. A scenario that no title cites shows
+`none`. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a title cites the scenario ids before its colon, a range covers each id in it, and a scenario no title cites shows none -->
+
+The table between the markers is generated, and all.ts fails when it differs from the test titles. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a stale scenario-coverage block fails all.ts, and a test citing an unlisted scenario fails its generator -->
+
+In CI, every Node test the table lists must have passed in the Tests step's own JUnit report: a listed test that
+failed, was skipped or did not run fails the evidence step. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: a Node test the scenario-coverage block lists that failed, was skipped or did not run fails the evidence step -->
+
+The C# tests are listed by their DisplayName but are not checked one by one: the dotnet job writes no JUnit report,
+and the evidence step reads only the Node one. The dotnet job's Test step fails unless its summary says the run
+passed with every test succeeded, none failed and none skipped, at the exact count in
+`tools/verify/expected-tests.json`. <!-- verified-by: tools/verify/scenario-coverage.test.ts > slice 4b: the dotnet job passes only when every C# test passed and none was skipped; the evidence step reads only the Node report -->
+
+<!-- generated:scenario-coverage -->
+| Scenario | Test title | Node test | C# test |
+|---|---|---|---|
+| **S1** | S1: adding a book persists it | `apps/node/test/catalogue/catalogue.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/CatalogueTests.cs` |
+| **S1** | S1: an invalid ISBN is rejected | `apps/node/test/catalogue/catalogue.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/CatalogueTests.cs` |
+| **S1** | S1: a blank title or author is rejected | `apps/node/test/catalogue/catalogue.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/CatalogueTests.cs` |
+| **S2** | S2: adding an instance stores it with its type and branch | `apps/node/test/catalogue/catalogue.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/CatalogueTests.cs` |
+| **S2** | S2: an unknown copy type is rejected without adding an instance | `apps/node/test/catalogue/catalogue.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/CatalogueTests.cs` |
+| **S2** | S2: an instance for an unknown ISBN is rejected | `apps/node/test/catalogue/catalogue.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/CatalogueTests.cs` |
+| **S3** | S3/F6: a copy added to the catalogue becomes available in lending at the branch it was added to | `apps/node/test/flows/add-book-instance.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/AddBookInstanceTests.cs` |
+| **S3** | S3: BookInstanceAddedToCatalogue stores an available copy at the event branch | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S4** | S4/F1: a rejected hold changes no state anywhere | `apps/node/test/flows/place-on-hold.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs` |
+| **S4** | S4/F1: a regular patron cannot hold a restricted book | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S4** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S5** | S5/S16: a hold leaves the patron holding it, the book on hold by that patron, and the sheet showing it active | `apps/node/test/flows/place-on-hold.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs` |
+| **S5** | S5: a researcher can hold a circulating book | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S5** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S6** | S6: a regular patron with five holds cannot hold another book | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S6** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S6** | S6/R1: a researcher with five holds can hold another book | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S7** | S7: two overdue checkouts at the book branch block a hold | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S7** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S8** | S8: overdue checkouts at another branch do not block a hold | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S8** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S9** | S9: a regular patron cannot place an open ended hold | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S9** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S10** | S10: a researcher can place an open ended hold | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S10** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S11** | S11: a close ended hold of N days ends N days after it starts | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S11** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S11** | S11: holdDays must be a whole number of at least one | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S11** | S11/R6: a holdDays whose till would leave the safe-integer range is a ValidationError on holdDays | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S12** | S12: the hold that makes exactly five also reaches the maximum | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S12** | S4-S12: policies run in order and the first rejection wins | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S13** | none | none | none |
+| **S14** | none | none | none |
+| **S15** | none | none | none |
+| **S16** | S5/S16: a hold leaves the patron holding it, the book on hold by that patron, and the sheet showing it active | `apps/node/test/flows/place-on-hold.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/PlaceOnHoldTests.cs` |
+| **S16** | S16: BookPlacedOnHold puts an available copy on hold until the event till | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S17** | S17/F2: BookHoldCanceled releases the book only when the holder cancels | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S17** | S17/F2: BookHoldExpired releases the book only when the holder expires | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S17** | S17/F2: BookCheckedOut and BookReturned follow only the holding patron | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S18** | S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled | `apps/node/test/flows/duplicate-hold.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/DuplicateHoldTests.cs` |
+| **S18** | S18: a redelivered BookPlacedOnHold publishes BookDuplicateHoldFound exactly once | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S18** | S18: a repeat hold by the same patron publishes nothing | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S19** | S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled | `apps/node/test/flows/duplicate-hold.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/DuplicateHoldTests.cs` |
+| **S19** | S19: real path duplicate holds are compensated for the second patron | `apps/node/test/lending/patron.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingPatronTests.cs` |
+| **S19** | W9/S19: handler events carry the cause's correlation id and event id | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S19** | S19/G10: a duplicate hold naming an unknown second patron publishes and saves nothing | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S19** | S19/G10: a duplicate hold naming a second patron without that hold publishes and saves nothing | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S19** | S19/G12: the compensation saves the second patron one version up | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S20** | S20/F10: saving from a stale version throws AggregateRootIsStale and keeps the stored version | `apps/node/test/lending/book.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingBookTests.cs` |
+| **S21** | none | none | none |
+| **S22** | S22/N4: a late expiry does not reopen a checked-out hold | `apps/node/test/lending/dailysheet-transitions.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22/N4: an overdue registration after a return changes nothing | `apps/node/test/lending/dailysheet-transitions.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22: a placed hold is an active row with its end | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22: a canceled hold is canceled, and only that patron's row changes | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22: an expired hold is expired | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22: a checkout closes the hold as checked out and opens a checkout row | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22: a returned checkout is returned | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22/F5: an overdue checkout is marked once; a second registration changes nothing | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22/F4: an event for a hold the sheet does not have changes nothing | `apps/node/test/lending/dailysheet.test.ts` | `apps/dotnet/tests/Library.Tests/Scenarios/LendingDailySheetTests.cs` |
+| **S22** | S22/W10: the sheet lists holds and checkouts by book id, then patron id | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S22** | S22/R3: a hold placed again after a cancel is active again with the new till and branch | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S22** | S22/G9: a stored hold or checkout status outside its set is a RowShapeError | none | `apps/dotnet/tests/Library.Tests/Scenarios/LendingGapTests.cs` |
+| **S23** | none | none | none |
+| **S24** | none | none | none |
+| **S25** | S25: a competing SQLite dispatcher gets busy and completes duplicate-hold compensation on retry | `apps/node/test/flows/duplicate-hold.test.ts` | `apps/dotnet/tests/Library.Tests/Flows/DuplicateHoldTests.cs` |
+| **S26** | none | none | none |
+<!-- /generated:scenario-coverage -->
+
 ## Findings
 
-From reading the code; the Java was not run. "Confirmed" means the code shows it directly; "likely"
-means the outcome depends on runtime behaviour. Each finding gets a port test for the intended
-behaviour, and all are fixed (decision D5).
-
-| # | Finding | Where | Status |
-|---|---|---|---|
-| F1 | A policy rejection probably fails instead of returning a rejection: the patron repository has no case for `BookHoldFailed`, `BookCheckingOutFailed` or `BookHoldCancelingFailed`, so Vavr's `Match` throws before anything is published | `lending/patron/infrastructure/PatronDatabaseEntity.java:38-49`, `PatronsDatabaseRepository.java:42-45` | Confirmed by reading |
-| F2 | After a duplicate hold, cancelling the second patron's hold makes the book **available** although the first patron still holds it: `findBookOnHold` ignores the patron id, and `BookOnHold`'s handlers never check the patron | `lending/book/infrastructure/BookDatabaseRepository.java:140-146`, `lending/book/model/BookOnHold.java:50-69` | Confirmed by reading |
-| F3 | Open-ended holds fail: the hold's end is `null`, but the hold table's `till` is `NOT NULL` (hit first), `BookOnHold.holdTill` is non-null and the profile read model calls `.toInstant()` on it | `create_patron_db.sql:3`, `BookOnHold.java:34-35`, `PatronProfileReadModel.java:51-53` | Confirmed; exact failure point runtime-dependent |
-| F4 | The daily sheet's `BookHoldCanceled` handler has no `@EventListener`, so it never runs; the `BookReturned` fallback insert names a column that does not exist and writes status `CHECKEDOUT` | `lending/dailysheet/infrastructure/SheetsReadModel.java:113, 174-183` | Confirmed |
-| F5 | Nothing triggers expiring holds or registering overdue checkouts, and a second run would register the same overdue checkout again | `lending/patron/application/hold/ExpiringHolds.java`, `.../checkout/RegisteringOverdueCheckout.java` | Confirmed |
-| F6 | Catalogue's event probably never reaches Lending (sibling Spring contexts), and new lending copies get a random branch | `LibraryApplication.java:16-20`, `lending/book/application/CreateAvailableBookOnInstanceAddedEventHandler.java:24-27` | Likely |
-| F7 | A rejected hold or cancel returns **500** in practice (because of F1); if F1 were fixed it would return 200/204. The checkouts collection's self link points to holds | `lending/patronprofile/web/PatronProfileController.java:89, 112, 120` | Confirmed by reading |
-| F8 | No command produces `BookReturned`, and checkout has no HTTP route | — | Confirmed |
-| F9 | Three of the six hexagonal ArchUnit rules target a `ui` package that does not exist (the web package is `web`), so they check nothing | `lending/architecture/LendingHexagonalArchitectureTest.java:34-67` (test tree) | Confirmed |
-| F10 | Only Book is versioned, and `AggregateRootIsStale` is never handled or retried | `lending/book/infrastructure/BookDatabaseRepository.java:51-91` | Confirmed |
-| F11 | `MaximumNumberOhHoldsReached` typo; it is also emitted for researchers; the README says "more than two" overdue checkouts (the code rejects at two) and "title and price" (no price exists) | `lending/patron/model/PatronEvent.java:92`, original `README.md:41, 53` | Confirmed |
-| F12 | Commands carry `timestamp` and `libraryId` that the services ignore; durations use `Instant.now()` | `lending/patron/application/hold/PlaceOnHoldCommand.java:29-34` | Confirmed |
-| F13 | A whitespace-only title or author is accepted: `isEmpty()` runs before `trim()` | `catalogue/Book.java:33, 47` | Confirmed |
-| F14 | An ISBN ending in `\|` is accepted: inside the character class of `^\d{9}[\d\|X]$` the `\|` is a literal pipe, not an alternative | The ISBN pattern quoted in S1 | Confirmed by reading the pattern; the port rejects it (found in the J06 review, round 3; approved by the owner with the J06 merge, #28) |
-
-A straight port would copy these into a new codebase with green tests. In the port, the enforced
-event contract would catch F4 at start-up (G3), and the final-state assertions of the flow tests
-would catch F2 and F6 (G5).
+[Findings in the Java original, 2026-11-26](findings.md)

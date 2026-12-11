@@ -113,7 +113,7 @@ test('slice 2b: only current decisions name tests to prove; drafts and other kin
     assert.deepEqual(evidenceReport(root, xml), {
       lines: [
         "DOCS docs/adr/current.md:6: names a test this run's report does not hold (not run, renamed, or a test with subtests): apps/node/test/y.test.ts > b",
-        'DOCS evidence: 1 problem(s) for 2 named test(s), 0 guide step(s) and 0 verified-by marker(s) in 1 reported test case(s)',
+        'DOCS evidence: 1 problem(s) for 2 named test(s), 0 guide step(s), 0 verified-by marker(s) and 0 scenario test(s) in 1 reported test case(s)',
       ],
       exitCode: 1,
     })
@@ -164,7 +164,7 @@ test('slice 4a: a verified-by marker whose test failed, was skipped or did not r
         'DOCS docs/ref.md:13: a verified-by marker names a test this run reports as failed, not passed: tools/verify/x.test.ts > breaks',
         'DOCS docs/ref.md:15: a verified-by marker names a test this run reports as skipped, not passed: tools/verify/x.test.ts > skips itself',
         "DOCS docs/ref.md:17: a verified-by marker names a test this run's report does not hold (not run, renamed, or a test with subtests): tools/verify/x.test.ts > absent",
-        'DOCS evidence: 3 problem(s) for 0 named test(s), 0 guide step(s) and 4 verified-by marker(s) in 3 reported test case(s)',
+        'DOCS evidence: 3 problem(s) for 0 named test(s), 0 guide step(s), 4 verified-by marker(s) and 0 scenario test(s) in 3 reported test case(s)',
       ],
       exitCode: 1,
     })
