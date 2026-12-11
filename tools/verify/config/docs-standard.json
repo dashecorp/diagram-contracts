@@ -7,9 +7,12 @@
       "status": "draft",
       "owner": "lead",
       "describes": [
-        "apps",
-        "tools/verify",
-        "docs"
+        "package.json",
+        "apps/node/src/main.ts",
+        "apps/dotnet/src/Library/Main.cs",
+        "tools/verify/all.ts",
+        "tools/verify/dotnet-build-files.ts",
+        "tools/verify/expected-tests.json"
       ]
     },
     "PRINCIPLES.md": {
@@ -18,8 +21,13 @@
       "status": "draft",
       "owner": "lead",
       "describes": [
-        "starter",
-        "docs/adr"
+        "starter/README.md",
+        "docs/adr/0001-modular-monolith.md",
+        "docs/adr/0002-zero-third-party-dependencies.md",
+        "docs/adr/0004-diagrams-are-the-contract.md",
+        "docs/adr/0005-ai-worker-under-review.md",
+        "docs/adr/0006-runtime-safety.md",
+        "docs/verification/flow-recordings.md"
       ]
     }
   },

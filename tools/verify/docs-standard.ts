@@ -2,7 +2,7 @@
 // a mechanism that keeps it from drifting. The rules run in all.ts and fail it, unlike the report-only DOCS scripts.
 // Plain Node, no package (ADR 0002).
 import { readFileSync } from 'node:fs'
-import path from 'node:path'
+import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts } from './contracts.ts'
 import { docsPages, entryAt, markdownBody } from './docs-check.ts'
@@ -104,6 +104,17 @@ function entryInside(repo: string, relative: string) {
     if (!entry || entry.isSymbolicLink()) return undefined
   }
   return entry
+}
+
+const NORMAL_FORM = 'relative, no `.` or `..` segment, no `//`, no trailing `/`'
+
+/** Whether a path a doc names is written one way only, so declared scope compares it as a plain string prefix:
+ * `posix.normalize` leaves it unchanged, it is relative, and it has no `.` or `..` segment and no trailing slash
+ * (the repository writes directories without one). */
+function normalPath(value: string): boolean {
+  const segments = value.split('/')
+  return posix.normalize(value) === value && !value.startsWith('/') &&
+    segments.every(segment => segment !== '' && segment !== '.' && segment !== '..')
 }
 
 function exists(repo: string, relative: string): boolean {
@@ -337,11 +348,15 @@ function fieldProblems(repo: string, page: Page, report: Report): void {
     report('DOCS-scope', kind.line, `a ${kind.value} names the paths it describes in \`describes\``)
   }
   for (const target of entries(describes?.value ?? '')) {
-    if (!exists(repo, target)) report('DOCS-scope', describes?.line ?? 1, `describes a missing path: ${target}`)
+    if (!normalPath(target)) report('DOCS-scope', describes?.line ?? 1, `describes a path not in normal form (${NORMAL_FORM}): ${target}`)
+    else if (!exists(repo, target)) report('DOCS-scope', describes?.line ?? 1, `describes a missing path: ${target}`)
   }
   const enforcedBy = fields.get('enforced_by')
   for (const target of entries(enforcedBy?.value ?? '')) {
-    if (!enforcement(repo, target)) {
+    const file = ruleIds.includes(target) ? undefined : TEST_REFERENCE.exec(target)?.[1] ?? target
+    if (file !== undefined && !normalPath(file)) {
+      report('DOCS-scope', enforcedBy?.line ?? 1, `enforced_by names a path not in normal form (${NORMAL_FORM}): ${target}`)
+    } else if (!enforcement(repo, target)) {
       report('DOCS-scope', enforcedBy?.line ?? 1,
         `enforced_by names no registered rule, no test that runs (\`<file> > <title>\`) and no checker, test or workflow file: ${target}`)
     }
@@ -515,7 +530,8 @@ export function scopedDocs(repo: string): ScopedDoc[] {
   for (const { file, fields } of coveredFields(repo)) {
     const describes = fields.get('describes')
     if (!describes || !['draft', 'current'].includes(fields.get('status')?.value ?? '')) continue
-    const paths = entries(describes.value).map(entry => entry.replace(/\/+$/, ''))
+    // A path not in normal form fails DOCS-scope in all.ts; it is compared here as written.
+    const paths = entries(describes.value)
     if (paths.length) scoped.push({ doc: file, line: describes.line, describes: paths })
   }
   return scoped

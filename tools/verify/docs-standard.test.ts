@@ -198,6 +198,31 @@ test('N2: a current decision names rule ids or tests by file and exact title; a 
   }
 })
 
+test('slice 2b review L2: describes and enforced_by paths are in normal form, or declared scope could miss them', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-normal-'))
+  try {
+    mkdirSync(path.join(root, 'docs'))
+    mkdirSync(path.join(root, 'apps/node'), { recursive: true })
+    mkdirSync(path.join(root, 'tools/verify'), { recursive: true })
+    writeFileSync(path.join(root, 'tools/verify/links.ts'), '')
+    writeFileSync(path.join(root, 'tools/verify/x.test.ts'), "test('works', () => {})\n")
+    const page = (describes: string, enforcedBy: string) => writeFileSync(path.join(root, 'docs/page.md'),
+      `---\ntitle: P\nkind: reference\nstatus: draft\nowner: lead\ndescribes: ${describes}\nenforced_by: ${enforcedBy}\n---\n\n# P\n`)
+    page('[apps/node, tools/verify/links.ts]', '[G1-scan, tools/verify/links.ts, "tools/verify/x.test.ts > works"]')
+    assert.deepEqual(findings(root), [])
+    const form = 'relative, no `.` or `..` segment, no `//`, no trailing `/`'
+    const bad = ['./apps/node', 'tools/../tools/verify/links.ts', 'apps/node/', 'apps//node', '/apps/node', 'apps/./node']
+    page(`[${bad.join(', ')}]`, '[./tools/verify/links.ts, tools/../tools/verify/links.ts, "tools/verify/../verify/x.test.ts > works"]')
+    assert.deepEqual(findings(root), [
+      ...bad.map(target => `DOCS-scope docs/page.md:6: describes a path not in normal form (${form}): ${target}`),
+      ...['./tools/verify/links.ts', 'tools/../tools/verify/links.ts', 'tools/verify/../verify/x.test.ts > works']
+        .map(target => `DOCS-scope docs/page.md:7: enforced_by names a path not in normal form (${form}): ${target}`),
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 /** The findings for a current decision naming `titles` in a temporary tools/verify/x.test.ts holding `source`. */
 function namedTests(source: string, titles: string[]): string[] {
   const root = mkdtempSync(path.join(tmpdir(), 'docs-named-'))

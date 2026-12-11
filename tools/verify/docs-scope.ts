@@ -51,7 +51,7 @@ export function scopeProblems(changed: readonly string[], docs: readonly ScopedD
     // log line (and with it a workflow command).
     const shown = touched.slice(0, 3).map(file => file.replace(/[\u0000-\u001f\u007f]/g, '?')).join(', ') +(touched.length > 3 ? ` and ${touched.length - 3} more` : '')
     problems.push({ rule: 'DOCS-scope', file: doc, line,
-      message: `this pull request changes what the doc describes (${shown}) but not the doc: update it, or add the line "docs-confirmed: ${doc}" to the pull request body` })
+      message: `this pull request changes what the doc describes (${shown}) but not the doc: update it, or add the line "docs-confirmed: ${doc}" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)` })
   }
   return { problems, confirmed }
 }

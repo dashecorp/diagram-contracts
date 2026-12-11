@@ -81,7 +81,8 @@ node:test's built-in JUnit report to `$RUNNER_TEMP/node-tests.junit.xml`, and th
 [docs-evidence.ts](../../tools/verify/docs-evidence.ts), fails (`DOCS-current`) unless every test a current decision
 names is in that report, under its file, with no `<skipped>` (skipped or todo) and no `<failure>`. A test that was
 renamed, skipped itself at run time, failed, or has subtests (the report lists those as a suite, not a test case) does
-not count, and an empty report fails the step. Only node:test tests can be named: a C# test is proven by the dotnet
+not count, and an empty report fails the step. Test code runs before the check and could overwrite the report: like
+the other gates, the check catches honest drift, and review catches intent. Only node:test tests can be named: a C# test is proven by the dotnet
 job's exact MTP count and the `PARITY-*` rules, so an `enforced_by` entry naming a `.cs` test is refused
 (`DOCS-scope`). To run the same check locally, add
 `--test-reporter=junit --test-reporter-destination=report.xml` to the test command and run
@@ -96,8 +97,15 @@ are never asked for. The changed paths are `git diff --name-only --no-renames` f
 head commits, so a rename asks for the pages describing either path. The body is untrusted input: the step passes
 only `$GITHUB_EVENT_PATH` to the script, which reads the body from that JSON file and matches it line by line against
 the one pattern; it is never placed in a shell command or a `${{ }}` expression, and the check prints only page paths
-it read from the repository, never text from the body. The body is the one in the event that started the run: after
-editing it, push a commit (a re-run reuses the old event).
+it read from the repository, never text from the body. The check reads the body of the event that started the run:
+after adding a `docs-confirmed:` line, push a commit. Editing the body does not re-run CI, and "Re-run jobs" reads the
+old body. Any change to the page's file counts as changing it, a whitespace edit included; it is the author's word that
+the page was checked, the same as a body line, and review judges it. A path in `describes` or `enforced_by` is written
+in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`; `DOCS-scope`), so a directory is compared
+as a plain prefix and cannot be written a second way that the comparison misses. The root `README.md` describes only
+what it states facts about (the `package.json` commands, the two apps' entry files, `all.ts`, the .NET build-file gate
+and the expected test count), and `PRINCIPLES.md` the starter README and the ADRs and flow-recording page it links,
+so an ordinary pull request does not have to re-confirm them.
 
 A page may say `current` only when CI keeps it from drifting (owner decision M168, `DOCS-current`):
 

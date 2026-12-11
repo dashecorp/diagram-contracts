@@ -17,7 +17,7 @@ const docs: ScopedDoc[] = [
 const findings = (changed: string[], body: string) =>
   scopeProblems(changed, docs, body).problems.map(({ rule, file, line, message }) => `${rule} ${file}:${line}: ${message}`)
 const runtimeProblem = (shown: string) => 'DOCS-scope docs/runtime.md:6: this pull request changes what the doc describes ' +
-  `(${shown}) but not the doc: update it, or add the line "docs-confirmed: docs/runtime.md" to the pull request body`
+  `(${shown}) but not the doc: update it, or add the line "docs-confirmed: docs/runtime.md" to the pull request body and push a commit (editing the body does not re-run CI, and a re-run reads the old body)`
 
 test('slice 2b: a change under a described path asks for the doc; changing the doc or confirming it answers', () => {
   const changed = ['apps/node/src/commons/clock.ts', 'README.md']
@@ -103,7 +103,7 @@ test('slice 2b: the changed paths come from git, from the merge base to the head
   }
   try {
     git(root, 'init', '-q', '-b', 'main')
-    write('docs/runtime.md', '---\ntitle: Runtime\nkind: reference\nstatus: draft\nowner: lead\ndescribes: [apps/src/]\n---\n\n# Runtime\n')
+    write('docs/runtime.md', '---\ntitle: Runtime\nkind: reference\nstatus: draft\nowner: lead\ndescribes: [apps/src]\n---\n\n# Runtime\n')
     write('docs/old.md', '---\ntitle: Old\nkind: reference\nstatus: historical\nowner: lead\ndescribes: [apps/src]\n---\n\n# Old\n')
     write('apps/src/a.ts', 'export const a = 1\n')
     git(root, 'add', '-A')
@@ -123,7 +123,7 @@ test('slice 2b: the changed paths come from git, from the merge base to the head
     const later = git(root, 'rev-parse', 'HEAD')
     assert.deepEqual(changedFiles(root, later, head).sort(), ['apps/lib-a.ts', 'apps/src/a.ts', 'apps/src/new\nline.ts'])
     assert.notEqual(base, later)
-    // Only the draft is asked for (a historical page is a record), and the trailing slash in describes is ignored.
+    // Only the draft is asked for: a historical page is a record.
     const scoped = scopedDocs(root)
     assert.deepEqual(scoped, [{ doc: 'docs/runtime.md', line: 6, describes: ['apps/src'] }])
     assert.deepEqual(scopeProblems(changedFiles(root, later, head), scoped, '').problems.map(problem => problem.file), ['docs/runtime.md'])
