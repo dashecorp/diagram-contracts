@@ -391,3 +391,18 @@ jobs:
           WRANGLER_SEND_ERROR_REPORTS: "false"
           DO_NOT_TRACK: "1"
         run: cd "$RUNNER_TEMP/deploy-cwd" && "$GITHUB_WORKSPACE/deploy/node_modules/.bin/wrangler" pages deploy "$RUNNER_TEMP/site" --project-name=diagram-contracts-brain --branch=main
+
+      # The live headers (kit 1.4.4 and later, brain-site/lib/live-headers.mjs): GET requests only, no secret, after
+      # the deploy step, which alone holds the secrets. This site has diagrams, so every non-zero exit fails the job,
+      # 3 (no diagram named) included. Up to 5 tries 20 s apart while the new deploy reaches the edge.
+      - name: Check out the live-headers check only (brain-site/lib), beside deploy/
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          path: live-check
+          sparse-checkout: brain-site/lib
+
+      - name: The live site serves the diagram policy (live-headers.mjs; 5 tries 20 s apart; exit 3 fails)
+        env:
+          SITE_URL: https://brains.dashecorp.com/diagram-contracts/
+        run: for i in 1 2 3 4 5; do rc=0; node "$GITHUB_WORKSPACE/live-check/brain-site/lib/live-headers.mjs" "$SITE_URL" || rc=$?; if [ "$rc" = 0 ]; then exit 0; elif [ "$rc" = 2 ]; then exit 2; fi; if [ "$i" -lt 5 ]; then sleep 20; fi; done; exit "$rc"
