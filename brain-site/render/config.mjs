@@ -1,44 +1,74 @@
-// The kit's fixed Mermaid configuration for the render job (render.mjs), kept apart so the kit's tests can check it
-// without Mermaid or Chrome: securityLevel strict, htmlLabels off (plain SVG text, no foreignObject), deterministic
-// ids, the default size limits, the kit's light and dark tokens. A flowchart label wraps only past wrappingWidth, so
-// a long dotted name (Library.Common.Tests.csproj) stays on one line; Mermaid splits a single word only when it alone
-// is wider than that.
+// Fixed build-time configuration. Keep dotted identifiers whole and measure labels with local fonts.
 export const TIMEOUT_MS = 30000;
-export const WRAPPING_WIDTH = 480; // Mermaid's default is 200
-export const FONT = 'Arial, Helvetica, "Liberation Sans", sans-serif';
+export const WRAPPING_WIDTH = 480;
+export const FONT = 'Georgia, "Liberation Serif", serif';
+
 export const BASE = {
   startOnLoad: false,
   securityLevel: 'strict',
   htmlLabels: false,
-  flowchart: { htmlLabels: false, wrappingWidth: WRAPPING_WIDTH },
+  theme: 'base',
+  fontFamily: FONT,
+  fontSize: 19,
+  flowchart: {
+    htmlLabels: false, wrappingWidth: WRAPPING_WIDTH, curve: 'basis',
+    nodeSpacing: 40, rankSpacing: 38, padding: 12, diagramPadding: 8,
+  },
+  sequence: {
+    diagramMarginX: 8, actorMargin: 28, width: 112, height: 46, messageMargin: 40,
+    actorFontWeight: 'bold',
+  },
   deterministicIds: true,
   maxTextSize: 50000,
   maxEdges: 500,
-  theme: 'base',
 };
-// The kit's light and dark tokens (quartz.config.yaml and assets/custom.scss).
-export const THEMES = {
+
+const palette = {
   light: {
-    darkMode: false, fontFamily: FONT, background: '#ffffff', primaryColor: '#ffffff', primaryTextColor: '#1d1d1f',
-    primaryBorderColor: '#4338ca', lineColor: '#595959', textColor: '#1d1d1f', secondaryColor: '#dbd4ec',
-    tertiaryColor: '#f5f5f7', mainBkg: '#ffffff', nodeBorder: '#4338ca', clusterBkg: '#f5f5f7', clusterBorder: '#8b8397',
-    edgeLabelBackground: '#f5f5f7', actorBkg: '#ffffff', actorBorder: '#4338ca', actorTextColor: '#1d1d1f',
-    actorLineColor: '#8b8397', signalColor: '#1d1d1f', signalTextColor: '#1d1d1f', labelBoxBkgColor: '#dbd4ec',
-    labelBoxBorderColor: '#4338ca', labelTextColor: '#1d1d1f', loopTextColor: '#1d1d1f', noteBkgColor: '#ffc092',
-    noteBorderColor: '#1d1d1f', noteTextColor: '#1d1d1f', activationBkgColor: '#dbd4ec',
-    activationBorderColor: '#4338ca', sequenceNumberColor: '#ffffff',
+    paper: '#fffbf3', ink: '#36251f', node: '#faeddb', border: '#765341', edge: '#633d35',
+    store: '#efd193', storeRule: '#79591d', event: '#f4d0c4', eventRule: '#903e32',
+    label: '#633d35', actor: '#652f35', actorInk: '#fff8eb',
   },
   dark: {
-    darkMode: true, fontFamily: FONT, background: '#151121', primaryColor: '#151121', primaryTextColor: '#f5f0ff',
-    primaryBorderColor: '#c4a4ff', lineColor: '#beb4d0', textColor: '#f5f0ff', secondaryColor: '#1d1730',
-    tertiaryColor: '#0c0a12', mainBkg: '#151121', nodeBorder: '#c4a4ff', clusterBkg: '#1d1730', clusterBorder: '#736a85',
-    edgeLabelBackground: '#1d1730', actorBkg: '#151121', actorBorder: '#c4a4ff', actorTextColor: '#f5f0ff',
-    actorLineColor: '#736a85', signalColor: '#f5f0ff', signalTextColor: '#f5f0ff', labelBoxBkgColor: '#1d1730',
-    labelBoxBorderColor: '#c4a4ff', labelTextColor: '#f5f0ff', loopTextColor: '#f5f0ff', noteBkgColor: '#392e4c',
-    noteBorderColor: '#ffc092', noteTextColor: '#f5f0ff', activationBkgColor: '#392e4c',
-    activationBorderColor: '#c4a4ff', sequenceNumberColor: '#0c0a12',
+    paper: '#241d1c', ink: '#fff4e3', node: '#41332c', border: '#d7ac8e', edge: '#e2b9a2',
+    store: '#514026', storeRule: '#eac57c', event: '#542f2c', eventRule: '#efa997',
+    label: '#e2b9a2', actor: '#f0c6b6', actorInk: '#38201d',
   },
 };
 
-// The configuration for one diagram and theme.
-export const mermaidConfig = (hash, theme) => ({ ...BASE, deterministicIDSeed: hash, themeVariables: THEMES[theme] });
+function variables(p, darkMode) {
+  return {
+    darkMode, fontFamily: FONT, fontSize: `${BASE.fontSize}px`, background: p.paper,
+    primaryColor: p.node, mainBkg: p.node, secondaryColor: p.store, tertiaryColor: p.event,
+    primaryTextColor: p.ink, textColor: p.ink, nodeTextColor: p.ink, titleColor: p.ink,
+    primaryBorderColor: p.border, nodeBorder: p.border, clusterBkg: p.paper, clusterBorder: p.border,
+    lineColor: p.edge, arrowheadColor: p.edge, defaultLinkColor: p.edge, edgeLabelBackground: p.label,
+    actorBkg: p.actor, actorTextColor: p.ink, actorBorder: p.border, actorLineColor: p.edge,
+    signalColor: p.edge, signalTextColor: p.ink, sequenceNumberColor: p.paper,
+    labelBoxBkgColor: p.event, labelBoxBorderColor: p.eventRule, labelTextColor: p.ink, loopTextColor: p.ink,
+    noteBkgColor: p.event, noteBorderColor: p.eventRule, noteTextColor: p.ink,
+    activationBkgColor: p.store, activationBorderColor: p.storeRule,
+  };
+}
+
+export const THEMES = { light: variables(palette.light, false), dark: variables(palette.dark, true) };
+
+// Classic shapes in the pinned renderer. Its cylinder path carries the cap's label offset.
+// Scope fills to the shape itself, leaving embedded label backgrounds and edge markers alone.
+const themeCSS = (p) => `
+  .node > rect.basic.label-container { stroke-width: 2px; }
+  .node > path.outer-path[label-offset-y] { fill: ${p.store}; stroke: ${p.storeRule}; stroke-width: 2.5px; }
+  .node > polygon.label-container { fill: ${p.event}; stroke: ${p.eventRule}; stroke-width: 2.5px; }
+  .edgeLabel rect.background { fill: ${p.label}; opacity: 1; rx: 4px; ry: 4px; }
+  .edgeLabel text { fill: ${p.paper}; }
+  .cluster rect { stroke-dasharray: 2 3; }
+  rect.actor { stroke-width: 2px; rx: 4px; ry: 4px; }
+  .actor-man line, .actor-man circle { stroke: ${p.edge}; }
+  text.actor.actor-box, text.actor.actor-box > tspan { fill: ${p.actorInk}; stroke: none; }
+  text.messageText { paint-order: stroke; stroke: ${p.paper}; stroke-width: 3px; stroke-linejoin: round; }
+  line.actor-line { stroke-width: 1px; stroke-dasharray: 2 4; }
+`;
+
+export const mermaidConfig = (hash, theme) => ({
+  ...BASE, deterministicIDSeed: hash, themeVariables: THEMES[theme], themeCSS: themeCSS(palette[theme]),
+});
