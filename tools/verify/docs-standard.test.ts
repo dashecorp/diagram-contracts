@@ -11,7 +11,8 @@ import test from 'node:test'
 
 import { markdownBody } from './docs-check.ts'
 import { generators, tableUnder, workerPhases } from './docs-generators.ts'
-import { checkDocsStandard, docsReport, gatedContracts, guideSteps, liveRunSteps, packageScripts, runPlan, standardPages, type GatedContracts } from './docs-standard.ts'
+import { checkDocsStandard, docsReport, gatedContracts, guideSteps, liveCiCommands, liveRunSteps, packageScripts, runPlan, shellCommands, standardPages,
+  type GatedContracts } from './docs-standard.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import { repositoryPolicy } from './repository-config.ts'
 
@@ -492,7 +493,7 @@ const guideFindings = [
   'DOCS-guide docs/broken/tags.md:32: node runs a script under tools/, scripts/, demo/, apps/, not gone/tools/hello.mjs',
   'DOCS-guide docs/broken/tags.md:35: a doc:run block holds at least one command',
   'DOCS-guide docs/broken/tags.md:40: a doc:output block directly follows the doc:run block whose output it shows',
-  'DOCS-guide docs/broken/tags.md:44: the doc:ci matcher is not built yet (slice 3d); keep CI commands untagged in a draft guide until then',
+  'DOCS-guide docs/broken/tags.md:45: no live step of .github/workflows/ci.yml runs "npm ci" from the repository root',
   'DOCS-guide docs/broken/tags.md:48: no probe named "live-hold" is registered (probes come in slice 3e)',
   'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, event-envelope)',
   'DOCS-guide docs/broken/tags.md:58: a doc: comment marker is <!-- doc:check=<name> --> on its own line',
@@ -508,11 +509,30 @@ const guideFindings = [
   'DOCS-guide docs/broken/untagged.md:13: a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative',
   'DOCS-guide docs/broken/untagged.md:17: a sh block states commands: its role is doc:run, doc:ci or doc:server, not doc:illustrative',
   'DOCS-guide docs/broken/untagged.md:21: doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker',
+  // Slice 3d: each doc:ci line against the fixture's .github/workflows/ci.yml.
+  'DOCS-guide docs/ci/broken.md:12: no live step of .github/workflows/ci.yml runs "npm ci --ignore-scripts" from the repository root',
+  'DOCS-guide docs/ci/broken.md:13: no live step of .github/workflows/ci.yml runs "node tools/skipped.mjs" from the repository root',
+  'DOCS-guide docs/ci/broken.md:14: no live step of .github/workflows/ci.yml runs "node tools/flaky.mjs" from the repository root',
+  'DOCS-guide docs/ci/broken.md:15: no live step of .github/workflows/ci.yml runs "node tools/after-cd.mjs" from the repository root',
+  'DOCS-guide docs/ci/broken.md:16: no live step of .github/workflows/ci.yml runs "node tools/in-a-here-document.mjs" from the repository root',
+  'DOCS-guide docs/ci/broken.md:17: no live step of .github/workflows/ci.yml runs "NODE_DISABLE_COMPILE_CACHE=0 node --disallow-code-generation-from-strings tools/hello.mjs --strict" from the repository root',
+  'DOCS-guide docs/ci/broken.md:18: package.json has no script "missing"',
+  'DOCS-guide docs/ci/broken.md:19: npm would also run prelint, which no CI step is matched for; show the commands CI runs',
+  'DOCS-guide docs/ci/broken.md:20: a comment is not a command; put prose outside the block',
+  'DOCS-guide docs/ci/broken.md:21: one command per line: CI is matched command by command',
+  'DOCS-guide docs/ci/broken.md:25: no live step of .github/workflows/ci.yml runs a command with every word of "npm ci --frozen-lockfile" in order from the repository root',
+  'DOCS-guide docs/ci/broken.md:26: no live step of .github/workflows/ci.yml runs a command with every word of "node tools/**/*.test.mjs --test" in order from the repository root',
+  'DOCS-guide docs/ci/broken.md:27: no live step of .github/workflows/ci.yml runs a command with every word of "dotnet build app.csproj" in order from the repository root; CI runs it from tools (cwd=)',
+  'DOCS-guide docs/ci/broken.md:28: no live step of .github/workflows/ci.yml runs a command with every word of "node <script> --strict" in order from the repository root',
+  'DOCS-guide docs/ci/broken.md:32: no live step of .github/workflows/ci.yml in job build runs a command with every word of "npm ci --ignore-scripts" in order from the repository root',
+  'DOCS-guide docs/ci/broken.md:36: no live step of .github/workflows/ci.yml runs a command with every word of "dotnet exec <artifacts>/bin/other.dll" in order from tools',
+  'DOCS-guide docs/ci/broken.md:39: cwd=gone is not a directory of the repository in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`)',
+  'DOCS-guide docs/ci/broken.md:43: a doc:ci block holds at least one command',
 ]
 
 test('slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass', () => {
   assert.deepEqual(findings(guides), guideFindings)
-  assert.deepEqual(findings(guides).filter(finding => /^\S+ docs\/(?:good|runtime)\//.test(finding)), [])
+  assert.deepEqual(findings(guides).filter(finding => /^\S+ docs\/(?:good|runtime|ci\/good)/.test(finding)), [])
 })
 
 test('slice 3a: a guide\'s steps are its run, server and check blocks and markers, numbered in page order', () => {
@@ -533,7 +553,9 @@ test('slice 3a: a guide\'s steps are its run, server and check blocks and marker
   ])
   // A page that is not a guide has no steps. This repository's tagged guide steps (slice 3c): contract-format.md's checks.
   assert.ok(!steps.some(step => step.doc === 'docs/broken/not-a-guide.md'))
-  assert.deepEqual(guideSteps(repo).map(step => step.title), ['docs/contract-format.md step 1 (check)', 'docs/contract-format.md step 2 (check)'])
+  // Slice 3d: README.md's one run step (its doc:ci blocks are matched in all.ts, not run, so they are no steps).
+  assert.deepEqual(guideSteps(repo).map(step => step.title),
+    ['README.md step 1 (run)', 'docs/contract-format.md step 1 (check)', 'docs/contract-format.md step 2 (check)'])
 })
 
 test('slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json', () => {
@@ -571,6 +593,75 @@ test('slice 3a: all.ts reads a guide\'s blocks and never runs one', () => {
     // The module all.ts and the site workflow load starts no process: the runner lives in docs-guides.ts.
     const source = readFileSync(path.join(import.meta.dirname, 'docs-standard.ts'), 'utf8')
     assert.ok(!/from '(?:node:child_process|\.\/docs-guides\.ts)'/.test(source))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// Issue #258 (Docs Standard slice 3d, Q3 and Q11): doc:ci lines are matched against ci.yml's live commands.
+test('slice 3d: the live commands of a workflow, from one-line and multi-line runs, with their job, directory and environment', () => {
+  const commands = liveCiCommands(readFileSync(path.join(guides, '.github/workflows/ci.yml'), 'utf8'))
+  const shown = commands.map(({ job, line, cwd, env, words }) =>
+    `${job}:${line} ${cwd ?? '?'} ${[...env].map(([name, value]) => `${name}=${value}`).join(',')} | ${words.join(' ')}`)
+  assert.deepEqual(shown, [
+    'check:11 . WORKFLOW_WIDE=yes | npm ci --ignore-scripts --no-audit',
+    'check:13 . WORKFLOW_WIDE=yes,NODE_DISABLE_COMPILE_CACHE=1 | node --disallow-code-generation-from-strings tools/hello.mjs --strict',
+    // The two steps with if: and continue-on-error: are left out. The Tests step's block: a comment and set are read,
+    // the continuation is joined, the pipe splits, the here-document body is skipped, and after cd the directory is unknown.
+    'check:28 . WORKFLOW_WIDE=yes | set -euo pipefail',
+    'check:30 . WORKFLOW_WIDE=yes | node --disallow-code-generation-from-strings --test --test-reporter=junit --test-reporter-destination=$RUNNER_TEMP/junit.xml tools/**/*.test.mjs',
+    'check:32 . WORKFLOW_WIDE=yes | tee $RUNNER_TEMP/tests.out',
+    'check:33 . WORKFLOW_WIDE=yes | cat',
+    'check:36 . WORKFLOW_WIDE=yes | cd $RUNNER_TEMP',
+    'check:37 ? WORKFLOW_WIDE=yes | node tools/after-cd.mjs',
+    'build:47 tools WORKFLOW_WIDE=yes | $RUNNER_TEMP/sdk/dotnet build app.csproj -c Release --artifacts-path $RUNNER_TEMP/artifacts -p:Locked=true',
+    'build:49 tools WORKFLOW_WIDE=yes | $RUNNER_TEMP/sdk/dotnet exec $RUNNER_TEMP/artifacts/bin/app.dll --minimum 3',
+    'build:50 . WORKFLOW_WIDE=yes | node --disallow-code-generation-from-strings tools/hello.mjs --from-root',
+  ])
+  // A one-line run stays the only kind a generated reference's --check may be (liveRunSteps).
+  assert.ok(!liveRunSteps(readFileSync(path.join(guides, '.github/workflows/ci.yml'), 'utf8')).some(run => run.includes('--test')))
+})
+
+test('slice 3d: the shell reader keeps quotes, substitutions and expressions whole and never splits a redirection', () => {
+  assert.deepEqual(shellCommands([
+    'want="$(node -e \'print(require("fs").x)\')"',
+    'node a.mjs 2>&1 | tee "$RUNNER_TEMP/out" && echo "${{ github.sha }}" ; x=1 y="a b" node b.mjs',
+    'node c.mjs \\',
+    '  --flag   # a comment',
+  ].join('\n')).map(command => `${command.line}: ${command.words.join(' | ')}`), [
+    '1: want=$(node -e \'print(require("fs").x)\')',
+    '2: node | a.mjs | 2>&1',
+    '2: tee | $RUNNER_TEMP/out',
+    '2: echo | ${{ github.sha }}',
+    '2: x=1 | y=a b | node | b.mjs',
+    '3: node | c.mjs | --flag',
+  ])
+})
+
+test('slice 3d: README.md is a current guide whose commands CI runs: its doc:ci lines match ci.yml, its build-file gate runs', () => {
+  const config = JSON.parse(readFileSync(path.join(repo, 'tools/verify/config/docs-standard.json'), 'utf8')) as
+    { pages: Record<string, { status: string }> }
+  assert.equal(config.pages['README.md']?.status, 'current')
+  const readme = readFileSync(path.join(repo, 'README.md'), 'utf8')
+  assert.match(readme, /^```sh doc:ci subset\nnpm ci --ignore-scripts /m)
+  assert.match(readme, /^```sh doc:ci subset cwd=apps\/dotnet\ndotnet build /m)
+  // GitHub shows the README: no front matter there, its keys live in the config.
+  assert.ok(!readme.startsWith('---'))
+  // A README line CI no longer runs fails all.ts: drop a flag CI passes from the build line in a copy.
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-readme-ci-'))
+  try {
+    mkdirSync(path.join(root, '.github/workflows'), { recursive: true })
+    mkdirSync(path.join(root, 'apps/dotnet'), { recursive: true })
+    mkdirSync(path.join(root, 'tools/verify/config'), { recursive: true })
+    writeFileSync(path.join(root, '.github/workflows/ci.yml'), readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8')
+      .replace(' -p:RestoreLockedMode=true', ''))
+    writeFileSync(path.join(root, 'package.json'), readFileSync(path.join(repo, 'package.json'), 'utf8'))
+    writeFileSync(path.join(root, 'README.md'), readme)
+    writeFileSync(path.join(root, 'tools/verify/config/docs-standard.json'), JSON.stringify({ schemaVersion: 1, generators: {},
+      pages: { 'README.md': { title: 'R', kind: 'guide', status: 'draft', owner: 'lead', describes: ['package.json'] } } }))
+    const ci = findings(root).filter(finding => finding.startsWith('DOCS-guide README.md:') && finding.includes('ci.yml'))
+    assert.equal(ci.length, 1, ci.join('\n'))
+    assert.match(ci[0] ?? '', /runs a command with every word of "dotnet build tests\/Library\.Tests\/Library\.Tests\.csproj .*-p:RestoreLockedMode=true" in order from apps\/dotnet$/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

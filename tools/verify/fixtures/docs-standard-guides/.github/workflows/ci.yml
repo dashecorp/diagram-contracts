@@ -1,0 +1,52 @@
+# Fixture for the doc:ci matcher (issue #258). Read by docs-standard.ts, never run.
+on: push
+
+env:
+  WORKFLOW_WIDE: 'yes'
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: npm ci --ignore-scripts --no-audit
+
+      - name: Types
+        env:
+          NODE_DISABLE_COMPILE_CACHE: '1'
+        run: node --disallow-code-generation-from-strings tools/hello.mjs --strict
+
+      - name: Not live, it has a condition
+        if: github.event_name == 'never'
+        run: node tools/skipped.mjs
+
+      - name: Not live, it may fail
+        continue-on-error: true
+        run: node tools/flaky.mjs
+
+      - name: Tests
+        run: |
+          set -euo pipefail
+          # A comment is not a command.
+          node --disallow-code-generation-from-strings --test \
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/junit.xml" \
+            'tools/**/*.test.mjs' | tee "$RUNNER_TEMP/tests.out"
+          cat <<'EOF'
+          node tools/in-a-here-document.mjs
+          EOF
+          cd "$RUNNER_TEMP"
+          node tools/after-cd.mjs
+
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - name: Build
+        run: |
+          "$RUNNER_TEMP/sdk/dotnet" build app.csproj -c Release \
+            --artifacts-path "$RUNNER_TEMP/artifacts" -p:Locked=true
+          "$RUNNER_TEMP/sdk/dotnet" exec "$RUNNER_TEMP/artifacts/bin/app.dll" --minimum 3
+      - name: From the root
+        working-directory: .
+        run: node --disallow-code-generation-from-strings tools/hello.mjs --from-root

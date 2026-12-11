@@ -143,7 +143,7 @@ in [fixtures/docs-standard-guides](../../tools/verify/fixtures/docs-standard-gui
 |---|---|
 | `doc:run` | Runs each line as written; each must exit 0. Options `cwd=<directory>` and `timeout=<seconds>` (60 by default, at most 120) |
 | `doc:output` | Directly after a `doc:run` block: the text the run printed, compared exactly, or with `match=lines` each line printed in order |
-| `doc:ci` | A command CI runs in `ci.yml`; matched, never run. The matcher comes in slice 3d: until then a tagged `doc:ci` block fails |
+| `doc:ci` | A command CI runs in `ci.yml`; matched in all.ts, never run. Options `subset`, `job=<id>` and `cwd=<directory>` (below) |
 | `doc:server probe=<name>` | Starts a long-running command and runs a named probe against it; no probe is registered yet (slice 3e) |
 | `doc:check=<name>` | The block is checked by a named checker in [docs-guide-checks.ts](../../tools/verify/docs-guide-checks.ts); also a comment `<!-- doc:check=<name> -->` on its own line right before the paragraph or table it checks |
 | `doc:illustrative` | Not run: only on a `mermaid` diagram with its `%% illustrative:` review marker |
@@ -176,6 +176,21 @@ unknown name, a checker on the wrong kind of snippet and an empty one; the check
 the Tests step, so the evidence step requires it passed. A verifier module never imports app code, so
 docs-guides.test.ts hands `newEvent()` to the runner. [Writing a contract](../contract-format.md) is the first
 current guide: its two steps are these checks.
+
+**CI commands (issue #258, slice 3d).** Each line of a `doc:ci` block must be a command a live step of `ci.yml` runs
+(a step that, like its job, has no `if:` and no `continue-on-error:`). The workflow is read, never run: one-line and
+multi-line `run: |` scripts alike are split into commands (quotes removed, `\` continuations joined, comments and
+here-document bodies skipped, a new command at each newline, `;`, `&&`, `||` and `|`). A line matches a command when
+the words are the same; with `subset` (Q3), when the program is the same and every other word of the line appears in
+CI's command in order, so a guide can leave out flags CI adds. The working directory must be the same: the step's
+`working-directory` (or its job's or the workflow's default) against the block's `cwd=` (the repository root without
+one); after a `cd` in the step, no command matches. `job=<id>` narrows the match to one job. A variable the line sets
+(`NAME=value command`) must be set to that value in CI, by the command or by the step's, job's or workflow's `env:`.
+`npm test` and `npm run <script>` also match the package script they run, read from `package.json` (refused when npm
+would also run a `pre` or `post` script). A program CI runs by path matches its name (`dotnet` for
+`"$RUNNER_TEMP/dotnet/dotnet"`), and a `<name>` placeholder matches a CI variable or expression and the path segments
+after it (`<artifacts>` for `$RUNNER_TEMP/artifacts`), never literal text. A trailing `# comment` is prose. The
+[root README](../../README.md#commands) is current on these blocks and one `doc:run` step; ci.yml is unchanged (Q11).
 
 all.ts only reads the roles; it never runs a block. The steps run in ci.yml's Tests step:
 [docs-guides.test.ts](../../tools/verify/docs-guides.test.ts) defines one test per step, titled

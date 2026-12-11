@@ -29,7 +29,7 @@ Everything is on `main`; work arrives through reviewed pull requests, and no oth
 | Part | Where | Entry point |
 |---|---|---|
 | Node/TypeScript app | [`apps/node/src`](apps/node/src) (modules `catalogue`, `lending`; `commons`) | [`main.ts`](apps/node/src/main.ts): `createLibrary(...)` returns the app (`catalogue`, `lending`, `http`, `listen`, `drain`, `close`) |
-| Node tests | [`apps/node/test`](apps/node/test) (`node --test`) | [`test/flows/`](apps/node/test/flows) runs each pilot flow end to end |
+| Node tests | [`apps/node/test`](apps/node/test) (`node:test`) | [`test/flows/`](apps/node/test/flows) runs each pilot flow end to end |
 | C#/.NET app | [`apps/dotnet/src`](apps/dotnet/src): projects `Library.Commons`, `Library.Catalogue`, `Library.Lending`, `Library` | [`Library/Main.cs`](apps/dotnet/src/Library/Main.cs): `LibraryMain.CreateLibrary(LibraryDependencies)` returns a `LibraryApp` (`Catalogue`, `Lending`, `Drain`, `Dispose`) |
 | C# tests | [`apps/dotnet/tests/Library.Tests`](apps/dotnet/tests/Library.Tests) (MSTest on Microsoft.Testing.Platform) | [`Flows/`](apps/dotnet/tests/Library.Tests/Flows) and [`Scenarios/`](apps/dotnet/tests/Library.Tests/Scenarios), named after the Node tests |
 | Contracts (diagrams) | [`docs/architecture`](docs/architecture) | [`modules.md`](docs/architecture/modules.md), `layers.md`, `events.md`, `data.md`, [`flows/`](docs/architecture/flows) |
@@ -53,7 +53,7 @@ Across the J07 jobs so far, 552 worker lines had no finding above P3 at their fi
 The per-phase summary, its baseline and every job are in [the worker page](docs/experiments/worker.md#summary-per-phase).
 The numbers above are generated from the [job records](docs/experiments/worker-records.md#summary-per-phase): jobs,
 requests, cost, first-pass lines and the rate per 100 lines are summed from the job ledger and the first-pass table,
-and `npm run verify` fails when the paragraph or the phase summary disagrees with them. Only the count of findings
+and the gates (`tools/verify/all.ts`) fail when the paragraph or the phase summary disagrees with them. Only the count of findings
 above P3 is a reviewer's count, typed in the summary.
 
 ## All documents
@@ -71,30 +71,35 @@ above P3 is a reviewer's count, typed in the summary.
 | [Experiments](docs/experiments/README.md) | Worker VM, model costs and verifier budget |
 | [Decisions](docs/adr/) and [log](docs/decisions-log.md) | Architecture decisions and who made them |
 
-Each document's front matter gives its kind and status. Only a document CI keeps from drifting says `current`: the
-contracts a gate fails on (the pilot flows, not the four other flows), the decisions a gate enforces and the generated
-repository map. The others are drafts or dated records
-([Docs Standard](docs/verification/README.md#docs-standard)).
+Each document's front matter gives its kind and status (for this page and the principles, in
+`tools/verify/config/docs-standard.json`). A document says `current` only when CI keeps it from drifting; the others
+are drafts or dated records ([Docs Standard](docs/verification/README.md#docs-standard)).
 
 ## Commands
 
-```sh
+```sh doc:ci subset
 npm ci --ignore-scripts            # the one dev dependency, typescript 6.0.3
 npm test                           # Node tests (node --test)
 npm run verify                     # gates G1-G4, G6 and G8, and the C# extractor and test-name parity
 npm run typecheck                  # tsc --strict
 ```
 
-The C# app builds with the reviewed .NET SDK 10.0.404 and a local feed of exactly the pinned packages;
-CI's `dotnet` job (`.github/workflows/ci.yml`) is the reference command line. In short, from `apps/dotnet`:
+Build the C# app with the reviewed .NET SDK that `apps/dotnet/global.json` pins and a local feed of exactly the
+pinned packages; CI's `dotnet` job (`.github/workflows/ci.yml`) is the reference command line. Gate the build files
+first, from the repository root:
 
-```sh
-node tools/verify/dotnet-build-files.ts        # from the repository root: the build files are gated first
+```sh doc:run
+node tools/verify/dotnet-build-files.ts
+```
+
+Then, in short, from `apps/dotnet`:
+
+```sh doc:ci subset cwd=apps/dotnet
 dotnet build tests/Library.Tests/Library.Tests.csproj -c Release --configfile NuGet.Config -p:RestoreLockedMode=true
 dotnet exec <artifacts>/bin/Library.Tests/release/Library.Tests.dll   # the exact count is in tools/verify/expected-tests.json
 ```
 
-The [local lending desk](docs/architecture/demo.md) runs the catalogue, copy, patron, hold and daily-sheet actions against either backend. The [demo plan](docs/00-plan.md#the-demo-on-cloudflare-d41-d48) tracks the public deployment.
+Run the catalogue, copy, patron, hold and daily-sheet actions against either backend on the [local lending desk](docs/architecture/demo.md). The [demo plan](docs/00-plan.md#the-demo-on-cloudflare-d41-d48) tracks the public deployment.
 
 ## Credits
 

@@ -439,10 +439,23 @@ function inactive(keys: Map<string, string>): boolean {
   return keys.has('if') || keys.has('continue-on-error')
 }
 
-/** The one-line `run:` commands of the workflow's live steps: steps that, like their job, carry no `if:` and no
- * `continue-on-error:` of any value. Reads the block structure by indentation; a multi-line `run: |` is not a
- * one-line command and is skipped. Read only, never written. */
-export function liveRunSteps(text: string): string[] {
+/** A live step's `run:`: its job, its script (a one-line value, or the body of a `run: |` block with the block's
+ * indentation removed), the line the script starts on, the working directory it starts in (`.` for the repository
+ * root) and the environment the workflow, the job and the step set. */
+export type LiveStep = { job: string; script: string; block: boolean; line: number; cwd: string; env: Map<string, string> }
+
+const unquote = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2')
+
+/** A working directory as the guide's `cwd=` writes it: relative, no `./`, no trailing `/`, `.` for the root. */
+function normalCwd(value: string): string {
+  const trimmed = unquote(value).replace(/^(?:\.\/)+/, '').replace(/\/+$/, '')
+  return trimmed === '' ? '.' : trimmed
+}
+
+/** The `run:` of every live step of the workflow: steps that, like their job, carry no `if:` and no
+ * `continue-on-error:` of any value. Reads the block structure by indentation; a folded `run: >` is not read. Read
+ * only, never written. */
+export function liveSteps(text: string): LiveStep[] {
   const lines = text.split(/\r?\n/)
   const indent = (line: string) => line.length - line.trimStart().length
   const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
@@ -450,7 +463,7 @@ export function liveRunSteps(text: string): string[] {
   function keysAt(from: number, to: number, depth: number, first?: string): Map<string, string> {
     const keys = new Map<string, string>()
     const add = (entry: string) => {
-      const [, key, value = ''] = /^([A-Za-z_-]+):(?:\s+(.*))?$/.exec(entry) ?? []
+      const [, key, value = ''] = /^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(entry) ?? []
       if (key && !keys.has(key)) keys.set(key, value.trim())
     }
     if (first !== undefined) add(first)
@@ -466,17 +479,36 @@ export function liveRunSteps(text: string): string[] {
     return next < 0 ? lines.length : next
   }
   const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
-  const runs: string[] = []
+  /** The pairs nested under `key:` at `depth` in lines [from, to) (`env:`, `defaults:`), or an empty map. */
+  function nested(from: number, to: number, depth: number, key: string): { pairs: Map<string, string>; from: number; to: number; depth: number } {
+    const at = lines.findIndex((line, index) => index >= from && index < to && meaningful(line) && indent(line) === depth &&
+      new RegExp(`^\\s*${key}:\\s*(?:#.*)?$`).test(line))
+    if (at < 0) return { pairs: new Map(), from: 0, to: 0, depth: 0 }
+    const end = blockEnd(at, depth)
+    const inner = firstDepth(at + 1, end)
+    return { pairs: keysAt(at + 1, end, inner), from: at + 1, to: end, depth: inner }
+  }
+  /** The working directory `defaults: run: working-directory:` sets in lines [from, to), if any. */
+  function defaultCwd(from: number, to: number, depth: number): string | undefined {
+    const defaults = nested(from, to, depth, 'defaults')
+    return defaults.to ? nested(defaults.from, defaults.to, defaults.depth, 'run').pairs.get('working-directory') : undefined
+  }
+  const steps: LiveStep[] = []
   const jobsAt = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line))
-  if (jobsAt < 0) return runs
+  if (jobsAt < 0) return steps
+  const workflowEnv = nested(0, lines.length, 0, 'env').pairs
+  const workflowCwd = defaultCwd(0, lines.length, 0)
   const jobsEnd = blockEnd(jobsAt, 0)
   const jobDepth = firstDepth(jobsAt + 1, jobsEnd)
   for (let job = jobsAt + 1; job < jobsEnd; job++) {
     const header = lines[job] ?? ''
     if (!meaningful(header) || indent(header) !== jobDepth) continue
+    const jobId = header.trim().replace(/:.*$/, '')
     const jobEnd = blockEnd(job, jobDepth)
     const bodyDepth = firstDepth(job + 1, jobEnd)
     if (inactive(keysAt(job + 1, jobEnd, bodyDepth))) continue
+    const jobEnv = nested(job + 1, jobEnd, bodyDepth, 'env').pairs
+    const jobCwd = defaultCwd(job + 1, jobEnd, bodyDepth) ?? workflowCwd
     const stepsAt = lines.findIndex((line, index) =>
       index > job && index < jobEnd && indent(line) === bodyDepth && /^\s*steps:\s*$/.test(line))
     if (stepsAt < 0) continue
@@ -486,12 +518,191 @@ export function liveRunSteps(text: string): string[] {
       const item = lines[step] ?? ''
       if (!meaningful(item) || indent(item) !== itemDepth || !/^\s*-(?:\s|$)/.test(item)) continue
       const stepEnd = blockEnd(step, itemDepth)
-      const keys = keysAt(step + 1, stepEnd, itemDepth + 2, item.trim().replace(/^-\s*/, ''))
+      const keyDepth = itemDepth + 2
+      const keys = keysAt(step + 1, stepEnd, keyDepth, item.trim().replace(/^-\s*/, ''))
       const run = keys.get('run')
-      if (run && !/^[|>]/.test(run) && !inactive(keys)) runs.push(run.replace(/^(['"])(.*)\1$/, '$2'))
+      if (!run || inactive(keys) || run.startsWith('>')) continue
+      const env = new Map([...workflowEnv, ...jobEnv, ...nested(step + 1, stepEnd, keyDepth, 'env').pairs]
+        .map(([key, value]) => [key, unquote(value)]))
+      const cwd = normalCwd(keys.get('working-directory') ?? jobCwd ?? '.')
+      if (!/^\|[-+]?\s*(?:#.*)?$/.test(run)) {
+        steps.push({ job: jobId, script: unquote(run), block: false, line: step + 1, cwd, env })
+        continue
+      }
+      // A literal block: the lines after `run: |` that are deeper than its key, blank lines included.
+      const runAt = /^\s*-\s+run:/.test(item) ? step
+        : lines.findIndex((line, index) => index > step && index < stepEnd && indent(line) === keyDepth && /^\s*run:/.test(line))
+      let end = runAt + 1
+      while (end < lines.length && ((lines[end] ?? '').trim() === '' || indent(lines[end] ?? '') > keyDepth)) end++
+      const body = lines.slice(runAt + 1, end)
+      const margin = indent(body.find(line => line.trim()) ?? '')
+      steps.push({ job: jobId, script: body.map(line => line.slice(margin)).join('\n'), block: true, line: runAt + 2, cwd, env })
     }
   }
-  return runs
+  return steps
+}
+
+/** The one-line `run:` commands of the workflow's live steps. A generated reference's `--check` must be a step of its
+ * own, so a command inside a multi-line `run: |` does not count here; liveCiCommands() reads those. */
+export function liveRunSteps(text: string): string[] {
+  return liveSteps(text).filter(step => !step.block).map(step => step.script)
+}
+
+/** One simple command of a shell script: its words with quotes removed (a `$VAR`, `${{ expression }}` or `$(...)`
+ * kept as written) and the line it starts on (1-based, in the script). */
+type ShellCommand = { words: string[]; line: number }
+
+/** The simple commands of a bash script, read only as far as matching needs: quotes, backslash escapes and line
+ * continuations, comments, `$(...)` and `${{ }}` kept whole, commands split at a newline, `;`, `&`, `&&`, `|` and
+ * `||`, and here-document bodies skipped. It never evaluates anything. */
+export function shellCommands(script: string): ShellCommand[] {
+  const commands: ShellCommand[] = []
+  let words: string[] = []
+  let word: string | undefined
+  let start = 1
+  let line = 1
+  const heredocs: string[] = []
+  const endWord = () => {
+    if (word !== undefined) {
+      if (!words.length) start = line
+      words.push(word)
+    }
+    word = undefined
+  }
+  const endCommand = () => {
+    endWord()
+    if (words.length) commands.push({ words, line: start })
+    words = []
+  }
+  /** The index after the `)` that closes a `$(` whose body starts at `at`. */
+  const substitutionEnd = (at: number): number => {
+    let depth = 1
+    let index = at
+    while (index < script.length) {
+      const char = script[index]
+      if (char === "'") index = script.indexOf("'", index + 1) < 0 ? script.length : script.indexOf("'", index + 1) + 1
+      else if (char === '"') index = doubleQuoteEnd(index + 1)
+      else if (char === '\\') index += 2
+      else if (script.startsWith('$(', index)) index = substitutionEnd(index + 2)
+      else {
+        if (char === '(') depth++
+        else if (char === ')' && --depth === 0) return index + 1
+        index++
+      }
+    }
+    return script.length
+  }
+  /** The index after the `"` that closes a double-quoted string whose body starts at `at`. */
+  const doubleQuoteEnd = (at: number): number => {
+    let index = at
+    while (index < script.length && script[index] !== '"') {
+      if (script[index] === '\\') index += 2
+      else if (script.startsWith('$(', index)) index = substitutionEnd(index + 2)
+      else if (script.startsWith('${{', index)) index = script.indexOf('}}', index) < 0 ? script.length : script.indexOf('}}', index) + 2
+      else index++
+    }
+    return index + 1
+  }
+  let index = 0
+  while (index < script.length) {
+    const char = script[index] ?? ''
+    if (char === '\n') {
+      endCommand()
+      line++
+      index++
+      // Here-document bodies: the lines up to each delimiter, in order.
+      while (heredocs.length) {
+        const delimiter = heredocs.shift()
+        while (index < script.length) {
+          const next = script.indexOf('\n', index)
+          const text = script.slice(index, next < 0 ? script.length : next)
+          index = next < 0 ? script.length : next + 1
+          line++
+          if (text.trim() === delimiter) break
+        }
+      }
+    } else if (char === '\\') {
+      if (script[index + 1] === '\n') line++
+      else word = (word ?? '') + (script[index + 1] ?? '')
+      index += 2
+    } else if (char === "'") {
+      const close = script.indexOf("'", index + 1)
+      const body = script.slice(index + 1, close < 0 ? script.length : close)
+      line += body.split('\n').length - 1
+      word = (word ?? '') + body
+      index = close < 0 ? script.length : close + 1
+    } else if (char === '"') {
+      const end = doubleQuoteEnd(index + 1)
+      const body = script.slice(index + 1, end - 1).replace(/\\([$`"\\])/g, '$1').replace(/\\\n/g, '')
+      line += script.slice(index, end).split('\n').length - 1
+      word = (word ?? '') + body
+      index = end
+    } else if (script.startsWith('$(', index) || script.startsWith('${{', index)) {
+      const end = char === '$' && script[index + 1] === '(' ? substitutionEnd(index + 2)
+        : script.indexOf('}}', index) < 0 ? script.length : script.indexOf('}}', index) + 2
+      line += script.slice(index, end).split('\n').length - 1
+      word = (word ?? '') + script.slice(index, end)
+      index = end
+    } else if (char === '#' && word === undefined) {
+      const next = script.indexOf('\n', index)
+      index = next < 0 ? script.length : next
+    } else if (char === '&' && (word?.endsWith('>') || word?.endsWith('<') || script[index + 1] === '>')) {
+      // A redirection (`2>&1`, `>&2`, `&>file`), not a command separator.
+      word = (word ?? '') + char
+      index++
+    } else if (char === ';' || char === '&' || char === '|') {
+      endCommand()
+      index += script[index + 1] === char ? 2 : 1
+    } else if (/\s/.test(char)) {
+      endWord()
+      index++
+    } else if (script.startsWith('<<', index) && word === undefined) {
+      const heredoc = /^<<-?\s*(?:'([^']*)'|"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))/.exec(script.slice(index))
+      if (heredoc) heredocs.push(heredoc[1] ?? heredoc[2] ?? heredoc[3] ?? '')
+      else word = '<<'
+      index += heredoc ? heredoc[0].length : 2
+    } else {
+      word = (word ?? '') + char
+      index++
+    }
+  }
+  endCommand()
+  return commands
+}
+
+/** A command a live ci.yml step runs: its job and step line, the working directory it runs in (undefined after the
+ * step changes directory with `cd`), the environment it sees from the workflow, job, step and its own leading
+ * assignments, and its words, the program first. */
+export type CiCommand = { job: string; line: number; cwd: string | undefined; env: Map<string, string>; words: string[] }
+
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s
+
+/** Leading `NAME=value` words: the environment a command sets for itself, and the command after them. */
+function splitAssignments(words: string[]): { env: Map<string, string>; words: string[] } {
+  const env = new Map<string, string>()
+  let at = 0
+  for (; at < words.length; at++) {
+    const [, name, value] = ASSIGNMENT.exec(words[at] ?? '') ?? []
+    if (name === undefined || value === undefined) break
+    env.set(name, value)
+  }
+  return { env, words: words.slice(at) }
+}
+
+/** Every simple command the live steps of the workflow run, one-line and multi-line `run:` alike. Read only. */
+export function liveCiCommands(text: string): CiCommand[] {
+  const commands: CiCommand[] = []
+  for (const step of liveSteps(text)) {
+    let cwd: string | undefined = step.cwd
+    for (const command of shellCommands(step.script)) {
+      const { env, words } = splitAssignments(command.words)
+      if (!words.length) continue
+      commands.push({ job: step.job, line: step.line + command.line - 1, cwd, env: new Map([...step.env, ...env]), words })
+      // After `cd` or `pushd` the directory is no longer the step's: nothing after it matches a guide's cwd.
+      if (words[0] === 'cd' || words[0] === 'pushd' || words[0] === 'popd') cwd = undefined
+    }
+  }
+  return commands
 }
 
 /** The front matter of every covered page (a root page's from DOCS_CONFIG), problems ignored: checkDocsStandard reports
@@ -693,6 +904,81 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
   return { problem: `${program} may appear only in a doc:ci block, which CI matches and never runs; a run line is node <script> or npm run <script>` }
 }
 
+// Slice 3d (issue #258; Q3 and Q11 as recommended): a doc:ci line says "CI runs this command". all.ts matches it
+// against the commands of ci.yml's live steps and never runs it.
+
+/** What a `<name>` placeholder in a doc:ci word matches: a CI variable or expression (`$RUNNER_TEMP`, `${HOME}`,
+ * `${{ runner.temp }}`) and any path segments after it, a directory CI picks at run time. Never literal text. */
+const VARIABLE_PATH = String.raw`\$(?:\{\{[^}]*\}\}|\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)(?:/[^/]+)*?`
+const PLACEHOLDER = /<[a-z][a-z0-9-]*>/
+
+/** The live commands of the repository's ci.yml, or none without one. */
+function workflowCommands(repo: string): CiCommand[] {
+  const file = path.join(repo, CI_WORKFLOW)
+  return entryAt(file)?.isFile() ? liveCiCommands(readFileSync(file, 'utf8')) : []
+}
+
+/** Whether a guide's word stands for CI's: the same text, or with each `<placeholder>` matching a CI variable path.
+ * The program (`first`) also matches a CI program run by path with that name: `dotnet` stands for
+ * `$RUNNER_TEMP/dotnet/dotnet`, the reviewed SDK CI installs. */
+function wordMatches(guide: string, ci: string, first: boolean): boolean {
+  if (first && !guide.includes('/') && ci.endsWith('/' + guide)) return true
+  if (!PLACEHOLDER.test(guide)) return guide === ci
+  const literal = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`^${guide.split(new RegExp(PLACEHOLDER.source)).map(literal).join(VARIABLE_PATH)}$`).test(ci)
+}
+
+/** Exact: the same words. Subset (Q3): the same program, then every other word of the guide's line in CI's, in order. */
+function wordsMatch(guide: string[], ci: string[], subset: boolean): boolean {
+  const [program = '', ...rest] = guide
+  if (!ci.length || !wordMatches(program, ci[0] ?? '', true)) return false
+  if (!subset) return guide.length === ci.length && rest.every((word, index) => wordMatches(word, ci[index + 1] ?? '', false))
+  let at = 1
+  for (const word of rest) {
+    while (at < ci.length && !wordMatches(word, ci[at] ?? '', false)) at++
+    if (at++ >= ci.length) return false
+  }
+  return true
+}
+
+/** The readings of a doc:ci line: its words and the variables it sets, and for `npm test` or `npm run <script>` also
+ * the package script they run, read from package.json (CI may run either). Or why the line cannot be matched. */
+function ciReadings(text: string, scripts: Record<string, string>): { env: Map<string, string>; words: string[] }[] | string {
+  const commands = shellCommands(text)
+  if (!commands.length) return 'a comment is not a command; put prose outside the block'
+  if (commands.length > 1) return 'one command per line: CI is matched command by command'
+  const literal = splitAssignments(commands[0]?.words ?? [])
+  if (!literal.words.length) return 'a line that only sets variables is not a command'
+  const [program, command = '', name, ...extra] = literal.words
+  const script = program !== 'npm' || literal.env.size ? undefined
+    : ['test', 't', 'tst'].includes(command) && name === undefined ? 'test' : command === 'run' && name && !extra.length ? name : undefined
+  if (script === undefined) return [literal]
+  const body = scripts[script]
+  if (body === undefined) return `package.json has no script "${script}"`
+  const hooks = [`pre${script}`, `post${script}`].filter(hook => scripts[hook] !== undefined)
+  if (hooks.length) return `npm would also run ${hooks.join(' and ')}, which no CI step is matched for; show the commands CI runs`
+  const expanded = shellCommands(body)
+  if (expanded.length !== 1) return `the package script "${script}" is not one command: ${body}`
+  return [literal, splitAssignments(expanded[0]?.words ?? [])]
+}
+
+/** Why no live CI command matches a doc:ci line, or undefined when one does: the same job (if `job=` names one), the
+ * same working directory, the variables the line sets set alike in CI, and the words exact or, with `subset`, in order. */
+function ciMismatch(text: string, ci: CiCommand[], scripts: Record<string, string>,
+  { subset, job, cwd }: { subset: boolean; job: string | undefined; cwd: string }): string | undefined {
+  const readings = ciReadings(text, scripts)
+  if (typeof readings === 'string') return readings
+  const matched = ci.filter(command => (!job || command.job === job) && readings.some(reading =>
+    wordsMatch(reading.words, command.words, subset) && [...reading.env].every(([name, value]) => command.env.get(name) === value)))
+  if (matched.some(command => command.cwd === cwd)) return undefined
+  const where = (directory: string) => directory === '.' ? 'the repository root' : directory
+  const shown = readings[0] ? [...[...readings[0].env].map(([name, value]) => `${name}=${value}`), ...readings[0].words].join(' ') : text
+  const what = subset ? `a command with every word of "${shown}" in order` : `"${shown}"`
+  const elsewhere = [...new Set(matched.flatMap(command => command.cwd === undefined ? [] : [command.cwd]))]
+  return `no live step of ${CI_WORKFLOW}${job ? ` in job ${job}` : ''} runs ${what} from ${where(cwd)}` +
+    (elsewhere.length ? `; CI runs it from ${elsewhere.map(where).join(', ')} (cwd=)` : '')
+}
+
 /** A guide's steps and the DOCS-guide findings on its tagged blocks (rules 1-4 of the design). A draft guide's tagged
  * blocks are read and run as a current guide's are (Q2), but only a current guide must tag every fence and keep
  * commands out of inline code. */
@@ -712,6 +998,7 @@ export function readGuide(repo: string, file: string, text: string, status: stri
   }
   items.sort((left, right) => left.line - right.line)
   const scripts = packageScripts(repo)
+  let ci: CiCommand[] | undefined
   let previous: { fence: (typeof fences)[number]; step?: GuideStep } | undefined
   const add = (line: number, role: GuideStep['role'], fields: Partial<GuideStep> = {}) => {
     const step: GuideStep = { doc: file, line, title: `${file} step ${steps.length + 1} (${role})`, role, commands: [], cwd: '.',
@@ -781,7 +1068,18 @@ export function readGuide(repo: string, file: string, text: string, status: stri
         run.output = { lines: body, match: options.has('match') ? 'lines' : 'exact' }
       }
     } else if (role === 'ci') {
-      findings.push({ line, message: 'the doc:ci matcher is not built yet (slice 3d); keep CI commands untagged in a draft guide until then' })
+      const cwd = options.get('cwd') ?? '.'
+      if (cwd !== '.' && (!normalPath(cwd) || entryInside(repo, cwd)?.isDirectory() !== true)) {
+        findings.push({ line, message: `cwd=${cwd} is not a directory of the repository in normal form (${NORMAL_FORM})` })
+        continue
+      }
+      ci ??= workflowCommands(repo)
+      const commands = fence.body.flatMap((text, index) => text.trim() ? [{ line: line + 1 + index, text: text.trim() }] : [])
+      if (!commands.length) findings.push({ line, message: 'a doc:ci block holds at least one command' })
+      for (const command of commands) {
+        const problem = ciMismatch(command.text, ci, scripts, { subset: options.has('subset'), job: options.get('job'), cwd })
+        if (problem) findings.push({ line: command.line, message: problem })
+      }
     } else if (role === 'server') {
       const probe = options.get('probe') ?? ''
       findings.push({ line, message: probe && GUIDE_PROBES.includes(probe) ? 'the server runner is not built yet (slice 3e)'
