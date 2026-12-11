@@ -54,6 +54,13 @@ a log (a log that differs is tested and fails). The exit code is 1 on any failur
 log directory does not exist prints `design vs tests: <app> flows 0/<designed>` and fails. Node's
 tests may also call `compareFlow` inline (D45).
 
+With `--report`, the command also prints, after its usual lines and for each app named, one
+`G5 <app> <flow>: <outcome>` line per designed flow (`matches the diagram`, `does not match the diagram`, or
+`no log`; an empty or unreadable log does not match) and then `G5 <app> (<mode>): passed` or `G5 <app> (<mode>): failed` (`full` or `from-use-case`), the same
+verdict as the exit code. The usual lines are unchanged, and the command still only reads files (app tests import
+it). The site workflow runs the Node flow tests and this command with `--report`, saves its output, and the
+Contracts flow pages show each flow's Node result from it.
+
 ## How the evidence is produced
 
 The Node and C# tests select the scenario. The application records commands at its entry points and event deliveries in its dispatcher. A dispatcher records a delivery immediately before invoking the handler. A retry produces another record. An existing receipt skips the handler and the recording. Only the composition root writes the log file. The test gates restrict filesystem access from test code.

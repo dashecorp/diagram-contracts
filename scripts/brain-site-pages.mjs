@@ -343,6 +343,11 @@ const DOTNET_SUMMARY = /^DOTNET: ([0-9]+) violation\(s\); PARITY: ([0-9]+) viola
 // A line that starts with a gate's name and a colon is a summary line and must have the exact form above.
 const SUMMARY_PREFIX = /^(?:G[0-9]+|DOTNET|PARITY)\s*:/;
 const EDGE_ROW = /^design vs code: (?:(dotnet) )?([a-z0-9-]+) ([0-9]+)\/([0-9]+) edges built(?: \(([1-9][0-9]*) not designed\))?$/;
+// tools/verify/not-built.ts, appended to the report by the site workflow: one line per designed edge the code does not
+// have yet, named as the diagram writes it, then one count. Each edge row's designed minus built must equal the edges
+// named for it, and the count the lines, so a report without this part, or with part of it, is refused.
+const NOT_BUILT = /^design vs code: (?:(dotnet) )?([a-z0-9-]+) not built: ([A-Za-z0-9_.-]+ --> [A-Za-z0-9_.-]+)$/;
+const NOT_BUILT_COUNT = /^design vs code: ([0-9]+) designed edge\(s\) not built$/;
 // A violation line of a gate: `<gate> <file>:<line>: <message>` (tools/verify/engine/report.ts).
 // A file name may hold spaces. Any line that starts with a gate name and a space is a violation line and must have
 // this form, so a line of another gate (G5, G7) or of another shape is refused rather than ignored.
@@ -381,8 +386,9 @@ const DOCS_DETAIL = /^DOCS (.+?):([1-9][0-9]*): (\S.*)$/;
 // only with the C# summary). The rows must agree with each other and with the counts: both ports give a shared
 // diagram the same number of designed edges, and every "not designed" edge is a violation of the diagram's gate (Node:
 // at least that many in G1 or G3; C#: exactly that many DOTNET lines naming the diagram). Fewer edges built than
-// designed is not a violation: the gates allow a designed edge the code does not have yet. Anything else refuses the
-// whole report, so a truncated, mixed or contradictory report cannot look clean.
+// designed is not a violation: the gates allow a designed edge the code does not have yet, and tools/verify/not-built.ts
+// (appended by the site workflow) must name each such edge, with its count. Anything else refuses the whole report, so a
+// truncated, mixed or contradictory report cannot look clean.
 export function parseVerify(text, { contracts } = {}) {
   const fail = (why) => { throw new Error(`the verify result is not a complete run: ${why}`); };
   const lines = text.replace(/\r\n/g, '\n').split('\n');
@@ -410,6 +416,8 @@ export function parseVerify(text, { contracts } = {}) {
   const containers = [];
   let docs;
   let docsLines = 0;
+  const notBuilt = new Map();
+  let notBuiltCount;
   // Every line must be one of the report's forms: blank, the inventory, a summary, a violation line, a container
   // finding, a PARITY line, a DOCS line or an edge row. Anything else (a `--without …` note, an error) refuses the report.
   for (const line of lines) {
@@ -465,6 +473,20 @@ export function parseVerify(text, { contracts } = {}) {
       continue;
     }
     if (!line.startsWith('design vs code:')) fail(`a line the report does not have: ${JSON.stringify(line.slice(0, 80))}`);
+    const unbuilt = NOT_BUILT.exec(line);
+    if (unbuilt) {
+      const key = `${unbuilt[1] ? 'C#' : 'Node'}:${unbuilt[2]}`;
+      const names = notBuilt.get(key) ?? [];
+      if (names.includes(unbuilt[3])) fail(`${key}: the edge ${unbuilt[3]} is named twice as not built`);
+      notBuilt.set(key, [...names, unbuilt[3]]);
+      continue;
+    }
+    const unbuiltCount = NOT_BUILT_COUNT.exec(line);
+    if (unbuiltCount) {
+      if (notBuiltCount !== undefined) fail('two counts of designed edges not built');
+      notBuiltCount = Number(unbuiltCount[1]);
+      continue;
+    }
     const m = EDGE_ROW.exec(line);
     if (!m) fail(`a malformed edge row: ${JSON.stringify(line.slice(0, 80))}`);
     const port = m[1] ? 'C#' : 'Node';
@@ -473,11 +495,11 @@ export function parseVerify(text, { contracts } = {}) {
     if (!REPORTED_EDGES[port].includes(m[2])) fail(`an edge row for ${key}, which the verifier does not report`);
     if (edges.has(key)) fail(`two edge rows for ${key}`);
     if (built > designed) fail(`${key}: ${built} built of ${designed} designed`);
-    edges.set(key, { built, designed, notDesigned: Number(m[5] ?? 0) });
+    edges.set(key, { built, designed, notDesigned: Number(m[5] ?? 0), notBuilt: [] });
   }
   if (!violations.has('G1')) fail('no G1 count (no Node summary with G1-G4, G6 and G8)');
   const csharp = violations.has('DOTNET');
-  const csharpRows = skippedLines > 0 || details.has('DOTNET') || details.has('PARITY') || [...edges.keys()].some((k) => k.startsWith('C#:'));
+  const csharpRows = skippedLines > 0 || details.has('DOTNET') || details.has('PARITY') || [...edges.keys(), ...notBuilt.keys()].some((k) => k.startsWith('C#:'));
   if (!csharp && csharpRows) fail('C# rows without the C# summary');
   if (csharp && skippedLines !== 1) fail(`${skippedLines} PARITY "skipped" lines`);
   for (const [gate, n] of details) {
@@ -500,19 +522,110 @@ export function parseVerify(text, { contracts } = {}) {
     const named = dotnetEdges.get(name) ?? 0;
     if (notDesigned !== named) fail(`C#:${name}: ${notDesigned} not designed, but ${named} DOTNET edge violation(s) name it`);
   }
+  if (notBuiltCount === undefined) fail('no count of designed edges not built (tools/verify/not-built.ts did not run)');
+  const named = [...notBuilt.values()].reduce((n, names) => n + names.length, 0);
+  if (named !== notBuiltCount) fail(`the not-built count is ${notBuiltCount}, but the report names ${named} edge(s)`);
+  for (const key of notBuilt.keys()) if (!edges.has(key)) fail(`edges named as not built for ${key}, which has no edge row`);
+  for (const [key, e] of edges) {
+    const names = notBuilt.get(key) ?? [];
+    if (names.length !== e.designed - e.built) fail(`${key}: ${e.built} of ${e.designed} edges built, but the report names ${names.length} designed edge(s) not built`);
+    e.notBuilt = names;
+  }
   if (!docs) fail('no DOCS count (the Docs Standard did not run)');
   if (docs.violations !== docsLines) fail(`the DOCS count is ${docs.violations}, but the report lists ${docsLines} DOCS line(s)`);
   return { contracts: count, violations, edges, dotnetNamed, containers, docs };
 }
 
+// The G5 output of this run (tools/verify/flows.ts --report): for each app, its usual lines (any `FLOWS <app> …`
+// finding, whose text never reaches a page, then `design vs tests: <app> flows N/M`), and after them one
+// `G5 <app> <flow>: <outcome>` line per designed flow and one `G5 <app> (full): passed|failed` verdict. The verdict must
+// name the mode `full` (the whole flow from the HTTP request on, as ci.yml compares both apps). Read strictly against
+// the flow files: every app with a verdict has exactly one line for each flow and none for any other, and one count
+// line whose M is the number of flows and N the flows with a log; a verdict of passed needs no finding, every pilot
+// flow to match and no flow to differ, and a verdict of failed needs a finding. Blank lines aside, any other line
+// refuses the report.
+const G5_APPS = { node: 'Node', dotnet: 'C#' };
+const G5_RESULT = /^G5 (node|dotnet) ([a-z][a-z0-9-]*): (matches the diagram|does not match the diagram|no log)$/;
+// Any mode, or none, is matched here, so a verdict in another mode is refused by name rather than as an unknown line.
+const G5_VERDICT = /^G5 (node|dotnet)(?: \(([^()]*)\))?: (passed|failed)$/;
+const G5_TESTED = /^design vs tests: (node|dotnet) flows ([0-9]+)\/([0-9]+)$/;
+const G5_FINDING = /^FLOWS (node|dotnet)[ :]/;
+export function parseFlows(text, flows) {
+  const fail = (why) => { throw new Error(`the G5 report is not a complete run: ${why}`); };
+  const results = new Map();
+  const verdicts = new Map();
+  const tested = new Map();
+  const findings = new Map();
+  for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
+    if (line === '') continue;
+    const result = G5_RESULT.exec(line);
+    const verdict = G5_VERDICT.exec(line);
+    const count = G5_TESTED.exec(line);
+    const finding = G5_FINDING.exec(line);
+    if (count) {
+      if (tested.has(count[1])) fail(`two ${count[1]} "design vs tests" lines`);
+      tested.set(count[1], { tested: Number(count[2]), designed: Number(count[3]) });
+    } else if (finding) {
+      findings.set(finding[1], (findings.get(finding[1]) ?? 0) + 1);
+    } else if (result) {
+      const [, app, flow, outcome] = result;
+      if (!flows.some(({ name }) => name === flow)) fail(`a result for ${flow}, which no flow file names`);
+      const own = results.get(app) ?? new Map();
+      if (own.has(flow)) fail(`two ${app} results for ${flow}`);
+      results.set(app, own.set(flow, outcome));
+    } else if (verdict) {
+      if (verdicts.has(verdict[1])) fail(`two ${verdict[1]} verdicts`);
+      if (verdict[2] !== 'full') fail(`the ${verdict[1]} verdict ${verdict[2] === undefined ? 'names no comparison mode' : `is in mode ${verdict[2]}`}, not full`);
+      verdicts.set(verdict[1], verdict[3] === 'passed');
+    } else {
+      fail(`a line the report does not have: ${JSON.stringify(line.slice(0, 80))}`);
+    }
+  }
+  if (!verdicts.has('node')) fail('no node verdict (the Node flow tests and G5 did not run)');
+  for (const app of new Set([...results.keys(), ...tested.keys(), ...findings.keys()])) {
+    if (!verdicts.has(app)) fail(`${app} results without a ${app} verdict`);
+  }
+  for (const [app, passed] of verdicts) {
+    const own = results.get(app) ?? new Map();
+    const missing = flows.filter(({ name }) => !own.has(name));
+    if (missing.length) fail(`no ${app} result for ${missing.map(({ name }) => name).join(', ')}`);
+    const wrong = flows.filter(({ name, pilot }) => own.get(name) === 'does not match the diagram' || (pilot && own.get(name) === 'no log'));
+    if (passed && wrong.length) fail(`${app} passed, but ${wrong.map(({ name }) => name).join(', ')} failed`);
+    const count = tested.get(app);
+    if (!count) fail(`no "design vs tests: ${app} flows" line`);
+    const logged = flows.filter(({ name }) => own.get(name) !== 'no log').length;
+    if (count.designed !== flows.length || count.tested !== logged) {
+      fail(`"design vs tests: ${app} flows ${count.tested}/${count.designed}", but ${logged} of ${flows.length} flows have a log`);
+    }
+    const found = findings.get(app) ?? 0;
+    if (passed && found) fail(`${app} passed, but the report has ${found} FLOWS finding(s)`);
+    if (!passed && !found) fail(`${app} failed, but the report has no FLOWS finding`);
+  }
+  return { results, verdicts };
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const edgeText = (e) => `${e.built} of ${e.designed} edges built${e.notDesigned ? ` (${e.notDesigned} not designed)` : ''}`;
+const edgeNames = (names) => names.map((name) => `\`${name}\``).join(', ');
+const edgeText = (e) => `${e.built} of ${e.designed} edges built${e.notBuilt.length ? ` (not built yet: ${edgeNames(e.notBuilt)})` : ''}${e.notDesigned ? ` (${e.notDesigned} not designed)` : ''}`;
 function edgeLine(verify, name) {
   const parts = ['Node', 'C#'].map((port) => {
     const e = verify.edges.get(`${port}:${name}`);
     return `${port} ${e ? edgeText(e) : 'not reported'}`;
   });
   return `${name}: ${parts.join(', ')}`;
+}
+// What "N of M edges built" means, under every edge count.
+const EDGES_NOTE = 'Edges built counts the designed edges the code already has: the gates allow a designed edge before its code exists, but fail on a built edge that the diagram does not have.';
+// The designed edges this run's report names as not built, diagram by diagram, with the ports that lack each.
+function notBuiltSummary(verify, names) {
+  const parts = names.flatMap((name) => {
+    const byEdge = new Map();
+    for (const port of ['Node', 'C#']) {
+      for (const edge of verify.edges.get(`${port}:${name}`)?.notBuilt ?? []) byEdge.set(edge, [...(byEdge.get(edge) ?? []), port]);
+    }
+    return [...byEdge].map(([edge, ports]) => `${name} \`${edge}\` (${ports.join(' and ')})`);
+  });
+  return parts.length ? `Designed edges not built yet in this run: ${parts.join('; ')}.` : 'Every designed edge the report counts is built in this run.';
 }
 
 
@@ -673,11 +786,15 @@ function countContracts(root) {
   return shown.length;
 }
 
+// The records that cite a contract, as links, or null when none does (the page then has no Cited by row).
 function citedBy(contractFile, citations, pageFile) {
   const records = citations.get(contractFile) ?? [];
-  if (!records.length) return 'No brain record links to this contract yet';
+  if (!records.length) return null;
   return records.map(({ title, file }) => `[${label(title)}](${relativeLink(pageFile, file)})`).join(' · ');
 }
+const citedRow = (cited) => (cited ? [`| Cited by | ${cited} |`] : []);
+// Every contract page has the same fact rows; a row that does not apply says why in one phrase.
+const NOT_A_FLOW = 'None: not a flow contract, so no test recording is compared with it';
 
 const gateLink = (gate, commit) => `[${GATES[gate].name}](${REPO}/blob/${commit}/${GATES[gate].checker})`;
 // The container contract: the C4 level 2 diagram in docs/architecture/README.md (`%% contract: containers`), checked
@@ -695,8 +812,9 @@ function containerStatus(findings) {
 }
 const pascal = (name) => name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('');
 
-export function contractPages(root, commit, { verify, runUrl, repository = REPO_SLUG }, records) {
+export function contractPages(root, commit, { verify, flows: flowReport, runUrl, repository = REPO_SLUG }, records) {
   if (typeof verify !== 'string') throw new Error('the Contracts section needs the verify result of this run (--verify)');
+  if (typeof flowReport !== 'string') throw new Error('the Contracts section needs the G5 report of this run (--flows)');
   if (!RUN_URL.test(runUrl ?? '')) throw new Error('the Contracts section needs this run\'s URL (--run-url https://github.com/<owner>/<repo>/actions/runs/<id>)');
   // The pages link this repository's files and commit, so the run must be this repository's too.
   if (repository !== REPO_SLUG) throw new Error(`the Contracts section is built for ${REPO_SLUG}, not ${repository}`);
@@ -725,6 +843,7 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
     if (test !== name) throw new Error(`${file}: the flow diagram's third line says "%% test: ${test ?? ''}", not "%% test: ${name}" (the file's name)`);
     return { file, name, test, page: `${CONTRACTS_DIR}/flows/${name}.md`, pilot: pilot === 'yes' };
   });
+  const g5 = parseFlows(flowReport, flows);
   const pages = new Map([[ARCHITECTURE, CONTRACTS_INDEX], [FLOWS, CONTRACTS_INDEX],
     ...FLOWCHARTS.map(({ file, page }) => [file, page]), ...flows.map(({ file, page }) => [file, page])]);
   const pageOf = (path) => pages.get(path.replace(/\/$/, ''));
@@ -780,11 +899,14 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
       '| Fact | Value |', '|---|---|',
       sourceRow(contract.file),
       `| Gates | ${gates.map((g) => gateLink(g, commit)).join(' · ')} |`,
+      `| Checks | ${GATES[contract.gate].name} reads the Node source and DOTNET the C# source; each fails on a connection the code has and this diagram does not |`,
       `| Ports checked | ${ports} |`,
       `| Status | ${cell(status)} |`,
       `| Design vs code | ${cell(contract.names.map((n) => edgeLine(result, n)).join(' · '))} |`,
+      `| Flow test files | ${NOT_A_FLOW} |`,
       `| CI run | ${run} |`,
-      `| Cited by | ${citedBy(contract.file, citations, contract.page)} |`,
+      ...citedRow(citedBy(contract.file, citations, contract.page)),
+      '', EDGES_NOTE,
     ];
     const { body, marked, skipped, title } = contractBody(contract.file, read(contract.file), contract.page, facts, { commit, pageOf, after });
     expectMarked(contract.file, marked, contract.names);
@@ -807,9 +929,12 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
     sourceRow(CONTAINERS.file),
     `| Gates | ${gateLink(CONTAINERS.gate, commit)} |`,
     `| Checks | ${cell(`The diagram's app boxes against the apps committed under \`apps/\` at this commit, each box's entry file against the entry configured in [\`${CONFIG}\`](${REPO}/blob/${commit}/${CONFIG}), and each connection, which must go from a declared app to a database`)} |`,
+    '| Ports checked | Both apps at once: the check reads the repository (`apps/` and the configuration), not one app\'s source |',
     `| Status | ${cell(containerStatus(findings))} |`,
+    '| Design vs code | Not an edge count: the check compares the app boxes, entry files and connections (see Checks) |',
+    `| Flow test files | ${NOT_A_FLOW} |`,
     `| CI run | ${run} |`,
-    `| Cited by | ${citedBy(CONTAINERS.file, citations, CONTAINERS.page)} |`,
+    ...citedRow(citedBy(CONTAINERS.file, citations, CONTAINERS.page)),
     '',
     `This page shows only the section of ${readmeLink} that holds the containers diagram; the rest of that file is on GitHub at this commit.`,
   ];
@@ -819,40 +944,63 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
   out.set(CONTAINERS.page, containerPage.body);
   const containerRow = `| [${label(containerPage.title)}](${relativeLink(CONTRACTS_INDEX, CONTAINERS.page)})${findings.length ? ' (failing)' : ''} | ${CONTAINERS.gate} | ${findings.length ? findingsText(findings) : 'No G1-container line in the report (the check prints findings only, no count)'}${containerPage.skipped.length ? ` (line ${containerPage.skipped.join(', ')} not drawn)` : ''} |`;
 
-  // Flows: the site run does not run G5, so a flow page shows configuration (the pilot flag, the flow test files at
-  // this commit) and says where G5 runs, never a G5 result.
+  // Flows: G5 for the apps whose flow tests the site workflow ran on this commit (the report of tools/verify/flows.ts
+  // --report), per flow; an app the site run did not run says where its G5 runs, never a result.
   const pilots = flows.filter(({ pilot }) => pilot).length;
   const flowRows = [];
   // The gates this run's report counts, in report order.
   const reported = [...result.violations.keys()];
   const runGates = reported.length > 1 ? `${reported.slice(0, -1).join(', ')} and ${reported.at(-1)}` : reported.join('');
+  const ranApps = Object.keys(G5_APPS).filter((app) => g5.verdicts.has(app));
+  const notRun = Object.keys(G5_APPS).filter((app) => !g5.verdicts.has(app));
+  const g5Ports = ranApps.map((app) => G5_APPS[app]).join(' and ');
+  const notRunText = (app) => `${G5_APPS[app]}: not run in this site workflow (G5 compares the ${G5_APPS[app]} log in the \`ci\` workflow's ${app} job)`;
+  const outcomeText = (app, outcome, pilot) => {
+    const port = G5_APPS[app];
+    if (outcome === 'matches the diagram') return `${port}: G5 passed in this run (the recorded log matches the diagram)`;
+    if (outcome === 'does not match the diagram') return `${port}: G5 failed in this run (the recorded log does not match the diagram)`;
+    return pilot
+      ? `${port}: G5 failed in this run (a pilot flow with no log)`
+      : `${port}: not recorded yet (this run's ${port} flow tests wrote no log for it; G5 requires one only for a pilot flow)`;
+  };
+  const outcomeShort = (outcome, pilot) => (outcome === 'matches the diagram' ? 'passed'
+    : outcome === 'does not match the diagram' ? 'failed' : pilot ? 'failed (no log)' : 'not recorded yet');
   for (const flow of flows) {
     const node = `apps/node/test/flows/${flow.test}.test.ts`;
     const csharp = `apps/dotnet/tests/Library.Tests/Flows/${pascal(flow.test)}Tests.cs`;
     const tests = [['Node', node], ['C#', csharp]].filter(([, path]) => existsSync(join(root, path)));
-    const configuration = flow.pilot
-      ? 'A pilot flow (`pilot: yes` in its front matter): G5 fails a `ci` run where an app\'s flow test writes no log for it or a log that differs from the diagram'
-      : 'Not a pilot (`pilot: no` in its front matter): G5 does not fail a `ci` run because of this flow';
+    const checks = flow.pilot
+      ? 'A pilot flow (`pilot: yes` in its front matter): G5 fails when an app\'s flow test writes no log for it or a log that differs from the diagram'
+      : 'Not a pilot (`pilot: no` in its front matter): G5 fails on a recorded log that differs from the diagram, but not on a missing log';
+    const status = [...ranApps.map((app) => outcomeText(app, g5.results.get(app).get(flow.name), flow.pilot)), ...notRun.map(notRunText)];
+    const ports = [`${g5Ports} (its flow tests and G5 ran in this site workflow)`,
+      ...notRun.map((app) => `${G5_APPS[app]} in the \`ci\` workflow's ${app} job, not in this run`)];
     const facts = [
       '| Fact | Value |', '|---|---|',
       sourceRow(flow.file),
       `| Gates | ${gateLink('G5', commit)}${flow.pilot ? ` · ${gateLink('PARITY', commit)}` : ''} |`,
-      `| Configuration | ${cell(configuration)} |`,
-      `| Flow test files | ${tests.map(([port, path]) => `[${port} test file](${REPO}/blob/${commit}/${encodePath(path)})`).join(' · ') || 'None at this commit'} (configuration at this commit, not a result) |`,
-      '| G5 result | Not run in this site workflow: G5 compares each app\'s recorded calls and event deliveries with the diagram after the app tests in the `ci` workflow |',
-      `| CI run | ${run} (${runGates}; not G5) |`,
-      `| Cited by | ${citedBy(flow.file, citations, flow.page)} |`,
+      `| Checks | ${cell(checks)} |`,
+      `| Ports checked | ${cell(ports.join('; '))} |`,
+      `| Status | ${cell(status.join('; '))} |`,
+      '| Design vs code | Not an edge count: G5 compares the recorded calls and event deliveries with the diagram, message by message (see Status) |',
+      `| Flow test files | ${tests.length ? `${tests.map(([port, path]) => `[${port} test file](${REPO}/blob/${commit}/${encodePath(path)})`).join(' · ')} (at this commit)` : 'None at this commit'} |`,
+      `| CI run | ${run} (${runGates}; G5 for ${g5Ports}) |`,
+      ...citedRow(citedBy(flow.file, citations, flow.page)),
     ];
     const { body, marked, title } = contractBody(flow.file, read(flow.file), flow.page, facts, { commit, pageOf, after: () => null });
     expectMarked(flow.file, marked, ['flow']);
     out.set(flow.page, body);
-    flowRows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, flow.page)}) | ${flow.pilot ? 'Pilot (`pilot: yes`)' : 'Not a pilot (`pilot: no`)'} | ${tests.map(([port]) => port).join(', ') || '—'} |`);
+    const results = ranApps.map((app) => outcomeShort(g5.results.get(app).get(flow.name), flow.pilot));
+    flowRows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, flow.page)})${results.some((r) => r.startsWith('failed')) ? ' (failing)' : ''} | ${flow.pilot ? 'Pilot (`pilot: yes`)' : 'Not a pilot (`pilot: no`)'} | ${tests.map(([port]) => port).join(', ') || '—'} | ${results.join(' | ')} |`);
   }
+  const recorded = (app) => flows.filter(({ name }) => g5.results.get(app).get(name) !== 'no log').length;
+  const verdictText = (app) => `${G5_APPS[app]} G5 ${g5.verdicts.get(app) ? 'passed' : 'failed'}, ${recorded(app)} of ${flows.length} flows recorded`;
 
   const thisRun = (gate) => {
     if (gate === CONTAINERS.gate) return findings.length ? plural(findings.length, 'finding') : 'no finding line (it prints findings only, no count)';
     if (result.violations.has(gate)) return plural(result.violations.get(gate), 'violation');
-    return gate === 'G5' ? 'not run here; runs in the `ci` workflow after the app tests' : 'not in this run';
+    if (gate === 'G5') return [...ranApps.map(verdictText), ...notRun.map((app) => `${G5_APPS[app]} not run here (the \`ci\` workflow's ${app} job)`)].join('; ');
+    return 'not in this run';
   };
   const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${thisRun(gate)} |`);
   // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, DOTNET as a whole, and the container check)
@@ -869,26 +1017,24 @@ export function contractPages(root, commit, { verify, runUrl, repository = REPO_
   out.set(CONTRACTS_INDEX, [
     '# Contracts', '',
     `The architecture contracts of Diagram Contracts are Mermaid diagrams in [\`${ARCHITECTURE}/\`](${REPO}/blob/${commit}/${ARCHITECTURE}/README.md). CI gates hold the Node and C# apps to them. They are repository files, not brain records: this section is generated from them at commit \`${commit}\`, and the brain map does not list it.`, '',
-    `Every fact below is generated. The gates link to their checker at this commit; the gate counts and edge counts come from \`npm run verify\` in CI run ${run}.`, '',
+    `Every fact below is generated. The gates link to their checker at this commit; the gate counts and edge counts come from \`npm run verify\` and the G5 results from the ${g5Ports} flow tests, both in CI run ${run}.`, '',
     '## Flowchart contracts', '',
     `Status: ${flowchartStatus}. Ports checked: ${[...portsChecked].join('; ')}. Edges built of those designed, Node · C#, from the verify report (— where it gives no count).`, '',
     '| Contract | Gates | Edges built |', '|---|---|---|',
     ...rows, '',
+    `${EDGES_NOTE} ${notBuiltSummary(result, FLOWCHARTS.flatMap(({ names }) => names))}`, '',
     '## Container contract', '',
     `G1's container check compares the C4 level 2 diagram in ${readmeLink} with the apps committed under \`apps/\` and their configured entry files. It prints one \`G1-container\` line per finding and no count, so this run's report shows findings or their absence, not a recorded pass.`, '',
     '| Contract | Check | This run |', '|---|---|---|',
     containerRow, '',
     '## Flows', '',
-    `${pilots} of ${flows.length} flows are pilots (\`pilot: yes\` in their front matter). The pilot flag and the flow test files are configuration at this commit, not results: G5 runs in the \`ci\` workflow after the app tests, not in this site run, so no page here shows a G5 result.`, '',
-    '| Flow | Configuration | Flow test files |', '|---|---|---|',
+    `${pilots} of ${flows.length} flows are pilots (\`pilot: yes\` in their front matter). This site run ran the ${g5Ports} flow tests and G5 on this commit: ${ranApps.map(verdictText).join('; ')}.${notRun.map((app) => ` The ${G5_APPS[app]} flow logs are compared by G5 in the \`ci\` workflow's ${app} job, not in this site run, so no page shows a ${G5_APPS[app]} G5 result.`).join('')}`, '',
+    `| Flow | Configuration | Flow test files | ${ranApps.map((app) => `${G5_APPS[app]} G5 in this run`).join(' | ')} |`, `|---|---|---|${ranApps.map(() => '---|').join('')}`,
     ...flowRows, '',
     '## Gates', '',
     '| Gate | Checker | This run |', '|---|---|---|',
-    ...gateRows, '',
-    `## Cited by`, '',
-    citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX) === 'No brain record links to this contract yet'
-      ? `No brain record links to \`${ARCHITECTURE}/\` as a whole; each contract page lists the records that link to it.`
-      : citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX),
+    ...gateRows,
+    ...(citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX) ? ['', '## Cited by', '', citedBy(ARCHITECTURE, citations, CONTRACTS_INDEX)] : []),
   ].join('\n'));
   const inventory = countContracts(root);
   if (result.contracts !== inventory) {
@@ -943,16 +1089,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { values } = parseArgs({
       options: {
         out: { type: 'string' }, root: { type: 'string' }, commit: { type: 'string' },
-        contracts: { type: 'boolean' }, verify: { type: 'string' }, 'run-url': { type: 'string' },
+        contracts: { type: 'boolean' }, verify: { type: 'string' }, flows: { type: 'string' }, 'run-url': { type: 'string' },
         repository: { type: 'string' },
       },
     });
-    if (!values.out) throw new Error('usage: node scripts/brain-site-pages.mjs --out <folder> --commit <sha> [--root <repository>] [--contracts --verify <verify output> --run-url <CI run URL> [--repository <owner/repo>, default $GITHUB_REPOSITORY]]');
-    if (!values.contracts && (values.verify || values['run-url'] || values.repository)) throw new Error('--verify, --run-url and --repository go with --contracts');
+    if (!values.out) throw new Error('usage: node scripts/brain-site-pages.mjs --out <folder> --commit <sha> [--root <repository>] [--contracts --verify <verify output> --flows <G5 report> --run-url <CI run URL> [--repository <owner/repo>, default $GITHUB_REPOSITORY]]');
+    if (!values.contracts && (values.verify || values.flows || values['run-url'] || values.repository)) throw new Error('--verify, --flows, --run-url and --repository go with --contracts');
     const root = resolve(values.root ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
     const repository = values.repository ?? process.env.GITHUB_REPOSITORY;
     const contracts = values.contracts
-      ? { verify: values.verify ? readFileSync(values.verify, 'utf8') : undefined, runUrl: values['run-url'], ...(repository ? { repository } : {}) }
+      ? { verify: values.verify ? readFileSync(values.verify, 'utf8') : undefined, flows: values.flows ? readFileSync(values.flows, 'utf8') : undefined, runUrl: values['run-url'], ...(repository ? { repository } : {}) }
       : undefined;
     const pages = writePages(root, resolve(values.out), values.commit, { contracts });
     console.log(`brain-site-pages: ${pages.length} pages written to ${values.out}`);

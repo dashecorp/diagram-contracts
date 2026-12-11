@@ -14,8 +14,9 @@ defaults:
 jobs:
   # The Contracts section's edge counts and gate results: `npm run verify` (tools/verify/all.ts) on this commit,
   # installed and run as ci.yml's check job does (the reviewed typescript 6.0.3 only, no install scripts, the
-  # compiler files checked against their pinned hashes). Its report is the only thing that leaves the job. Kept out
-  # of gather, so the job that hands pages to the build never installs a package.
+  # compiler files checked against their pinned hashes), with the Node flow tests and G5 on the same commit. Its two
+  # reports are the only things that leave the job. Kept out of gather, so the job that hands pages to the build never
+  # installs a package or runs app code.
   contracts-verify:
     name: contracts-verify
     runs-on: ubuntu-24.04
@@ -50,14 +51,46 @@ jobs:
             9332e97c30d3e53ed54910b89207ed657fb444066484df6e5b6965bf130865e9 node_modules/typescript/package.json \
             | sha256sum --check --strict
 
-      - name: Gates G1-G4, G6, G8, DOTNET and PARITY, with the design vs code counts
-        run: mkdir "$RUNNER_TEMP/verify" && node --disallow-code-generation-from-strings tools/verify/all.ts | tee "$RUNNER_TEMP/verify/verify.txt"
+      # Before any test code runs: all.ts and not-built.ts load the reviewed compiler from node_modules/, which git does
+      # not track, so the clean-checkout check after the tests could not see a change there. Then
+      # tools/verify/not-built.ts names each designed edge the code does not have yet, and counts them.
+      - name: Gates G1-G4, G6, G8, DOTNET and PARITY, with the design vs code counts and the edges not built
+        run: mkdir "$RUNNER_TEMP/verify" && node --disallow-code-generation-from-strings tools/verify/all.ts | tee "$RUNNER_TEMP/verify/verify.txt" && node --disallow-code-generation-from-strings tools/verify/not-built.ts | tee -a "$RUNNER_TEMP/verify/verify.txt"
 
-      - name: Upload the verify report
+      # G5 for the Node app on this commit, as ci.yml's check job runs it: the Node flow tests write each flow's log
+      # through the app's composition root into $TMPDIR/library-flow-logs/node. The C# flow tests need the reviewed
+      # .NET SDK and packages, so the C# logs are compared only in ci.yml's dotnet job, and the pages say so.
+      - name: Node flow tests (they record the logs G5 compares)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: node --disallow-code-generation-from-strings --test apps/node/test/flows/*.test.ts
+
+      # The tests ran repository code, so, as in ci.yml, prove they changed nothing in the checkout flows.ts runs from:
+      # git without any user or system config, HEAD still this run's commit, no change and no untracked file. flows.ts
+      # imports no package (it does not load node_modules/typescript), so this check covers everything it runs.
+      - name: The flow tests left the checkout unchanged
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: '1'
+          RUN_COMMIT: ${{ github.sha }}
+        run: |
+          git_clean() { /usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+          test "$(git_clean rev-parse HEAD)" = "$RUN_COMMIT"
+          git_clean diff --exit-code
+          test -z "$(git_clean status --porcelain)"
+
+      # Each Node log against its diagram in mode full; --report adds one result line per flow and the verdict, with its
+      # mode, for the flow pages.
+      - name: Flows (G5, Node), with the per-flow report
+        run: node --disallow-code-generation-from-strings tools/verify/flows.ts --logs "$RUNNER_TEMP/library-flow-logs" --app node=full --report | tee "$RUNNER_TEMP/verify/flows.txt"
+
+      - name: Upload the verify and G5 reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: contracts-verify
-          path: ${{ runner.temp }}/verify/verify.txt
+          path: |
+            ${{ runner.temp }}/verify/verify.txt
+            ${{ runner.temp }}/verify/flows.txt
           retention-days: 1
           if-no-files-found: error
 
@@ -115,11 +148,11 @@ jobs:
           name: contracts-verify
           path: ${{ runner.temp }}/verify
 
-      # With the Contracts section: docs/architecture/ at this commit, the verify report of this run and this run's URL.
+      # With the Contracts section: docs/architecture/ at this commit, the verify and G5 reports of this run and this run's URL.
       - name: Write the pages from the checked-out project brain and the contracts
         env:
           SITE_COMMIT: ${{ github.sha }}
-        run: node scripts/brain-site-pages.mjs --commit "$SITE_COMMIT" --out "$RUNNER_TEMP/pages" --contracts --verify "$RUNNER_TEMP/verify/verify.txt" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        run: node scripts/brain-site-pages.mjs --commit "$SITE_COMMIT" --out "$RUNNER_TEMP/pages" --contracts --verify "$RUNNER_TEMP/verify/verify.txt" --flows "$RUNNER_TEMP/verify/flows.txt" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
       # Each mermaid fence becomes a .mmd for the render job (kit 1.4.0); each diagram names this run's commit.
       - name: Content gate (the folder allowlist, diagrams)

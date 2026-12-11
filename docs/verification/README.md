@@ -314,7 +314,7 @@ in the log can still explain which part changed.
 
 ## Intended vs actual (D13)
 
-A line such as `design vs code: modules 6/6 edges built` counts connections in the diagram that the code implements. A designed connection can wait for a later feature. An implemented connection absent from the contract fails its gate. To see the individual connections, the worker can run the [model extractor](../../tools/verify/extract.ts) and compare its generated diagrams with the originals.
+A line such as `design vs code: modules 6/6 edges built` counts connections in the diagram that the code implements. A designed connection can wait for a later feature. An implemented connection absent from the contract fails its gate. To see the individual connections, the worker can run the [model extractor](../../tools/verify/extract.ts) and compare its generated diagrams with the originals. [`not-built.ts`](../../tools/verify/not-built.ts) names, for both apps, each designed connection the code does not have yet (`design vs code: [dotnet ]<diagram> not built: <from> --> <to>`, then `design vs code: N designed edge(s) not built`); it never fails on them. The site workflow appends its lines to the verify report, so each Contracts page names the edges its counts leave out.
 
 ## G7 domain policy checks
 
