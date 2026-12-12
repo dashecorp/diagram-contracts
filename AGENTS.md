@@ -71,6 +71,7 @@ Use the [generated repository map](docs/repo-map.md) to find a public symbol, di
 | `apps/dotnet/src/Library/Main.cs` | The C# composition root: `LibraryMain.CreateLibrary` |
 | `apps/dotnet/tests/Library.Tests` | C# tests; every Node test has a C# test with the same name (test-name parity) |
 | `tools/verify` | The gates, their tests and their deliberately broken fixtures |
+| `tools/docs-kit` | The Docs Standard kit: the docs checks other repositories can copy; it imports nothing outside its folder (D68) |
 | `docs/` | Contracts, decisions, reviews, security reviews of every third-party tool |
 
 ## Rules the gates enforce

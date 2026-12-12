@@ -7,14 +7,14 @@ import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, type CiCommand } from './ci-workflow.ts'
 import { ContractError, extractContracts } from './contracts.ts'
-import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
+import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from '../docs-kit/docs-check.ts'
 import { CODE_STANDARDS, codeStandardsPage } from './docs-generators.ts'
 import { fixtureName, GUIDE_CHECKS } from './docs-guide-checks.ts'
 import { readConfigFile } from './engine/config-data.ts'
 import type { LibraryConfig } from './engine/config.ts'
 import { ruleIds } from './engine/rule-register.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
-import { linkProblems } from './links.ts'
+import { linkProblems } from '../docs-kit/links.ts'
 import { repositoryPolicy } from './repository-config.ts'
 
 export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, workflowSteps, type CiCommand, type LiveStep,

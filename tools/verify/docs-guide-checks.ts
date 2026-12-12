@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts, type Contract } from './contracts.ts'
-import { LOG } from './decisions.ts'
+import { LOG } from '../docs-kit/decisions.ts'
 import type { Manifest } from './engine/manifest-grammar.ts'
 
 /** The app code a checker runs: newEvent() from apps/node/src/commons/event.ts, passed in by docs-guides.test.ts. */

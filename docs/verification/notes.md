@@ -34,6 +34,12 @@ from drifting; where the two differ, the README is right.
 | DOCS · Docs Standard | `node tools/verify/all.ts` fails on these, unlike the report-only rows above (issue #239, decision M168). The `DOCS` line names the page, the front matter line and what to change. See [Docs Standard](#docs-standard) for the keys, the kinds and when a page may say `current`. |
 
 
+The six report-only DOCS checks above are the Docs Standard kit's, in `tools/docs-kit/` (issue #296, the first step
+of moving the Docs Standard into a kit other repositories can copy). Each `tools/verify/<check>.ts` command runs the
+kit's check and hands it what only this repository has: the generators (`docs-generators.ts`) and the contract reader
+(`contracts.ts`). The pages they read come from `docs-kit.config.json` at the repository root. No kit file imports
+anything outside `tools/docs-kit/`; the kit's own test, `tools/docs-kit/import-guard.test.ts`, fails when one does.
+
 When investigating a failure, `node tools/verify/all.ts --without worker` shows the design findings and reports how many worker findings it dropped. Run repository commands in the worker VM or CI.
 
 ## Docs Standard

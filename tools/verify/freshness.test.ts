@@ -31,7 +31,9 @@ test('FRESHNESS --fail fails for structural problems and passes for overdue page
     cpSync(fixture, root, { recursive: true })
     const verifier = path.join(root, 'tools/verify')
     mkdirSync(verifier, { recursive: true })
-    for (const file of ['freshness.ts', 'docs-check.ts', 'diagrams.ts', 'review-dates.ts', 'contracts.ts', 'checked.ts']) {
+    // The checks themselves are the docs kit's (issue #296).
+    cpSync(path.join(import.meta.dirname, '../docs-kit'), path.join(root, 'tools/docs-kit'), { recursive: true })
+    for (const file of ['freshness.ts', 'diagrams.ts', 'contracts.ts', 'checked.ts']) {
       cpSync(path.join(import.meta.dirname, file), path.join(verifier, file), { recursive: false })
     }
 

@@ -12,6 +12,8 @@ const root = import.meta.dirname
 const parser = '../../node_modules/typescript/lib/typescript.js'
 const excludedDirectories = new Set(['fixtures', 'test-support', 'test', 'tests', '__tests__', 'types', 'node_modules'])
 const safeFacades = ['contracts.ts', 'flows.ts']
+// Issue #296: the docs commands import the docs kit, the verifier's one sibling (keyed from here as ../docs-kit/).
+const kit = '../docs-kit'
 
 function closure(entries: string[], children: (file: string) => string[]): Set<string> {
   const reached = new Set(entries)
@@ -75,8 +77,10 @@ function checkSafeModule(file: string, text: string): void {
 }
 
 test('production verifier modules exclude test code, standalone commands exclude the parser, and app test facades only read', () => {
-  const files = new Set(readdirSync(root, { recursive: true }).filter(file => file.endsWith('.ts') &&
-    !/\.(?:test|spec|d)\.ts$/.test(file) && !file.split(path.sep).some(part => excludedDirectories.has(part))))
+  const production = (file: string) => file.endsWith('.ts') &&
+    !/\.(?:test|spec|d)\.ts$/.test(file) && !file.split(path.sep).some(part => excludedDirectories.has(part))
+  const files = new Set([...readdirSync(root, { recursive: true }).filter(production),
+    ...readdirSync(path.join(root, kit)).filter(production).map(file => path.join(kit, file))])
   const edges = new Map<string, string[]>()
   for (const file of files) {
     const absolute = path.join(root, file)
@@ -87,7 +91,7 @@ test('production verifier modules exclude test code, standalone commands exclude
         assert.equal(file, 'source.ts', 'only the reviewed module loads the parser')
         continue
       }
-      const target = resolveImport(absolute, ref.specifier, root, 'tools/verify')
+      const target = resolveImport(absolute, ref.specifier, path.dirname(root), 'tools/verify and tools/docs-kit')
       if (target.kind === 'builtin') {
         assert.ok(target.name !== 'test' && !target.name.startsWith('test/'), file + ': production import from node:test')
         continue

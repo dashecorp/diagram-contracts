@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { markdownBody } from './docs-check.ts'
+import { markdownBody } from '../docs-kit/docs-check.ts'
 import { decisionTests, GUIDE_RUNNER, guideSteps, referenceTests, singleOption, standardPages, type DecisionTest,
   type DocsViolation } from './docs-standard.ts'
 import { COVERAGE_BLOCK, listedNodeTests, scenarioCoverage } from './scenario-coverage.ts'

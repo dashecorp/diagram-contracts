@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { markdownBody } from './docs-check.ts'
+import { markdownBody } from '../docs-kit/docs-check.ts'
 import { CODE_STANDARDS, codeStandardsPage, generators, tableCell, tableUnder, workerPhases } from './docs-generators.ts'
 import { checkDocsStandard, docsReport, gatedContracts, guideSteps, liveCiCommands, liveRunSteps, packageScripts, referenceTests, runPlan, shellCommands,
   standardPages, WHOLE_PAGES, writeWholePages, type GatedContracts } from './docs-standard.ts'
