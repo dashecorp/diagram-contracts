@@ -481,6 +481,26 @@ function coveredFields(repo: string): { file: string; fields: Map<string, Field>
   return pages
 }
 
+/** A covered page as this checker reads its front matter (a root page's from DOCS_CONFIG): the keys the site's Docs
+ * section shows, with `describes`, `enforced_by` and `superseded_by` read as lists. */
+export type DocsEntry = {
+  file: string; title: string; kind: string; status: string; owner: string
+  describes: string[]; enforcedBy: string[]; supersededBy: string[]; generatedBy: string
+}
+
+/** Every covered page with front matter, in path order, read as checkDocsStandard reads it, for the site's Docs
+ * section (scripts/brain-site-pages.mjs, issue #292), so a page's badge is the status this checker holds. */
+export function docsInventory(repo: string): DocsEntry[] {
+  return coveredFields(repo).map(({ file, fields }) => {
+    const value = (key: string) => fields.get(key)?.value ?? ''
+    return {
+      file, title: value('title'), kind: value('kind'), status: value('status'), owner: value('owner'),
+      describes: entries(value('describes')), enforcedBy: entries(value('enforced_by')),
+      supersededBy: entries(value('superseded_by')), generatedBy: value('generated_by'),
+    }
+  })
+}
+
 /** A test a current decision names in `enforced_by`: the decision, its `enforced_by` line, the test file and title. */
 export type DecisionTest = { doc: string; line: number; file: string; title: string }
 

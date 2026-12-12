@@ -7,6 +7,9 @@ import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
 // The verifier's own contract reader: plain TypeScript with no dependencies (node:fs, node:path, checked.ts), which
 // Node 24 runs directly, as the site workflow runs tools/verify/all.ts.
 import { loadContracts } from '../tools/verify/contracts.ts';
+// The Docs Standard's own reader (issue #292): the pages it covers and each page's front matter as all.ts reads it, and
+// what CI's Tests step holds each page to. Plain TypeScript that loads no package, like contracts.ts.
+import { DOC_KINDS, DOC_STATUSES, DOCS_CONFIG, decisionTests, docsInventory, guideSteps, referenceTests, standardPages } from '../tools/verify/docs-standard.ts';
 
 const REPO_SLUG = 'dashecorp/diagram-contracts';
 const REPO = `https://github.com/${REPO_SLUG}`;
@@ -281,7 +284,7 @@ function homePage(records, commit, evidence, contracts = false) {
     'This project brain records the decisions and findings behind Diagram Contracts, the Node and C# library implementations that share one set of architecture contracts.', '',
     'For people, follow Shared evidence from a project record to the corresponding Engineering Brain page or open the pinned file beside it.', '',
     `For AI agents, \`<alias>:<id>\` resolves to \`records/<id>.md\` in the repository and revision that [references.json](${REPO}/blob/${commit}/brain/references.json) names for the alias.`, '',
-    ...(contracts ? [CONTRACTS_HOME_LINE, ''] : []),
+    ...(contracts ? [CONTRACTS_HOME_LINE, '', DOCS_HOME_LINE, ''] : []),
     evidence, '',
     `The diagram is drawn from [\`brain/README.md\`](${REPO}/blob/${commit}/brain/README.md) at this commit, without its \`click\` lines; the links above it lead to the same places.`, '',
   ];
@@ -812,7 +815,8 @@ function containerStatus(findings) {
 }
 const pascal = (name) => name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('');
 
-export function contractPages(root, commit, { verify, flows: flowReport, runUrl, repository = REPO_SLUG }, records) {
+// `summary` (optional) receives, per contract file, its page and its Status row, for the Docs section's pages.
+export function contractPages(root, commit, { verify, flows: flowReport, runUrl, repository = REPO_SLUG }, records, summary = new Map()) {
   if (typeof verify !== 'string') throw new Error('the Contracts section needs the verify result of this run (--verify)');
   if (typeof flowReport !== 'string') throw new Error('the Contracts section needs the G5 report of this run (--flows)');
   if (!RUN_URL.test(runUrl ?? '')) throw new Error('the Contracts section needs this run\'s URL (--run-url https://github.com/<owner>/<repo>/actions/runs/<id>)');
@@ -911,6 +915,7 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
     const { body, marked, skipped, title } = contractBody(contract.file, read(contract.file), contract.page, facts, { commit, pageOf, after });
     expectMarked(contract.file, marked, contract.names);
     out.set(contract.page, body);
+    summary.set(contract.file, { page: contract.page, status });
     const short = (name, port) => {
       const e = result.edges.get(`${port}:${name}`);
       return e ? `${e.built}/${e.designed}` : '—';
@@ -942,6 +947,7 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
     { commit, pageOf, after: () => null, section: CONTAINERS.name });
   expectMarked(CONTAINERS.file, containerPage.marked, [CONTAINERS.name]);
   out.set(CONTAINERS.page, containerPage.body);
+  summary.set(CONTAINERS.file, { page: CONTAINERS.page, status: containerStatus(findings) });
   const containerRow = `| [${label(containerPage.title)}](${relativeLink(CONTRACTS_INDEX, CONTAINERS.page)})${findings.length ? ' (failing)' : ''} | ${CONTAINERS.gate} | ${findings.length ? findingsText(findings) : 'No G1-container line in the report (the check prints findings only, no count)'}${containerPage.skipped.length ? ` (line ${containerPage.skipped.join(', ')} not drawn)` : ''} |`;
 
   // Flows: G5 for the apps whose flow tests the site workflow ran on this commit (the reports of tools/verify/flows.ts
@@ -992,6 +998,7 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
     const { body, marked, title } = contractBody(flow.file, read(flow.file), flow.page, facts, { commit, pageOf, after: () => null });
     expectMarked(flow.file, marked, ['flow']);
     out.set(flow.page, body);
+    summary.set(flow.file, { page: flow.page, status: status.join('; ') });
     const results = ranApps.map((app) => outcomeShort(g5.results.get(app).get(flow.name), flow.pilot));
     flowRows.push(`| [${label(title)}](${relativeLink(CONTRACTS_INDEX, flow.page)})${results.some((r) => r.startsWith('failed')) ? ' (failing)' : ''} | ${flow.pilot ? 'Pilot (`pilot: yes`)' : 'Not a pilot (`pilot: no`)'} | ${tests.map(([port]) => port).join(', ') || '—'} | ${results.join(' | ')} |`);
   }
@@ -1045,6 +1052,229 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The Docs section (issue #292; built with the Contracts section, from the same verify report and run). One page per
+// page the Docs Standard covers (tools/verify/docs-standard.ts: everything under docs/, the root README and
+// PRINCIPLES), with its status badge, its front matter facts and its text, plus an index grouped by kind and status.
+// Each page's kind and status come from docsInventory, the same reader all.ts's Docs Standard check uses, at the build
+// commit; the verify report of this run must have checked exactly those pages. A current page's Evidence row names only
+// what passed in this site run, and says "not recorded in this run" for what only ci.yml runs.
+
+export const DOCS_DIR = 'docs';
+export const DOCS_INDEX = `${DOCS_DIR}/index.md`;
+const DOCS_HOME_LINE = `The repository's docs, each with its status under the Docs Standard, are in the [Docs](${DOCS_INDEX}) section, generated from \`docs/\`, \`README.md\` and \`PRINCIPLES.md\` at this commit. They are repository files, not brain records, so the lists below leave them out too.`;
+// The site workflow step whose report holds this run's Docs Standard count (scripts/brain-site-pages.test.mjs checks
+// that site.yml has it, running tools/verify/all.ts into the verify report).
+export const VERIFY_JOB = 'contracts-verify';
+export const VERIFY_STEP = 'Gates G1-G4, G6, G8, DOTNET and PARITY, with the design vs code counts and the edges not built';
+const KIND_HEADINGS = { contract: 'Contracts', reference: 'References', guide: 'Guides', decision: 'Decisions', illustration: 'Illustrations', 'working-paper': 'Working papers' };
+// The order of the index's status groups: what holds now first, then the records.
+const STATUS_ORDER = ['current', 'draft', 'superseded', 'historical'];
+
+// A doc's page in the section: docs/<path> keeps its path; a root page (README.md, PRINCIPLES.md) sits in docs/.
+const docSitePage = (file) => (file.startsWith(`${DOCS_DIR}/`) ? file : `${DOCS_DIR}/${file}`);
+
+// The status badge at the top of each page and in the index: the status word as the Docs Standard reads it.
+export function statusBadge(status) {
+  return `Status: **${status}**`;
+}
+
+// What a page that is not current says under its badge. Superseded and historical pages are records.
+function statusNotice(status, successors) {
+  if (status === 'draft') return 'A draft: no CI mechanism holds this page to the code yet, so it may lag behind it.';
+  if (status === 'superseded') {
+    return `Superseded: kept as a record; it no longer describes the repository.${successors.length ? ` Its successor: ${successors.join(', ')}.` : ''}`;
+  }
+  if (status === 'historical') return 'Historical: kept as a record of its time and not kept up to date; it may not describe the repository today.';
+  return null;
+}
+
+// HTML comments in prose (generated-block and verified-by markers) and empty anchors (`<a name="x"></a>`) do not show
+// on GitHub, and the site kit would print them as text. Each is dropped with its line breaks kept, so every line keeps
+// its number; code spans and fenced blocks stay as written. A code span is read within its line here, so a stray
+// backtick in a table row cannot pair with one rows below and hide the comments between them.
+const proseComment = new RegExp(`(?<!\`)(\`+)(?!\`)[^\\n]*?(?<!\`)\\1(?!\`)|<!--[\\s\\S]*?-->|<a (?:name|id)="[^"<>]*"></a>`, 'g');
+export function withoutComments(text) {
+  const lines = text.split('\n');
+  const fenced = new Set(fences(lines).flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, i) => start + i)));
+  const out = [];
+  let prose = [];
+  const flush = () => {
+    if (prose.length) out.push(prose.join('\n').replace(proseComment, (match) => (match.startsWith('<') ? match.replace(/[^\n]/g, '') : match)));
+    prose = [];
+  };
+  lines.forEach((line, index) => {
+    if (fenced.has(index)) {
+      flush();
+      out.push(line);
+    } else {
+      prose.push(line);
+    }
+  });
+  flush();
+  return out.join('\n');
+}
+
+// A doc's text for its page: no front matter and no first H1 (the page writes its own), HTML comments dropped, and
+// each mermaid diagram either drawn with a diagram-source marker naming its line in the file, or, when the site kit
+// refuses it or it holds an interaction statement, replaced by a fixed line that links it on GitHub. Docs are not
+// contracts, so such a diagram is left undrawn rather than failing the build.
+function docBody(file, text, commit) {
+  const lines = withoutComments(text).split('\n');
+  let from = 0;
+  if (lines[0] === '---') {
+    const close = lines.indexOf('---', 1);
+    if (close < 0) throw new Error(`${file}: front matter is not closed`);
+    from = close + 1;
+  }
+  const blocks = fences(lines);
+  const fenced = new Set(blocks.flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, i) => start + i)));
+  const h1 = lines.findIndex((line, index) => index >= from && !fenced.has(index) && /^# /.test(line));
+  const starts = new Map(blocks.filter(({ mermaid }) => mermaid).map((block) => [block.start, block]));
+  const out = [];
+  for (let index = from; index < lines.length; index++) {
+    if (index === h1) continue;
+    const block = starts.get(index);
+    if (!block) { out.push(lines[index]); continue; }
+    const inner = lines.slice(block.start + 1, block.end);
+    if (diagramProblems(inner.join('\n')).length || interactionLines(inner).length) {
+      out.push(`*This diagram is not drawn on this site, because the site kit refuses it. [Shown on GitHub](${REPO}/blob/${commit}/${encodePath(file)}#L${block.start + 1}).*`);
+    } else {
+      out.push(`<!-- diagram-source: ${file}#L${block.start + 1} -->`, ...lines.slice(block.start, block.end + 1));
+    }
+    index = block.end;
+  }
+  return out.join('\n').trim();
+}
+
+export function docsPages(root, commit, { verify, runUrl }, contractSummary, brainPages) {
+  const result = parseVerify(verify);
+  const covered = standardPages(root);
+  const inventory = docsInventory(root);
+  const listed = new Set(inventory.map(({ file }) => file));
+  const missing = covered.filter((file) => !listed.has(file));
+  if (missing.length) throw new Error(`the Docs Standard reads no front matter for ${missing.join(', ')}`);
+  if (result.docs.pages !== covered.length) {
+    throw new Error(`the verify result is not a complete run: its Docs Standard check covered ${result.docs.pages} pages; the Docs Standard covers ${covered.length} at this commit`);
+  }
+  for (const { file, kind, status } of inventory) {
+    if (!DOC_KINDS.includes(kind)) throw new Error(`${file}: the Docs Standard reads the kind ${JSON.stringify(kind)}, not one of ${DOC_KINDS.join(', ')}`);
+    if (!DOC_STATUSES.includes(status)) throw new Error(`${file}: the Docs Standard reads the status ${JSON.stringify(status)}, not one of ${DOC_STATUSES.join(', ')}`);
+  }
+  const pages = new Map(inventory.map(({ file }) => [file, docSitePage(file)]));
+  const taken = new Map();
+  for (const [file, page] of pages) {
+    if (page === DOCS_INDEX || taken.has(page.toLowerCase())) throw new Error(`${file}: its Docs page ${page} is already taken`);
+    taken.set(page.toLowerCase(), file);
+  }
+  const pageOf = (to) => {
+    const path = to.replace(/\/$/, '');
+    if (pages.has(path)) return pages.get(path);
+    if (path === DOCS_DIR) return DOCS_INDEX;
+    if (path === 'brain') return 'index.md';
+    if (path.startsWith('brain/')) return brainPages.get(path.slice('brain/'.length));
+    return undefined;
+  };
+  const fileLink = (file) => `[\`${file}\`](${REPO}/blob/${commit}/${encodePath(file)})`;
+  const docLink = (from, file) => `[${label(inventory.find((d) => d.file === file)?.title ?? file)}](${relativeLink(from, pages.get(file))})`;
+  // A successor in `superseded_by`: a covered doc (its page), a decision ID (D54: the decisions log; 0007: that ADR) or
+  // any other path (the file at the build commit).
+  const successor = (from, target) => {
+    if (pages.has(target)) return docLink(from, target);
+    if (/^D[0-9]+$/.test(target) && pages.has('docs/decisions-log.md')) return `${target} in the [decisions log](${relativeLink(from, pages.get('docs/decisions-log.md'))})`;
+    const adr = /^[0-9]{4}$/.test(target) ? [...pages.keys()].find((file) => file.startsWith(`docs/adr/${target}-`)) : undefined;
+    if (adr) return `ADR ${target}, ${docLink(from, adr)}`;
+    return /^D[0-9]+$|^[0-9]{4}$/.test(target) ? target : fileLink(target);
+  };
+  const docsConfig = JSON.parse(readPage(root, DOCS_CONFIG));
+  const by = (list) => list.reduce((map, { doc }) => map.set(doc, (map.get(doc) ?? 0) + 1), new Map());
+  const namedTests = by(decisionTests(root));
+  const steps = by(guideSteps(root));
+  const markers = by(referenceTests(root));
+  const run = `[${runUrl.split('/').at(-1)}](${runUrl})`;
+  const docsPassed = result.docs.violations === 0;
+
+  // A current page's Evidence: this site run's results only. The Docs Standard count comes from the verify report;
+  // a contract's gate status from the Contracts section of the same run. The tests and guide steps that CI's Tests
+  // step and tools/verify/docs-evidence.ts hold the page to do not run here, so they are named as not recorded.
+  const evidence = (doc, page) => {
+    const parts = [docsPassed
+      ? `the Docs Standard check passed on all ${result.docs.pages} pages, this page's \`status: current\` included (\`tools/verify/all.ts\` in job \`${VERIFY_JOB}\`, step "${VERIFY_STEP}")`
+      : `the Docs Standard check reported ${plural(result.docs.violations, 'violation')} in this run, so this run does not hold this page's status`];
+    const contract = contractSummary.get(doc.file);
+    if (contract) parts.push(`its contract: ${contract.status} ([Contracts page](${relativeLink(page, contract.page)}))`);
+    const pending = [
+      ...(namedTests.get(doc.file) ? [plural(namedTests.get(doc.file), 'test') + ' named in `enforced_by`'] : []),
+      ...(steps.get(doc.file) ? [plural(steps.get(doc.file), 'guide step')] : []),
+      ...(markers.get(doc.file) ? [plural(markers.get(doc.file), 'verified-by marker')] : []),
+    ];
+    if (pending.length) {
+      parts.push(`its ${pending.join(', ')}: not recorded in this run (ci.yml's Tests step runs these and \`tools/verify/docs-evidence.ts\` checks that they passed; this site run does neither)`);
+    }
+    const generator = doc.generatedBy ? docsConfig.generators?.[doc.generatedBy] : undefined;
+    if (generator && doc.generatedBy !== 'tools/verify/docs-standard.ts') {
+      parts.push(`its generator's check (\`${generator.check}\`): not recorded in this run (ci.yml runs it)`);
+    }
+    return `${run}: ${parts.join('; ')}`;
+  };
+
+  const out = new Map();
+  for (const doc of inventory) {
+    const page = pages.get(doc.file);
+    const successors = doc.supersededBy.map((target) => successor(page, target));
+    const notice = statusNotice(doc.status, successors);
+    const contract = contractSummary.get(doc.file);
+    const facts = [
+      '| Fact | Value |', '|---|---|',
+      `| Source | ${fileLink(doc.file)} at \`${commit}\` |`,
+      `| Kind | ${doc.kind} |`,
+      `| Status | ${doc.status} |`,
+      `| Owner | ${cell(doc.owner || '—')} |`,
+      ...(doc.describes.length ? [`| Describes | ${doc.describes.map(fileLink).join(', ')} |`] : []),
+      ...(doc.enforcedBy.length ? [`| Enforced by | ${cell(doc.enforcedBy.map((e) => `\`${e}\``).join(', '))} |`] : []),
+      ...(doc.generatedBy ? [`| Generated by | ${fileLink(doc.generatedBy)} |`] : []),
+      ...(successors.length ? [`| Successor | ${cell(successors.join(', '))} |`] : []),
+      ...(contract ? [`| Contracts page | [${label(posix.basename(contract.page, '.md'))}](${relativeLink(page, contract.page)}), with its gate results in this run |`] : []),
+      ...(doc.status === 'current' ? [`| Evidence | ${cell(evidence(doc, page))} |`] : []),
+      `| CI run | ${run} |`,
+    ];
+    const rewrite = (target) => repositoryTarget(target, doc.file, page, pageOf, commit);
+    let body;
+    try {
+      body = rewriteLinks(docBody(doc.file, readPage(root, doc.file), commit), rewrite);
+    } catch (error) {
+      throw new Error(`${doc.file}: ${error.message}`, { cause: error });
+    }
+    out.set(page, [`# ${doc.title}`, '', statusBadge(doc.status), '', ...(notice ? [notice, ''] : []), ...facts, '', body].join('\n'));
+  }
+
+  const counts = (list) => STATUS_ORDER.map((status) => list.filter((d) => d.status === status).length);
+  const kinds = DOC_KINDS.filter((kind) => inventory.some((d) => d.kind === kind));
+  const index = [
+    '# Docs', '',
+    `The repository's docs: everything under [\`docs/\`](${REPO}/tree/${commit}/docs), the root \`README.md\` and \`PRINCIPLES.md\`, generated at commit \`${commit}\`. They are repository files, not brain records: the brain map does not list them.`, '',
+    `Each page's kind and status are what the Docs Standard ([\`tools/verify/docs-standard.ts\`](${REPO}/blob/${commit}/tools/verify/docs-standard.ts)) reads from its front matter, or from [\`${DOCS_CONFIG}\`](${REPO}/blob/${commit}/${DOCS_CONFIG}) for a root page. A current page is one CI holds to the code; a draft is not held yet; superseded and historical pages are records. In CI run ${run} the Docs Standard check ${docsPassed ? `passed on all ${result.docs.pages} pages` : `reported ${plural(result.docs.violations, 'violation')}`}.`, '',
+    `| Kind | ${STATUS_ORDER.join(' | ')} | All |`, `|---|${STATUS_ORDER.map(() => '---|').join('')}---|`,
+    ...kinds.map((kind) => {
+      const own = inventory.filter((d) => d.kind === kind);
+      return `| ${KIND_HEADINGS[kind]} | ${counts(own).join(' | ')} | ${own.length} |`;
+    }),
+    `| All | ${counts(inventory).join(' | ')} | ${inventory.length} |`, '',
+  ];
+  for (const kind of kinds) {
+    index.push(`## ${KIND_HEADINGS[kind]}`, '');
+    for (const status of STATUS_ORDER) {
+      const own = inventory.filter((d) => d.kind === kind && d.status === status);
+      if (!own.length) continue;
+      index.push(`### ${KIND_HEADINGS[kind]}, ${status}`, '', '| Doc | Status | Source |', '|---|---|---|');
+      for (const doc of own) index.push(`| ${docLink(DOCS_INDEX, doc.file)} | ${cell(statusBadge(doc.status))} | \`${doc.file}\` |`);
+      index.push('');
+    }
+  }
+  out.set(DOCS_INDEX, index.join('\n'));
+  return out;
+}
+
 export function writePages(root, out, commit, options = {}) {
   if (!COMMIT.test(commit)) throw new Error('--commit must be a full lowercase Git commit SHA');
   if (existsSync(out) && (!lstatSync(out).isDirectory() || readdirSync(out).length)) {
@@ -1064,7 +1294,9 @@ export function writePages(root, out, commit, options = {}) {
   if (filesById.size !== records.length) throw new Error('duplicate record ID');
   const readme = readPage(brain, 'README.md');
   const rewriteRoot = (text) => rewriteLinks(text, (target) => targetFor(target, 'README.md'));
-  const contracts = options.contracts ? contractPages(root, commit, options.contracts, records) : null;
+  const contractSummary = new Map();
+  const contracts = options.contracts ? contractPages(root, commit, options.contracts, records, contractSummary) : null;
+  const docs = options.contracts ? docsPages(root, commit, options.contracts, contractSummary, siteFiles) : null;
   const pages = new Map([
     ['MAP.md', homePage(records, commit, rewriteRoot(evidenceSection(readme)), contracts !== null)],
     ['README.md', rewriteRoot(withoutClicks(readme, README_SOURCE))],
@@ -1078,6 +1310,7 @@ export function writePages(root, out, commit, options = {}) {
     }
   }
   for (const [file, content] of contracts ?? []) pages.set(file, content);
+  for (const [file, content] of docs ?? []) pages.set(file, content);
   for (const [file, content] of pages) {
     const path = join(out, file);
     mkdirSync(dirname(path), { recursive: true });
