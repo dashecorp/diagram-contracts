@@ -28,8 +28,9 @@ function anchorsIn(lines: string[], visible: string[]): Set<string> {
       line.trim() && (visible[index] ?? '').trim() && !/^ {0,3}(?:[-*+]\s|\[.*\]:|(?:[-*_=][ \t]*){3,})/.test(line)
     if (!heading && !setext) continue
     const label = heading ? line.slice(heading[0].length).replace(/[ \t]+#+[ \t]*$/, '').trim() : line.trim()
-    // Heading links contribute their label, and HTML tags contribute no text.
-    const base = headingSlug(label.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<\/?[a-z][^>]*>/gi, ''))
+    // Heading links contribute their label, and HTML tags contribute no text. A lone < goes too: headingSlug drops it
+    // anyway, so the slug is the same, and no < can be left over (CodeQL js/incomplete-multi-character-sanitization).
+    const base = headingSlug(label.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<\/?[a-z][^>]*>|</gi, ''))
     let slug = base
     let suffix = nextSuffix.get(base) ?? 1
     while (headings.has(slug)) slug = `${base}-${suffix++}`
