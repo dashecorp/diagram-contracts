@@ -22,13 +22,17 @@ function reviewFields(text: string): Map<string, string> {
   return fields
 }
 
+/** The pages whose review dates the check reads: AGENTS.md when it is a file, then the page set. */
+export function freshnessPages(repo: string): string[] {
+  const pages = docsPages(repo)
+  if (entryAt(path.join(repo, 'AGENTS.md'))?.isFile()) pages.unshift('AGENTS.md')
+  return pages
+}
+
 export function checkFreshness(repo: string, today = new Date().toISOString().slice(0, 10)) {
   const problems: string[] = []
   const overdue: { file: string; reviewBy: string }[] = []
-  const pages = docsPages(repo)
-  if (entryAt(path.join(repo, 'AGENTS.md'))?.isFile()) pages.unshift('AGENTS.md')
-
-  for (const file of pages) {
+  for (const file of freshnessPages(repo)) {
     const fields = reviewFields(readFileSync(path.join(repo, file), 'utf8'))
     // An owner alone is the Docs Standard's key (issue #239); review dates start when a page has either date key.
     if (!fields.has('checked_on') && !fields.has('review_by')) continue
@@ -57,7 +61,7 @@ export function checkFreshness(repo: string, today = new Date().toISOString().sl
  * the repository's contract reader (its entry runs it with runDocsCheck). */
 export function freshnessCheck(readContract: ContractReader): DocsCheck {
   return {
-    label: 'FRESHNESS', rule: 'DOCS-freshness', summary: 'problem(s)',
+    label: 'FRESHNESS', rule: 'DOCS-freshness', summary: 'problem(s)', pages: freshnessPages,
     json: repo => {
       const today = new Date().toISOString().slice(0, 10)
       const pages = checkFreshness(repo, today)

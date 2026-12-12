@@ -1,5 +1,7 @@
 // The command for the docs kit's diagram check (issue #200) with this repository's contract reader (contracts.ts);
 // the check itself is ../docs-kit/diagrams.ts (issue #296).
+import path from 'node:path'
+
 import { runDocsCheck } from '../docs-kit/docs-check.ts'
 import { checkDiagrams as checkWith, diagramsCheck, UNRECOGNIZED_CONTRACT, type ContractReader } from '../docs-kit/diagrams.ts'
 import { ContractError, extractContracts } from './contracts.ts'
@@ -20,4 +22,5 @@ export function checkDiagrams(repo: string, today?: string) {
   return checkWith(repo, today, contractReader)
 }
 
-if (import.meta.main) runDocsCheck(import.meta.filename, diagramsCheck(contractReader))
+// The repository root is two folders up from this command; the kit takes it from here, not from its own place.
+if (import.meta.main) runDocsCheck({ repo: path.resolve(import.meta.dirname, '../..'), entry: import.meta.filename }, diagramsCheck(contractReader))

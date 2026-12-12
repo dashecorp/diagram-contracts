@@ -1,5 +1,7 @@
 // The command for the docs kit's generated-blocks check (issue #198) with this repository's generators
 // (docs-generators.ts); the check itself is ../docs-kit/generated-blocks.ts (issue #296).
+import path from 'node:path'
+
 import { runDocsCheck } from '../docs-kit/docs-check.ts'
 import { checkGeneratedBlocks as checkWith, generatedBlocksCheck, scanGeneratedBlocks as scanWith, type GeneratorSource } from '../docs-kit/generated-blocks.ts'
 import { generators, projectSourceLink } from './docs-generators.ts'
@@ -16,4 +18,5 @@ export function checkGeneratedBlocks(repo: string, write = false): string[] {
   return checkWith(repo, source, write)
 }
 
-if (import.meta.main) runDocsCheck(import.meta.filename, generatedBlocksCheck(source))
+// The repository root is two folders up from this command; the kit takes it from here, not from its own place.
+if (import.meta.main) runDocsCheck({ repo: path.resolve(import.meta.dirname, '../..'), entry: import.meta.filename }, generatedBlocksCheck(source))

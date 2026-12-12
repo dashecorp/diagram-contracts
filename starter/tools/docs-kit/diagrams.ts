@@ -90,7 +90,7 @@ export function checkDiagrams(repo: string, today = new Date().toISOString().sli
 /** The check as a command with a repository's contract reader (its entry runs it with runDocsCheck). */
 export function diagramsCheck(readContract: ContractReader): DocsCheck {
   return {
-    label: 'DIAGRAMS', rule: 'DOCS-diagrams', summary: 'problem(s)',
+    label: 'DIAGRAMS', rule: 'DOCS-diagrams', summary: 'problem(s)', pages: repo => docsPages(repo, true),
     check: repo => {
       const { problems, overdue } = checkDiagrams(repo, undefined, readContract)
       const findings = overdue.map(({ file, line, reviewBy }) => `${file}:${line}: overdue since ${reviewBy}`)

@@ -1,6 +1,9 @@
 // Docs kit (milestone C, build step C1, issue #296): what a repository owns comes in through one config file at its
 // root, docs-kit.config.json. In this step it holds the page set the always-on checks read. Without the file the kit
-// uses DEFAULT_PAGES, the set the checks read before the kit existed. Plain Node, no package (ADR 0002).
+// uses DEFAULT_PAGES, the set the checks read before the kit existed. The repository root is always handed in by the
+// command that runs the kit (its entry), never derived from where the kit's own files lie, so a kit vendored at any
+// depth reads the right repository. An empty page set fails every command unless the config sets `allowEmpty: true`,
+// so a missing or mistyped config cannot quietly check nothing. Plain Node, no package (ADR 0002).
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -9,10 +12,15 @@ export const CONFIG_FILE = 'docs-kit.config.json'
 
 /** Which Markdown pages the checks read: every repository path one `include` pattern matches and no `exclude`
  * pattern matches. A pattern is a path relative to the repository root, `/`-separated, where `*` stands for any
- * characters of one path segment and a `**` segment for any number of folders. */
-export type PageSet = { include: string[]; exclude: string[] }
+ * characters of one path segment and a `**` segment for any number of folders (never `.git` or `node_modules`).
+ * `allowEmpty` lets the set match no page; otherwise an empty set fails. */
+export type PageSet = { include: string[]; exclude: string[]; allowEmpty?: boolean }
 
-export type KitConfig = { pages: PageSet }
+/** The page set, and where it came from: the repository's config file, or the default when there is none. */
+export type KitConfig = { pages: PageSet; source: 'config' | 'default' }
+
+/** Folders a walk never enters. */
+const SKIPPED = new Set(['.git', 'node_modules'])
 
 /** The pages under docs/ and the root README. */
 export const DEFAULT_PAGES: PageSet = { include: ['docs/**/*.md', 'README.md'], exclude: [] }
@@ -46,7 +54,7 @@ export function kitConfig(repo: string): KitConfig {
     if (!lstatSync(file).isFile()) throw new Error(`${CONFIG_FILE} is not a regular file`)
     text = readFileSync(file, 'utf8')
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { pages: DEFAULT_PAGES }
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { pages: DEFAULT_PAGES, source: 'default' }
     throw error
   }
   let parsed: unknown
@@ -57,8 +65,12 @@ export function kitConfig(repo: string): KitConfig {
   }
   const config = record(parsed, 'the config', ['version', 'pages'])
   if (config.version !== 1) throw new Error(`${CONFIG_FILE}: version must be 1`)
-  const pages = record(config.pages, 'pages', ['include', 'exclude'])
-  return { pages: { include: stringList(pages.include, 'pages.include'), exclude: stringList(pages.exclude ?? [], 'pages.exclude') } }
+  const pages = record(config.pages, 'pages', ['include', 'exclude', 'allowEmpty'])
+  const exclude = 'exclude' in pages ? stringList(pages.exclude, 'pages.exclude') : []
+  if ('allowEmpty' in pages && typeof pages.allowEmpty !== 'boolean') throw new Error(`${CONFIG_FILE}: pages.allowEmpty must be true or false`)
+  const set: PageSet = { include: stringList(pages.include, 'pages.include'), exclude }
+  if (pages.allowEmpty === true) set.allowEmpty = true
+  return { pages: set, source: 'config' }
 }
 
 /** Whether one path segment matches one pattern segment, `*` standing for any run of characters. */
@@ -103,7 +115,7 @@ function filesUnder(repo: string, dir: string, depth: number): string[] {
   const files: string[] = []
   for (const entry of readdirSync(path.join(repo, dir), { withFileTypes: true })) {
     const relative = dir ? `${dir}/${entry.name}` : entry.name
-    if (entry.isDirectory() && depth > 0) files.push(...filesUnder(repo, relative, depth - 1))
+    if (entry.isDirectory() && depth > 0 && !SKIPPED.has(entry.name)) files.push(...filesUnder(repo, relative, depth - 1))
     else if (entry.isFile()) files.push(relative)
   }
   return files

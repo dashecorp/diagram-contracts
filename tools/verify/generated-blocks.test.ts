@@ -44,11 +44,13 @@ test('BLOCKS checks by default, fails on request and rewrites a stale CRLF block
       cpSync(path.join(import.meta.dirname, file), path.join(verifier, file), { recursive: true })
     }
 
+    const reads = (pages: number) => `BLOCKS: reads ${pages} page(s); page set from the default page set (no docs-kit.config.json)`
     for (const args of [[], ['--check'], ['--fail']]) {
       const report = runCli(root, ...args)
       const fail = args.includes('--fail')
       assert.equal(report.status, fail ? 1 : 0, report.stderr)
       assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
+        reads(5),
         ...expected.map(problem => 'BLOCKS ' + problem),
         `BLOCKS: ${expected.length} problem(s)${fail ? '' : ' (report-only)'}`,
       ])
@@ -65,14 +67,14 @@ test('BLOCKS checks by default, fails on request and rewrites a stale CRLF block
     writeFileSync(stale, original)
     const write = runCli(root, '--write')
     assert.equal(write.status, 0, write.stderr)
-    assert.equal(write.stdout.trimEnd(), 'BLOCKS: 0 problem(s)')
+    assert.deepEqual(write.stdout.trimEnd().split(/\r?\n/), [reads(2), 'BLOCKS: 0 problem(s)'])
     const updated = readFileSync(stale, 'utf8')
     assert.match(updated, /\*\*Rule kinds \(D52\):\*\* \d+ design and \d+ worker rules\./)
     assert.equal(updated.replace(/\*\*Rule kinds[^\r\n]+/, ''), original.replace(/\*\*Rule kinds[^\r\n]+/, ''))
 
     const strict = runCli(root, '--fail')
     assert.equal(strict.status, 0, strict.stderr)
-    assert.equal(strict.stdout.trimEnd(), 'BLOCKS: 0 problem(s)')
+    assert.deepEqual(strict.stdout.trimEnd().split(/\r?\n/), [reads(2), 'BLOCKS: 0 problem(s)'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

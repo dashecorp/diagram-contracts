@@ -22,7 +22,7 @@ function emittedIds(): Set<string> {
   const gates = [
     ...readdirSync(verifyDir),
     ...readdirSync(path.join(verifyDir, 'engine'), { recursive: true }).map((name) => path.join('engine', name)),
-    ...readdirSync(path.join(verifyDir, '../docs-kit')).map((name) => path.join('../docs-kit', name)),
+    ...readdirSync(path.join(verifyDir, '../docs-kit'), { recursive: true }).map((name) => path.join('../docs-kit', name)),
   ].filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'rules.ts' && name !== path.join('engine', 'rule-register.ts'))
   for (const name of gates) {
     for (const match of readFileSync(path.join(verifyDir, name), 'utf8').matchAll(RULE_LITERAL)) ids.add(match[1] ?? '')

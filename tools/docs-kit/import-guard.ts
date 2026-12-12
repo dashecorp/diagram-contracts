@@ -4,22 +4,37 @@
 // a static `import ... from`, a bare `import '...'`, an `export ... from` and a dynamic `import(...)`. Each must be a
 // string literal naming a `node:` built-in or an existing file inside the kit. A dynamic `import()` of anything but a
 // string literal fails, as does `require(...)`, because neither can be read here. Because a named file must exist, a
-// module that catches a failed `import()` and goes on cannot hide a missing file. Plain Node, no package (ADR 0002).
+// module that catches a failed `import()` and goes on cannot hide a missing file. A name that loads modules at run
+// time without an import (`getBuiltinModule`, `createRequire`) fails too.
+//
+// This is a syntax check of the kit's own source, not a runtime boundary: it reads the files and runs nothing, and
+// code that builds a loader some other way is not seen. Where JavaScript's grammar is ambiguous (a `/` after `)` or
+// `}`) it follows the usual rule: after the `)` of `if`, `for`, `while` or `with` a `/` starts a regular expression,
+// after any other `)` or a `}` it divides. A file it cannot read to the end fails. In the pilot, the TypeScript-based
+// scanner of tools/verify/production-dependencies.test.ts cross-checks the same rule. Plain Node, no package (ADR 0002).
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-type Token = { kind: 'name' | 'string' | 'template' | 'punct'; text: string; line: number }
+/** A token; `control` marks the `)` that closes the condition of `if`, `for`, `while` or `with`. */
+type Token = { kind: 'name' | 'string' | 'template' | 'punct'; text: string; line: number; control?: true }
 
-/** One specifier: the literal text, or undefined when the specifier is not a string literal. */
-export type Specifier = { line: number; kind: 'static' | 'dynamic' | 'require'; value: string | undefined }
+/** One specifier: the literal text, or undefined when the specifier is not a string literal. A `loader` is a name that
+ * loads modules without an import (its text is the name). */
+export type Specifier = { line: number; kind: 'static' | 'dynamic' | 'require' | 'loader'; value: string | undefined }
 
-const NAME_START = /[A-Za-z_$]/
+const LOADERS = new Set(['getBuiltinModule', 'createRequire'])
+const CONTROL = new Set(['if', 'for', 'while', 'with'])
+
+// A number reads as a name too, so a `/` after it divides.
+const NAME_START = /[\w$]/
 const NAME_PART = /[\w$]/
 // After these, a `/` starts a regular expression literal, not a division.
 const REGEX_AFTER_NAMES = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'yield', 'await', 'instanceof'])
 
 class Reader {
   readonly tokens: Token[] = []
+  /** For each open `(`, whether it opens the condition of a CONTROL keyword. */
+  readonly parens: boolean[] = []
   readonly text: string
   readonly file: string
   index = 0
@@ -37,7 +52,8 @@ class Reader {
     const last = this.tokens[this.tokens.length - 1]
     if (!last) return true
     if (last.kind === 'name') return REGEX_AFTER_NAMES.has(last.text)
-    if (last.kind === 'punct') return ![')', ']', '}'].includes(last.text)
+    if (last.kind === 'punct' && last.text === ')') return last.control === true
+    if (last.kind === 'punct') return ![']', '}'].includes(last.text)
     return false
   }
 
@@ -76,7 +92,11 @@ class Reader {
         }
         if (char === '{') depth++
         if (char === '}') depth--
-        this.tokens.push({ kind: 'punct', text: char, line: this.line })
+        const before = this.tokens[this.tokens.length - 1]
+        const token: Token = { kind: 'punct', text: char, line: this.line }
+        if (char === '(') this.parens.push(before?.kind === 'name' && CONTROL.has(before.text))
+        if (char === ')' && this.parens.pop() === true) token.control = true
+        this.tokens.push(token)
         this.index++
       }
     }
@@ -154,6 +174,10 @@ export function importSpecifiers(text: string, file = 'input'): Specifier[] {
   for (const [index, token] of tokens.entries()) {
     const before = tokens[index - 1]
     const next = tokens[index + 1]
+    if (token.kind === 'name' && LOADERS.has(token.text)) {
+      specifiers.push({ line: token.line, kind: 'loader', value: token.text })
+      continue
+    }
     if (token.kind !== 'name' || (before?.kind === 'punct' && before.text === '.')) continue
     const literal = next?.kind === 'string' ? next.text : undefined
     if (token.text === 'from' && next?.kind === 'string') {
@@ -183,6 +207,7 @@ function regularFile(file: string): boolean {
 function specifierProblem(kit: string, file: string, specifier: Specifier): string | undefined {
   const { kind, value } = specifier
   if (kind === 'require') return 'require() is not allowed in the kit; use a static import'
+  if (kind === 'loader') return `${value ?? ''} loads modules at run time; the kit uses static imports only`
   if (value === undefined) return 'an import() whose specifier is not a string literal cannot be checked'
   if (value.startsWith('node:')) return value === 'node:module' ? 'node:module can load code outside the kit' : undefined
   if (!value.startsWith('./') && !value.startsWith('../')) return `"${value}" is a package or a path outside the kit`

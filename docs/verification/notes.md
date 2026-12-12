@@ -38,7 +38,9 @@ The six report-only DOCS checks above are the Docs Standard kit's, in `tools/doc
 of moving the Docs Standard into a kit other repositories can copy). Each `tools/verify/<check>.ts` command runs the
 kit's check and hands it what only this repository has: the generators (`docs-generators.ts`) and the contract reader
 (`contracts.ts`). The pages they read come from `docs-kit.config.json` at the repository root. No kit file imports
-anything outside `tools/docs-kit/`; the kit's own test, `tools/docs-kit/import-guard.test.ts`, fails when one does.
+anything outside `tools/docs-kit/`; the kit's own test, `tools/docs-kit/import-guard.test.ts`, fails when one does. Each command
+names the repository root itself, first prints how many pages it read, and fails when the page set matches no page
+(unless the config sets `allowEmpty`).
 
 When investigating a failure, `node tools/verify/all.ts --without worker` shows the design findings and reports how many worker findings it dropped. Run repository commands in the worker VM or CI.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -51,7 +51,9 @@ test('DIAGRAMS reports by default, fails on structural problems and rejects unkn
     const report = run('diagrams.ts')
     assert.equal(report.status, 0, report.stderr)
     const overdue = 'DIAGRAMS [DOCS-diagrams] PRINCIPLES.md:10: overdue since 2000-03-31'
+    const reads = (pages: number) => `DIAGRAMS: reads ${pages} page(s); page set from the default page set (no docs-kit.config.json)`
     assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
+      reads(2),
       ...expected.problems.map(problem => 'DIAGRAMS [DOCS-diagrams] ' + problem),
       overdue,
       'DIAGRAMS: 13 problem(s), 1 overdue (report-only)',
@@ -64,9 +66,11 @@ test('DIAGRAMS reports by default, fails on structural problems and rejects unkn
     assert.equal(misuse.stdout.trimEnd(), 'Usage: node tools/verify/diagrams.ts [--fail]')
 
     rmSync(path.join(root, broken))
+    // The page set (docs/ and the README) must not be empty, or every docs command fails (review of PR #297, M2).
+    writeFileSync(path.join(root, 'README.md'), '# Fixture\n')
     const late = run('diagrams.ts', '--fail')
     assert.equal(late.status, 0, late.stderr)
-    assert.deepEqual(late.stdout.trimEnd().split(/\r?\n/), [overdue, 'DIAGRAMS: 0 problem(s), 1 overdue (report-only)'])
+    assert.deepEqual(late.stdout.trimEnd().split(/\r?\n/), [reads(2), overdue, 'DIAGRAMS: 0 problem(s), 1 overdue (report-only)'])
     const json = run('freshness.ts', '--json')
     assert.equal(json.status, 0, json.stderr)
     assert.deepEqual(JSON.parse(json.stdout), { problems: [], overdue: expected.overdue })

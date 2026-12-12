@@ -82,6 +82,11 @@ function* decisionsIn(repo: string): Iterable<Decision> {
   if (existsSync(log) && lstatSync(log).isFile()) yield* logRecords(readLines(LOG))
 }
 
+/** The files the check reads decisions from: the ADRs, then the log. */
+export function decisionFiles(repo: string): string[] {
+  return [...new Set([...decisionsIn(repo)].map(record => record.file))]
+}
+
 /** Report missing decisions, mismatched supersession claims and invalid superseded statuses. */
 export function checkDecisions(repo: string): string[] {
   const records = [...decisionsIn(repo)]
@@ -113,6 +118,6 @@ export function checkDecisions(repo: string): string[] {
 
 /** The check as a command (a repository's entry runs it with runDocsCheck). */
 export const decisionsCheck: DocsCheck = {
-  label: 'DECISIONS', rule: RULE,
+  label: 'DECISIONS', rule: RULE, pages: decisionFiles,
   summary: 'problem(s)', check: checkDecisions,
 }

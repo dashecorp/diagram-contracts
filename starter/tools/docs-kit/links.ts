@@ -162,6 +162,6 @@ export function checkLinks(repo: string): string[] {
 
 /** The check as a command (a repository's entry runs it with runDocsCheck). */
 export const linksCheck: DocsCheck = {
-  label: 'LINKS', rule: RULE,
+  label: 'LINKS', rule: RULE, pages: repo => docsPages(repo),
   summary: 'broken link(s)', check: checkLinks,
 }

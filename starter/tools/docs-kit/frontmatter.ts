@@ -28,8 +28,8 @@ function frontmatterProblem(text: string): string | undefined {
   return missing.length ? `missing key(s): ${missing.join(', ')}` : undefined
 }
 
-/** Every page under `repo`/docs without the agreed keys, as `docs/<path>: <problem>`; empty when all carry them. */
-export function checkFrontmatter(repo: string): string[] {
+/** The pages under `repo`/docs, sorted; none when there is no docs folder. */
+export function frontmatterPages(repo: string): string[] {
   // lstat also keeps a symlink at the root of the docs tree out of the scan.
   try {
     if (!lstatSync(path.join(repo, 'docs')).isDirectory()) return []
@@ -37,9 +37,13 @@ export function checkFrontmatter(repo: string): string[] {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
     throw error
   }
+  return markdownPages(repo, 'docs').sort()
+}
 
+/** Every page under `repo`/docs without the agreed keys, as `docs/<path>: <problem>`; empty when all carry them. */
+export function checkFrontmatter(repo: string): string[] {
   const problems: string[] = []
-  for (const page of markdownPages(repo, 'docs').sort()) {
+  for (const page of frontmatterPages(repo)) {
     const problem = frontmatterProblem(readFileSync(path.join(repo, page), 'utf8'))
     if (problem) problems.push(`${page}: ${problem}`)
   }
@@ -48,6 +52,6 @@ export function checkFrontmatter(repo: string): string[] {
 
 /** The check as a command (a repository's entry runs it with runDocsCheck). */
 export const frontmatterCheck: DocsCheck = {
-  label: 'FRONTMATTER', rule: RULE,
+  label: 'FRONTMATTER', rule: RULE, pages: frontmatterPages,
   summary: 'page(s) without the agreed keys', check: checkFrontmatter,
 }

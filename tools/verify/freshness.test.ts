@@ -42,7 +42,9 @@ test('FRESHNESS --fail fails for structural problems and passes for overdue page
       { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
     const report = run()
     assert.equal(report.status, 0, report.stderr)
+    const reads = (pages: number) => `FRESHNESS: reads ${pages} page(s); page set from the default page set (no docs-kit.config.json)`
     assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
+      reads(6),
       ...expected.problems.map(problem => 'FRESHNESS [DOCS-freshness] ' + problem),
       overdueReport,
       'FRESHNESS: 4 problem(s), 1 overdue page(s) (report-only)',
@@ -64,13 +66,14 @@ test('FRESHNESS --fail fails for structural problems and passes for overdue page
     const late = run('--fail')
     assert.equal(late.status, 0, late.stderr)
     assert.deepEqual(late.stdout.trimEnd().split(/\r?\n/), [
+      reads(3),
       overdueReport,
       'FRESHNESS: 0 problem(s), 1 overdue page(s) (report-only)',
     ])
     rmSync(path.join(root, 'AGENTS.md'))
     const good = run('--fail')
     assert.equal(good.status, 0, good.stderr)
-    assert.equal(good.stdout.trimEnd(), 'FRESHNESS: 0 problem(s), 0 overdue page(s) (report-only)')
+    assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), [reads(2), 'FRESHNESS: 0 problem(s), 0 overdue page(s) (report-only)'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

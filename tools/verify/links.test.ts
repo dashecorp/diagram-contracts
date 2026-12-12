@@ -106,6 +106,7 @@ test('DOCS-links reports by default, fails on request and rejects unknown argume
     const report = runCli(root)
     assert.equal(report.status, 0, report.stderr)
     assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
+      'LINKS: reads 3 page(s); page set from the default page set (no docs-kit.config.json)',
       ...expected.map(problem => `LINKS [DOCS-links] ${problem}`),
       `LINKS: ${expected.length} broken link(s) (report-only)`,
     ])
@@ -122,7 +123,7 @@ test('DOCS-links reports by default, fails on request and rejects unknown argume
     writeFileSync(readme, '[Good](docs/good.md#good)\n')
     const good = runCli(root, '--fail')
     assert.equal(good.status, 0, good.stderr)
-    assert.equal(good.stdout.trimEnd(), 'LINKS: 0 broken link(s)')
+    assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), ['LINKS: reads 2 page(s); page set from the default page set (no docs-kit.config.json)', 'LINKS: 0 broken link(s)'])
   })
 })
 

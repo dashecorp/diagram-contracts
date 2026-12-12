@@ -132,7 +132,7 @@ export function checkGeneratedBlocks(repo: string, source: GeneratorSource, writ
 /** The check as a command with a repository's generators (its entry runs it with runDocsCheck). */
 export function generatedBlocksCheck(source: GeneratorSource): DocsCheck {
   return {
-    label: 'BLOCKS', summary: 'problem(s)',
+    label: 'BLOCKS', summary: 'problem(s)', pages: repo => docsPages(repo),
     writable: true, check: (repo, write) => checkGeneratedBlocks(repo, source, write),
   }
 }
