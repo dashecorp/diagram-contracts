@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { triggerGap } from '../docs-kit/ci-workflow.ts'
 import { DEFAULT_STANDARD, kitConfig } from '../docs-kit/config.ts'
 import { markdownBody } from '../docs-kit/docs-check.ts'
 import { KIT_RULE_IDS } from '../docs-kit/standard.ts'
@@ -162,6 +163,36 @@ test('a CI step counts only when it is live: any if: or continue-on-error: on it
   const real = liveRunSteps(readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8'))
   assert.ok(real.includes('node --disallow-code-generation-from-strings tools/verify/repo-map.ts --check'))
   assert.ok(real.includes('node --disallow-code-generation-from-strings tools/verify/all.ts'))
+  // Issue #300: and only in a workflow that runs on every pull request, read from its on: block. ci.yml does.
+  assert.equal(triggerGap(readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8')), undefined)
+  const on = (block: string) => workflow(run).replace('on: push', block)
+  assert.equal(triggerGap(on('on: [pull_request, push]')), undefined)
+  for (const [block, gap] of [
+    ['on: push', 'it has no pull_request trigger'],
+    ['on:\n  pull_request:\n    paths: [docs/**]', 'its pull_request trigger has a paths: filter'],
+    ['on:\n  pull_request:\n    paths-ignore: [docs/**]', 'its pull_request trigger has a paths-ignore: filter'],
+    ['on:\n  pull_request:\n    branches: [main]', 'its pull_request trigger has a branches: filter'],
+    ['on:\n  pull_request:\n    branches-ignore: [wip]', 'its pull_request trigger has a branches-ignore: filter'],
+    ['on:\n  pull_request:\n    types: [opened]', 'its pull_request types leave out synchronize, reopened'],
+    ['on:\n  pull_request:\n  push:\n    paths: [src/**]', 'its push trigger has a paths: filter'],
+    ['on:\n  pull_request:\n  push:\n    paths-ignore: [docs/**]', 'its push trigger has a paths-ignore: filter'],
+  ] as const) assert.equal(triggerGap(on(block)), gap, block)
+  // Such a workflow's steps keep no page current and match no doc:ci line.
+  const filtered = ['on:', '  pull_request:', '    paths: [docs/**]']
+  const gap = '.github/workflows/ci.yml does not run on every pull request (its pull_request trigger has a paths: filter)'
+  const root = codeStandardsRepo()
+  const guidesCopy = mkdtempSync(path.join(tmpdir(), 'docs-guides-on-'))
+  try {
+    writeFileSync(path.join(root, '.github/workflows/ci.yml'), [...filtered, 'jobs:', '  check:', '    steps:', ALL_STEP, ''].join('\n'))
+    assert.deepEqual(findings(root), [`DOCS-current ${CODE_STANDARDS}:4: ${gap}, so no step of it keeps this page current`])
+    cpSync(path.join(import.meta.dirname, 'fixtures/docs-standard-guides'), guidesCopy, { recursive: true })
+    const ci = path.join(guidesCopy, '.github/workflows/ci.yml')
+    writeFileSync(ci, readFileSync(ci, 'utf8').replace('on: [pull_request, push]', filtered.join('\n')))
+    assert.ok(findings(guidesCopy).includes(`DOCS-guide docs/ci/good.md:14: ${gap}, so no step of it keeps this line true`))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(guidesCopy, { recursive: true, force: true })
+  }
 })
 
 test('N2: a current decision names rule ids or tests by file and exact title; a missing title fails', () => {
@@ -866,6 +897,9 @@ test('slice 3b: a run line plans to this Node on a repository script, never a sh
   assert.deepEqual(runPlan(repo, '.', 'npm run verify', real), { problem: 'npm run verify is "node --disallow-code-generation-from-strings ' +
     'tools/verify/all.ts", which the runner cannot run: node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not tools/verify/all.ts' })
   assert.deepEqual(runPlan(repo, '.', 'node tools/verify/dotnet-build-files.ts', real), { args: [flag, 'tools/verify/dotnet-build-files.ts'] })
+  // Issue #300 (review L1 of PR #299): a script under node_modules, .git or .github never runs, even if listed.
+  assert.deepEqual(runPlan(repo, '.', 'node node_modules/typescript/lib/tsc.js', real, [{ program: 'node', script: 'node_modules/typescript/lib/tsc.js' }]),
+    { problem: 'node never runs a script under node_modules, .git, .github: node_modules/typescript/lib/tsc.js' })
   assert.match(String(Object.values(runPlan(repo, '.', 'npm run typecheck', real))[0]), /sets an environment variable; the runner passes PATH only$/)
   assert.match(String(Object.values(runPlan(repo, '.', 'npm test', real))[0]), /^npm test runs every test, this runner included/)
   // Review L2: npm would also run pre<name> and post<name>, which the runner does not, so it refuses.
