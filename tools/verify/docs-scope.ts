@@ -18,6 +18,9 @@
 // it is run, evaluated or used as a path. Git is run without a shell, with fixed arguments and commit ids checked to
 // be 40 hex digits. Plain Node, no package (ADR 0002).
 //
+// Issue #286: the same step holds docs/decisions-log.md append-only (decisions-ledger.ts, rule DOCS-append-only): its
+// rows at the merge base and at the head are compared, and a deleted, moved, inserted or edited row fails it.
+//
 // Slice 3b review L1 (issue #252): a guide's `doc:run` lines run in the Tests step, so a pull request that changes only
 // Markdown can run repository scripts with arguments written in that Markdown. This step lists every added or
 // changed run line (and, when package.json changes, every `npm run` line with its script) under one heading in the
@@ -26,6 +29,8 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { appendOnlyProblems } from './decisions-ledger.ts'
+import { LOG } from './decisions.ts'
 import { DOCS_CONFIG, guideSteps, packageScripts, readGuide, ROOT_PAGES, scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/
@@ -267,6 +272,30 @@ export function runLinesReport(lines: readonly RunLine[]): string[] {
     `DOCS run ${safe(doc)}:${line}: ${safe(text)}` + (script === undefined ? '' : ` (package script: ${safe(script)})`))]
 }
 
+/** Everything this step checks on one pull request in `repo` (a checkout with both commits): the log lines and the exit
+ * code. Issue #286: it also holds docs/decisions-log.md append-only from the merge base to the head
+ * (decisions-ledger.ts, rule DOCS-append-only). */
+export function pullRequestReport(repo: string, pr: { base: string; head: string; body: string }): { lines: string[]; exitCode: number } {
+  const lines: string[] = []
+  const changed = changedFiles(repo, pr.base, pr.head)
+  const start = mergeBase(repo, pr.base, pr.head)
+  lines.push(...runLinesReport(guideRunLines(repo, changed, file => fileAt(repo, start, file))))
+  const docs = scopedDocs(repo)
+  const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, DOCS_CONFIG), 'utf8'),
+    file => fileAt(repo, pr.head, file))
+  const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
+  for (const doc of confirmed) lines.push(`DOCS scope: ${doc} re-confirmed in the pull request body`)
+  for (const doc of drafts) lines.push(`DOCS scope: ${doc} describes a changed path; draft, not required`)
+  for (const doc of cosmetic) lines.push(`DOCS scope: ${doc} has ${COSMETIC}; that does not count as updating it`)
+  if (unused > 0) lines.push(`DOCS scope: ${unused} docs-confirmed: line(s) in the body confirmed nothing (no doc named, or not a doc this pull request requires)`)
+  for (const { file, line, message } of problems) lines.push(`DOCS ${file}:${line}: ${message}`)
+  lines.push(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
+  const ledger = appendOnlyProblems(fileAt(repo, start, LOG), fileAt(repo, pr.head, LOG))
+  for (const { file, line, message } of ledger) lines.push(`DOCS ${file}:${line}: ${message}`)
+  lines.push(`DOCS decisions log: ${ledger.length} problem(s); rows are only appended, and an existing row only gains a supersession marker`)
+  return { lines, exitCode: problems.length || ledger.length ? 1 : 0 }
+}
+
 /** `--event <file>`: the check on the event in that file (in CI, `$GITHUB_EVENT_PATH`). Exit 1 on any problem, 2 on
  * misuse; 0 with a note for an event that is not a pull request (a push to main). */
 if (import.meta.main) {
@@ -274,20 +303,8 @@ if (import.meta.main) {
   const pr = eventFile === undefined ? undefined : pullRequestOf(JSON.parse(readFileSync(eventFile, 'utf8')))
   if (eventFile !== undefined && !pr) console.log('DOCS scope: not a pull request, nothing to check')
   if (pr) {
-    const repo = path.resolve(import.meta.dirname, '../..')
-    const changed = changedFiles(repo, pr.base, pr.head)
-    const start = mergeBase(repo, pr.base, pr.head)
-    for (const line of runLinesReport(guideRunLines(repo, changed, file => fileAt(repo, start, file)))) console.log(line)
-    const docs = scopedDocs(repo)
-    const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, DOCS_CONFIG), 'utf8'),
-      file => fileAt(repo, pr.head, file))
-    const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
-    for (const doc of confirmed) console.log(`DOCS scope: ${doc} re-confirmed in the pull request body`)
-    for (const doc of drafts) console.log(`DOCS scope: ${doc} describes a changed path; draft, not required`)
-    for (const doc of cosmetic) console.log(`DOCS scope: ${doc} has ${COSMETIC}; that does not count as updating it`)
-    if (unused > 0) console.log(`DOCS scope: ${unused} docs-confirmed: line(s) in the body confirmed nothing (no doc named, or not a doc this pull request requires)`)
-    for (const { file, line, message } of problems) console.log(`DOCS ${file}:${line}: ${message}`)
-    console.log(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
-    process.exitCode = problems.length ? 1 : 0
+    const report = pullRequestReport(path.resolve(import.meta.dirname, '../..'), pr)
+    for (const line of report.lines) console.log(line)
+    process.exitCode = report.exitCode
   }
 }

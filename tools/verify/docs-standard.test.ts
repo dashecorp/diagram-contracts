@@ -647,7 +647,7 @@ const guideFindings = [
   'DOCS-guide docs/broken/tags.md:40: a doc:output block directly follows the doc:run block whose output it shows',
   'DOCS-guide docs/broken/tags.md:45: no live step of .github/workflows/ci.yml runs "npm ci" from the repository root',
   'DOCS-guide docs/broken/tags.md:48: no probe named "live-hold" is registered (probes come in slice 3e)',
-  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, delivery-attempts, event-envelope, g3-manifest, gate-finding, scenario-table)',
+  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, decision-ledger, delivery-attempts, event-envelope, g3-manifest, gate-finding, scenario-table)',
   'DOCS-guide docs/broken/tags.md:58: a doc: comment marker is <!-- doc:check=<name> --> on its own line',
   'DOCS-guide docs/broken/tags.md:60: doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker',
   'DOCS-guide docs/broken/tags.md:68: doc:output takes match=lines or nothing (an exact comparison)',
@@ -727,10 +727,10 @@ test('slice 3a: a guide\'s steps are its run, server and check blocks and marker
   // Slice 3d: README.md's one run step (its doc:ci blocks are matched in all.ts, not run, so they are no steps).
   // Slice 4b: the Java reference's scenario table is a check step of a reference; slice 4d: so is runtime.md's
   // paragraph of retry numbers; issue #282: the verification README's gate finding; slice 4f: source-rules.md's
-  // manifest example.
+  // manifest example; issue #286: the decisions log's table.
   assert.deepEqual(guideSteps(repo).map(step => step.title),
     ['README.md step 1 (run)', 'docs/contract-format.md step 1 (check)', 'docs/contract-format.md step 2 (check)',
-      'docs/java-reference/README.md step 1 (check)', 'docs/runtime.md step 1 (check)', 'docs/verification/README.md step 1 (check)',
+      'docs/decisions-log.md step 1 (check)', 'docs/java-reference/README.md step 1 (check)', 'docs/runtime.md step 1 (check)', 'docs/verification/README.md step 1 (check)',
       'docs/verification/source-rules.md step 1 (check)'])
 })
 

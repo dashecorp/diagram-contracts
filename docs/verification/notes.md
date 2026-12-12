@@ -405,6 +405,10 @@ to a record in either document.
 Update both records together. The check reads these markers and front matter keys. Historical prose
 in the log can still explain which part changed.
 
+The log is append-only (issue #286): on a pull request a new row goes after the last one, and an existing row only
+gains a `Superseded by` marker. The rule and the checks that hold it are on the [decisions log](../decisions-log.md)
+itself.
+
 ## G5: how a flow is compared
 
 Both recordings start at the HTTP request when the diagram includes one. G5 reports the first mismatch with the expected and recorded messages. For example, when a hold publishes an event to two handlers, either handler may receive that publication first. Both deliveries must finish before the next publication starts. The flow test also checks which patron holds the book at the end. [Duplicate-hold diagram](../architecture/flows/duplicate-hold.md) · [Log format and comparison rules](flow-recordings.md)

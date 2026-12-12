@@ -6,11 +6,11 @@ import path from 'node:path'
 import { markdownPages, runDocsCheck } from './docs-check.ts'
 
 const RULE = 'DOCS-decisions'
-const LOG = 'docs/decisions.md'
+export const LOG = 'docs/decisions.md'
 const ADR_DIR = 'docs/adr'
 
 type Relation = 'supersedes' | 'superseded_by'
-type Claim = { relation: Relation; target: string; line: number }
+export type Claim = { relation: Relation; target: string; line: number }
 type Decision = { id: string; file: string; line: number; claims: Claim[]; status?: string }
 
 function adrRecord(id: string, file: string, lines: string[]): Decision {
@@ -35,20 +35,31 @@ function adrRecord(id: string, file: string, lines: string[]): Decision {
   return record
 }
 
+/** A row of the log: a table line whose first cell is a decision id, with its line (1-based) and its Decision cell. */
+export type LogRow = { id: string; line: number; text: string; cell: string }
+
+/** Every row of the log, in page order: each line that starts `| D<number> |` and has a Decision cell after it. */
+export function logRows(lines: readonly string[]): LogRow[] {
+  return lines.flatMap((text, index) => {
+    const [, id, cell] = /^\|\s*(D\d+)\s*\|((?:\\\||[^|])*)\|/.exec(text) ?? []
+    return id && cell !== undefined ? [{ id, line: index + 1, text, cell }] : []
+  })
+}
+
+/** The claims of one supersession marker (`**Supersedes D1, 0001**`, `**Superseded by D2**`, `**Superseded in part by
+ * D2 (scope)**`), or none when the text is not exactly one. */
+export function markerClaims(marker: string, line: number): Claim[] {
+  const forward = /^\*\*Supersedes ((?:D\d+|\d{4})(?:, (?:D\d+|\d{4}))*)(?: \([^()]+\))?\*\*$/.exec(marker)?.[1]
+  const reverse = /^\*\*Superseded (?:in part )?by (D\d+|\d{4})(?: \([^()]+\))?\*\*$/.exec(marker)?.[1]
+  const claims: Claim[] = (forward?.split(', ') ?? []).map(target => ({ relation: 'supersedes', target, line }))
+  if (reverse) claims.push({ relation: 'superseded_by', target: reverse, line })
+  return claims
+}
+
 function* logRecords(lines: string[]): Iterable<Decision> {
-  for (const [index, row] of lines.entries()) {
-    const [, id, cell] = /^\|\s*(D\d+)\s*\|((?:\\\||[^|])*)\|/.exec(row) ?? []
-    if (!id || cell === undefined) continue
-    const line = index + 1
-    const claims: Claim[] = []
+  for (const { id, line, cell } of logRows(lines)) {
     // Only dedicated markers in the Decision cell count. The historical prose often names other decisions.
-    for (const part of cell.split('<br>').slice(1)) {
-      const marker = part.trim()
-      const forward = /^\*\*Supersedes ((?:D\d+|\d{4})(?:, (?:D\d+|\d{4}))*)(?: \([^()]+\))?\*\*$/.exec(marker)?.[1]
-      const reverse = /^\*\*Superseded (?:in part )?by (D\d+|\d{4})(?: \([^()]+\))?\*\*$/.exec(marker)?.[1]
-      for (const target of forward?.split(', ') ?? []) claims.push({ relation: 'supersedes', target, line })
-      if (reverse) claims.push({ relation: 'superseded_by', target: reverse, line })
-    }
+    const claims = cell.split('<br>').slice(1).flatMap(part => markerClaims(part.trim(), line))
     yield { id, file: LOG, line, claims }
   }
 }

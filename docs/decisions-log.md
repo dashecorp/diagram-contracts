@@ -1,23 +1,35 @@
 ---
 title: Decisions log
 kind: reference
-status: draft
+status: current
 owner: lead
-describes: [docs/adr]
+describes: [tools/verify/decisions.ts, tools/verify/decisions-ledger.ts]
+enforced_by: [DOCS-verified, DOCS-guide, DOCS-append-only, DOCS-decisions]
 updated: living document
 ---
 
 # Decisions log
 
-On 2026-11-26 the owner asked Claude to run independent reviews and to decide **acting as the
-owner**. Claude takes review, design and fix-or-keep decisions; **spending, credentials,
-infrastructure changes and approving third-party code stay with the owner**. Every row can be
-overruled.
+Each row is one decision: its number, what was decided, the words it was decided with and who decided it. Rows are
+only appended. On a pull request CI compares this table at the merge base with the head (`DOCS-append-only`) and
+fails when a row is deleted, reordered, inserted before the last row or edited. <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: a deleted row fails the append-only check --> <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: a reordered row fails the append-only check --> <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: a row inserted before the last row fails the append-only check --> <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: an edited row fails the append-only check --> <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: the declared-scope step compares the log at the merge base and the head, and fails a rewritten row -->
 
-Append supersession markers to the **Decision** cell with `<br>`, using
-`**Supersedes D1, 0001**`, `**Superseded by D2**` or `**Superseded in part by D2 (scope)**`.
-Record both ends and use a four-digit number for an ADR. See the [verification guide](verification/notes.md#decision-records).
+An existing row changes only by appending a marker to its **Decision** cell: `<br>**Superseded by D2**` or
+`<br>**Superseded in part by D2 (scope)**`. A new row may also carry `<br>**Supersedes D1, 0001**`, and text outside
+the table may change; an appended marker in any other form fails. <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: an appended row and an appended Superseded by marker pass the append-only check; text outside the rows may change --> <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: an appended marker in the wrong form fails the append-only check -->
 
+Both ends of a supersession are recorded: the decision a marker names exists and names this one back, in this table or
+in an ADR's `supersedes` and `superseded_by`, with four digits for an ADR (`DOCS-decisions`). The Tests step runs that
+check with the table below, which holds every decision row, numbered from D1 in order, four cells each. <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: the decision-ledger check refuses rows out of order, a wrong number of cells, a row that is not a decision, a non-marker after <br>, a row outside the table and a one-ended supersession --> <!-- verified-by: tools/verify/decisions.test.ts > DOCS-decisions reports every fixture problem in path and source order and accepts reciprocal pairs --> <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: decisions-log.md is a current reference whose table is the decision-ledger check step, and it passes -->
+
+The rows keep the words they were given, so the paths, commands and rule ids they quote are not checked; their links
+must still resolve. <!-- verified-by: tools/verify/decisions-ledger.test.ts > issue #286: the decision-ledger table is a record: its quoted paths, commands and rule ids are not read, and only the decisions log may hold one -->
+
+[Verification notes](verification/notes.md#decision-records)
+
+[Decisions log: the mandate and the first review round, 2026-11-26](reviews/decisions-2026-11-26.md)
+
+<!-- doc:check=decision-ledger -->
 | # | Decision | Decided | By |
 |---|---|---|---|
 | D1 | Repo home | **`Stig-Johnny/library-modular-monolith`**, created through OpenTofu. It starts **private** and becomes **public** only after a pre-publication check: full-history secret scan, noreply commit emails, no links to private resources | **Owner**, 2026-11-26 |
@@ -87,21 +99,3 @@ Record both ends and use a four-digit number for an ADR. See the [verification g
 | D65 | Bring the recorded frontend forward (#176) | The owner asked whether the diagrams, two backends and frontend were getting enough attention, then approved the replay with **"ok. you drive this"**. Start with one duplicate-hold page using real recordings. J07-6 stays open for its SQLite acceptance decision (#175). | **Owner**, 2026-12-03 |
 | D66 | First live demo (#178) | The owner accepted the recommendation to check the replay and carry one hold from the page through Node and C# with **"ok. you drive"**. Start with the existing Node route. D44 governs the C# host. | **Owner**, 2026-12-03 |
 | D67 | Deliver the remaining demo and blueprint work | The owner selected **“Finish all the items listed”** and **“Merge reviewed green PRs”**. Each in-scope PR can merge after an independent reviewer approves its exact head and both required CI jobs pass. The owner retains infrastructure, credentials and spending decisions. D44 governs the [local C# host](security/aspnet-hold-host.md). | **Owner**, 2026-12-03 |
-
-## Review round, 2026-11-26
-
-Four independent reviewers read the drafts: an engineering-leader reviewer, a fact checker against
-the Java source, a brevity reviewer, and Codex (twice). What changed as a result:
-
-- **Corrected facts:** a rejected hold returns 500 in the original, not 200 (F7); the three
-  failure events are never published (F1); the claim that Spock helper calls assert nothing was
-  wrong and is dropped (F9 keeps the `ui` rules); a new finding, F13 (whitespace-only titles).
-- **Contract gaps closed:** missing `patron --> catalogue` and `--> commons` edges, the module
-  composition root, the `FindCheckedOutBook` port, initiating commands in the duplicate flow,
-  `PatronCreated`.
-- **Design fixes:** dedicated compensation command (D8); exact delivery and receipt rules (D9);
-  flow comparison rules (D10); the race test split into a deterministic duplicate test and a real
-  version-conflict test between two dispatchers; G4 enforced at runtime per owner, not only by
-  scanning; a contract grammar; ADR 0006 for what gates cannot catch.
-- **Tone:** future tense for everything not built; no audience-specific wording in the repo; one
-  place for each repeated point; reading path cut to about 10 minutes.

@@ -119,7 +119,7 @@ test('issue #282: the gates table lists every registered rule once, by gate, and
   // The report-only rules are the ones ci.yml runs without --fail, and all.ts, which fails on the others, is a live step.
   const commands = liveCiCommands(read(CI))
   const scripts: Record<string, string> = {
-    'DOCS-frontmatter': 'frontmatter.ts', 'DOCS-links': 'links.ts', 'DOCS-decisions': 'decisions.ts', 'DOCS-generated': 'generated-blocks.ts',
+    'DOCS-frontmatter': 'frontmatter.ts', 'DOCS-links': 'links.ts', 'DOCS-generated': 'generated-blocks.ts',
     'DOCS-line-numbers': 'generated-blocks.ts', 'DOCS-freshness': 'freshness.ts', 'DOCS-diagrams': 'diagrams.ts',
   }
   assert.deepEqual(Object.keys(scripts), REPORT_ONLY_RULES)
@@ -128,6 +128,11 @@ test('issue #282: the gates table lists every registered rule once, by gate, and
     assert.ok(runs.length && runs.every(command => !command.words.includes('--fail')), rule)
   }
   assert.ok(commands.some(command => command.words.join(' ') === 'node --disallow-code-generation-from-strings tools/verify/all.ts'))
+  // Issue #286: decisions.ts's own step still only reports; DOCS-decisions fails CI through the decisions log's
+  // decision-ledger check, a step of the Tests step, so it is listed with the rules CI fails on.
+  assert.ok(commands.some(command => command.words.includes('tools/verify/decisions.ts') && !command.words.includes('--fail')))
+  assert.ok(rows.find(row => row.gate === 'DOCS, fails CI')?.ids.includes('`DOCS-decisions`'))
+  assert.match(read('docs/decisions-log.md'), /^<!-- doc:check=decision-ledger -->$/m)
 })
 
 test('issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run', () => {
