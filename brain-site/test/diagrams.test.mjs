@@ -391,6 +391,23 @@ test('build: full-size controls use the same gated images, keep source code esca
   assert.match(diagramViews(pair.replaceAll('#w2050', ''), read), /data-width="unknown"/);
 });
 
+test('table scroll hints label Quartz regions, preserve native tables and survive repeated builds', () => {
+  const table = '<table><thead><tr><th>Flow</th><th>This run</th></tr></thead></table>';
+  const wrapper = '<div class="table-container">';
+  const other = table + wrapper + '<p>Ordinary text</p></div>' +
+    '<code>&lt;div class="table-container"&gt;&lt;table&gt;</code>';
+  const body = wrapper + table + '</div>' + other + wrapper + '\n' + table + '</div>';
+  const source = '<html><head></head><body>' + body + '</body></html>';
+  const region = '<div class="table-container" role="region" aria-label="Table" tabindex="0">';
+  const hint = '<div class="table-overflow"><span class="table-hint">Scroll sideways</span></div>';
+  const href = '../table-hints.css';
+  const expected = `<html><head><link rel="stylesheet" href="${href}"/></head><body>` +
+    region + hint + table + '</div>' + other + region + hint + '\n' + table + '</div></body></html>';
+  assert.equal(diagramViews(source, undefined, href), expected);
+  assert.equal(diagramViews(expected, undefined, href), expected);
+  assert.equal(diagramViews('<head></head>' + other), '<head></head>' + other);
+});
+
 test('wide maps start on the right only when it has substantially more nodes in the upper half', () => {
   const nodes = (xs) => `<svg viewBox="4 4 2000 1000">${xs.map(x => `<g class="node default" id="n${x}" transform="translate(${x}, 110)"></g>`).join('')}</svg>`;
   assert.equal(startsAtRight(nodes([100, 1450, 1550, 1650, 1750])), true);

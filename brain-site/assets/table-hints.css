@@ -1,0 +1,41 @@
+/* Quartz includes the scrollbar gutter in its 100vw root. Keep the table in the usable page width. */
+html { width: auto; }
+
+/* The second track fills the scrollport. A spanning table expands the first track only by its overflow.
+   Size containment keeps the hint out of that calculation. */
+article .table-container:has(> .table-overflow) {
+  display: grid;
+  grid-template-columns: auto 100%;
+  overscroll-behavior-inline: contain;
+}
+
+article .table-container:has(> .table-overflow)::before {
+  content: "";
+  grid-area: 1 / 1 / 2 / -1;
+  background: light-dark(#f8fbfd, #101d28);
+  box-shadow: inset 0 -1px light-dark(#386783, #8eb7d1);
+}
+
+.table-overflow {
+  grid-area: 1 / 1;
+  container: table-overflow / inline-size;
+  position: sticky;
+  inset-inline-start: 0;
+}
+
+.table-overflow + table {
+  grid-column: 1 / -1;
+}
+
+.table-hint { display: none; }
+
+@container table-overflow (width > 0px) {
+  .table-hint {
+    display: block;
+    width: max-content;
+    padding: 0.375rem 0.75rem;
+    color: light-dark(#142e43, #eaf4fb);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+}
