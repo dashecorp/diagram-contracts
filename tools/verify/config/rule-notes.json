@@ -368,8 +368,8 @@
     },
     {
       "id": "DOCS-fields",
-      "summary": "Every doc under docs/ has title, kind, status and owner front matter (the root README and PRINCIPLES in docs-standard.json instead), each key once and lists on one line, with a known kind and status; a superseded doc names its successor. Fails all.ts",
-      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168)"
+      "summary": "Every doc under docs/ has title, kind, status and owner front matter (the root pages docs-kit.config.json names, README and PRINCIPLES, in the fields file it names, docs-standard.json, instead), each key once and lists on one line, with a known kind and status; a superseded doc names its successor. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #298 (docs kit step C2: the root pages and their fields file named in docs-kit.config.json)"
     },
     {
       "id": "DOCS-scope",

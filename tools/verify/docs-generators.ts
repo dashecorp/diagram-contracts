@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { REPORT_ONLY_RULES, workflowSteps } from './ci-workflow.ts'
+import { REPORT_ONLY_RULES, workflowSteps } from '../docs-kit/ci-workflow.ts'
 import { listOf, readConfigFile, record, spelling } from './engine/config-data.ts'
 import { loadFlows } from './engine/flows.ts'
 import { validateRuleNotes } from './engine/policy-data.ts'

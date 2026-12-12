@@ -40,7 +40,7 @@ test('BLOCKS checks by default, fails on request and rewrites a stale CRLF block
     mkdirSync(verifier, { recursive: true })
     // The checks themselves are the docs kit's (issue #296).
     cpSync(path.join(import.meta.dirname, '../docs-kit'), path.join(root, 'tools/docs-kit'), { recursive: true })
-    for (const file of ['generated-blocks.ts', 'docs-generators.ts', 'ci-workflow.ts', 'checked.ts', 'contracts.ts', 'generated.ts', 'engine']) {
+    for (const file of ['generated-blocks.ts', 'docs-generators.ts', 'checked.ts', 'contracts.ts', 'generated.ts', 'engine']) {
       cpSync(path.join(import.meta.dirname, file), path.join(verifier, file), { recursive: true })
     }
 

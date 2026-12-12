@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-import { CONFIG_FILE, DEFAULT_PAGES, kitConfig, pagesOf, pathMatches } from './config.ts'
+import { CONFIG_FILE, DEFAULT_PAGES, DEFAULT_STANDARD, kitConfig, pagesOf, pathMatches } from './config.ts'
 import { importProblems, importSpecifiers } from './import-guard.ts'
 
 const kit = import.meta.dirname
@@ -142,7 +142,7 @@ function configError(root: string): string {
 test('issue #296: the page set comes from docs-kit.config.json, with the old docs/ and README set as the default', () => {
   const docs = { 'docs/a.md': '', 'docs/deep/b.md': '', 'docs/c.txt': '', 'README.md': '', 'NOTES.md': '', 'other/d.md': '' }
   withFolder(docs, root => {
-    assert.deepEqual(kitConfig(root), { pages: DEFAULT_PAGES, source: 'default' })
+    assert.deepEqual(kitConfig(root), { pages: DEFAULT_PAGES, source: 'default', standard: DEFAULT_STANDARD })
     assert.deepEqual(pagesOf(root, DEFAULT_PAGES), ['README.md', 'docs/a.md', 'docs/deep/b.md'])
     writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['*.md', 'other/**'], exclude: ['NOTES.md'] } }))
     const { pages, source } = kitConfig(root)
