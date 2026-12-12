@@ -238,7 +238,7 @@ test('issue #304 (S1 L2): a test case inside an XML comment or CDATA is no outco
   assert.ok(Date.now() - started < 15_000, `${Math.round(Date.now() - started)} ms`)
 })
 
-test('issue #304 (S1 L3): a run block holds at most 20 commands, a page\'s blocks at most 600 s, and the workflow reader is linear', () => {
+test('issue #304 (S1 L3): a run block holds at most 20 commands, the blocks of a page at most 600 s, and the workflow reader is linear', () => {
   const lines = (count: number) => Array.from({ length: count }, () => 'node bin/echo.mjs').join('\n')
   const guide = (blocks: string) => `---\ntitle: G\nkind: guide\nstatus: draft\nowner: o\ndescribes: [bin]\n---\n# G\n\n${blocks}\n`
   withFolder({
