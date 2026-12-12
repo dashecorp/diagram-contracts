@@ -816,6 +816,8 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     }
     if (!checker) {
       findings.push({ line, message: `no checker named "${name}" is registered (docs-guide-checks.ts has ${Object.keys(GUIDE_CHECKS).join(', ')})` })
+    } else if (checker.record && checker.record.onlyOn !== file) {
+      findings.push({ line, message: `doc:check=${name} holds a record and only on ${checker.record.onlyOn}` })
     } else if (checker.takes !== 'prose' && (fence?.info.split(/\s+/)[0] ?? '') !== checker.takes) {
       findings.push({ line, message: `doc:check=${name} checks a ${checker.takes} block: \`\`\`${checker.takes} doc:check=${name}` })
     } else if (checker.options?.some(option => !options.has(option))) {
@@ -907,7 +909,9 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     }
   }
   if (current) {
+    const record = recordLines(file, steps)
     for (const [index, line] of prose.entries()) {
+      if (record.has(index + 1)) continue
       for (const span of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
         if (INLINE_COMMAND.test(span[1] ?? '')) {
           findings.push({ line: index + 1, message: `a command in inline code is a step CI never runs: put \`${span[1]}\` in a ${kind === 'guide' ? 'doc:run or ' : ''}doc:ci block` })
@@ -916,6 +920,16 @@ export function readGuide(repo: string, file: string, text: string, status: stri
     }
   }
   return { steps, findings: findings.sort((left, right) => left.line - right.line) }
+}
+
+/** Issue #286: the lines of `file` a record checker's step holds (the decisions log's table): the owner's words, kept as
+ * given, so the inline-command, path and rule-id rules skip them. Only on the page the checker names. */
+function recordLines(file: string, steps: readonly GuideStep[]): Set<number> {
+  return new Set(steps.flatMap(step => {
+    const name = step.check?.name ?? ''
+    const checker = step.role === 'check' && Object.hasOwn(GUIDE_CHECKS, name) ? GUIDE_CHECKS[name] : undefined
+    return checker?.record?.onlyOn === file ? step.check?.lines.map(({ line }) => line) ?? [] : []
+  }))
 }
 
 /** Every step of the draft and current guides (Q2), and the doc:check= steps of draft and current references (slice
@@ -1278,11 +1292,14 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     const status = page.fields?.get('status')
     const kind = page.fields?.get('kind')?.value ?? ''
     const live = ['draft', 'current'].includes(status?.value ?? '')
+    let record = new Set<number>()
     if ((kind === 'guide' || kind === 'reference') && live) {
       // A generated reference's page is its generator's output: its blocks are read, but not held to tagging.
       const handWritten = kind === 'guide' || !page.fields?.get('generated_by')?.value
       const held = handWritten ? status?.value ?? '' : 'draft'
-      for (const { line, message } of readGuide(repo, file, text, held, kind).findings) report('DOCS-guide', line, message)
+      const guide = readGuide(repo, file, text, held, kind)
+      record = recordLines(file, guide.steps)
+      for (const { line, message } of guide.findings) report('DOCS-guide', line, message)
       if (kind === 'reference' && handWritten) {
         for (const { line, message } of readReference(repo, file, text, status?.value === 'current').findings) report('DOCS-verified', line, message)
       }
@@ -1301,8 +1318,12 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     const reason = (DOC_KINDS as readonly string[]).includes(kind)
       ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
-    for (const { line, target } of missingPaths(repo, text)) report('DOCS-exists', line, `names a missing path: ${target}`)
-    for (const { line, target } of unknownRuleIds(text)) report('DOCS-exists', line, `names a rule the register does not hold: ${target}`)
+    for (const { line, target } of missingPaths(repo, text)) {
+      if (!record.has(line)) report('DOCS-exists', line, `names a missing path: ${target}`)
+    }
+    for (const { line, target } of unknownRuleIds(text)) {
+      if (!record.has(line)) report('DOCS-exists', line, `names a rule the register does not hold: ${target}`)
+    }
   }
   for (const { page, line, target, problem } of linkProblems(repo, current)) {
     violations.push({ rule: 'DOCS-exists', file: page, line, message: `links to ${target}: ${problem}` })

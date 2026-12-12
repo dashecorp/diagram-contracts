@@ -343,8 +343,8 @@
     },
     {
       "id": "DOCS-decisions",
-      "summary": "Decision records have unique IDs and reciprocal supersession references, with a matching status on superseded ADRs",
-      "motivatedBy": "issue #197; report-only first"
+      "summary": "Decision records have unique IDs and reciprocal supersession references, with a matching status on superseded ADRs. Its own ci.yml step only reports; the Tests step fails on its findings, through the decision-ledger check of docs/decisions-log.md, which runs the same check",
+      "motivatedBy": "issue #197; report-only first; issue #286 (the decisions log current, owner question Q9)"
     },
     {
       "id": "DOCS-generated",
@@ -383,8 +383,8 @@
     },
     {
       "id": "DOCS-exists",
-      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit, and every backticked span that claims a rule id (it starts with a gate prefix in the register's case, or G and a digit, then a dash and more; a wrong case or punctuation inside the span counts, a lower-case prefix does not, nor does a span with a space or * or one whose tail starts with another prefix, such as a range G1-G4) is a rule of the register. Fails all.ts",
-      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #283 (slice 4f: rule ids named in a current doc)"
+      "summary": "Every relative link and every backticked repository path in a current doc exists at the commit (the decisions log's table, a record of the owner's words, is not read for paths or rule ids; its links still resolve), and every backticked span that claims a rule id (it starts with a gate prefix in the register's case, or G and a digit, then a dash and more; a wrong case or punctuation inside the span counts, a lower-case prefix does not, nor does a span with a space or * or one whose tail starts with another prefix, such as a range G1-G4) is a rule of the register. Fails all.ts",
+      "motivatedBy": "issue #239 (Docs Standard slice 1, owner decision M168); issue #283 (slice 4f: rule ids named in a current doc); issue #286 (the decisions log's table is a record)"
     },
     {
       "id": "DOCS-blocks",
@@ -393,13 +393,18 @@
     },
     {
       "id": "DOCS-guide",
-      "summary": "A guide's fences take a role as the second info-string word (doc:run, doc:output, doc:ci, doc:server, doc:check=<name>, doc:illustrative), with known options (a doc:check=<name> block takes only the options its checker names: gate-finding needs fixture=, a directory under tools/verify/fixtures); a run line is node on a repository script or npm run of a package script that is one, with no shell character; doc:output directly follows its run block; doc:illustrative only on a mermaid diagram with its review marker; a command block is never illustrative. In a current guide every fence has a role and no command sits in inline code. A reference's fences take only doc:ci or doc:check=<name>, and a current hand-written reference tags every fence and keeps commands out of inline code; no other kind takes roles. Fails all.ts. The Tests step runs each step (docs-guides.test.ts) and docs-evidence.ts requires every step passed",
-      "motivatedBy": "issue #252 (Docs Standard slice 3a and 3b: executable guides, owner decision M168, Q1 and Q2); issue #271 (slice 4a: references take doc:ci and doc:check=); issue #282 (slice 4e: checker options, the gate-finding check)"
+      "summary": "A guide's fences take a role as the second info-string word (doc:run, doc:output, doc:ci, doc:server, doc:check=<name>, doc:illustrative), with known options (a doc:check=<name> block takes only the options its checker names: gate-finding needs fixture=, a directory under tools/verify/fixtures); a run line is node on a repository script or npm run of a package script that is one, with no shell character; doc:output directly follows its run block; doc:illustrative only on a mermaid diagram with its review marker; a command block is never illustrative. In a current guide every fence has a role and no command sits in inline code (except in a record checker's table: decision-ledger, only on docs/decisions-log.md). A reference's fences take only doc:ci or doc:check=<name>, and a current hand-written reference tags every fence and keeps commands out of inline code; no other kind takes roles. Fails all.ts. The Tests step runs each step (docs-guides.test.ts) and docs-evidence.ts requires every step passed",
+      "motivatedBy": "issue #252 (Docs Standard slice 3a and 3b: executable guides, owner decision M168, Q1 and Q2); issue #271 (slice 4a: references take doc:ci and doc:check=); issue #282 (slice 4e: checker options, the gate-finding check); issue #286 (the decision-ledger record check)"
     },
     {
       "id": "DOCS-verified",
       "summary": "In a current hand-written reference every paragraph, list item and table row, a line of only code spans included, ends with one or more verified-by markers (an HTML comment verified-by: <test file> > <title>), each naming a test that asserts it. Exempt: headings, thematic breaks, table delimiter rows, a header row of a table with body rows, generated blocks, comment-only blocks, lines whose links each have a relative target inside the repository and a text that is the target's file or directory name or the linked page's title, and the one paragraph or table right after a doc:check= marker. A table row without a leading pipe is refused. In every draft or current reference each marker is well formed, ends its block and names a test that runs (by file and exact title, not skipped, outside fixtures; or a port contract helper's test by the title an instance gives it, test(`${name}: <text>`) in an exported function under an app's test directory). Fails all.ts. In CI each marker's test must also be passed in the Tests step's own JUnit report (docs-evidence.ts)",
       "motivatedBy": "issue #271 (Docs Standard slice 4a: verified hand-written references, owner decision M168, Q2); issue #278 (slice 4d: port contract tests by their expanded title)"
+    },
+    {
+      "id": "DOCS-append-only",
+      "summary": "On a pull request, docs/decisions-log.md's decision rows at the merge base and at the head are compared: rows are only added after the last row, and an existing row changes only by appending <br>**Superseded by D2** or <br>**Superseded in part by D2 (scope)** to its Decision cell. A deleted, reordered, inserted or edited row, or an appended marker in another form, fails the declared-scope step (docs-scope.ts). Text outside the rows may change. On a push: nothing",
+      "motivatedBy": "issue #286 (the decisions log current through an append-only check, owner question Q9)"
     }
   ]
 }

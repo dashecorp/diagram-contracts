@@ -14,12 +14,16 @@
 // `fixture=` option names.
 // Slice 4f (issue #283) adds `g3-manifest`: the manifest example of docs/verification/source-rules.md, read by G3's own
 // manifest reader and held to the modules' real manifests.
+// Issue #286 adds `decision-ledger`: the decisions log's table, its rows and markers, and decisions.ts's own check
+// (decisions-ledger.ts). Its rows are a record of the owner's words, so the checker is a `record` one: DOCS-guide's
+// inline-command rule and DOCS-exists's path and rule-id rules do not read the table it holds (links still resolve).
 // Plain Node, no package (ADR 0002).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path, { posix } from 'node:path'
 
 import { ContractError, extractContracts, type Contract } from './contracts.ts'
+import { LOG } from './decisions.ts'
 import type { Manifest } from './engine/manifest-grammar.ts'
 
 /** The app code a checker runs: newEvent() from apps/node/src/commons/event.ts, passed in by docs-guides.test.ts. */
@@ -37,6 +41,9 @@ type Checker = {
   takes: 'json' | 'text' | 'ts' | 'prose'
   /** The options its block must give (`fixture=<directory>`); a block takes no other option. */
   options?: readonly string[]
+  /** The snippet is a record (issue #286): its words are kept as given, so the inline-command, path and rule-id rules
+   * of a current page skip its lines. Only the page `onlyOn` names may use such a checker. */
+  record?: { onlyOn: string }
   /** Why the snippet is wrong, one problem per line, or undefined when it holds. */
   check(input: CheckInput): Promise<string | undefined>
 }
@@ -493,9 +500,16 @@ async function gateFinding({ line, lines, options }: CheckInput): Promise<string
   return problems.length ? problems.join('\n') : undefined
 }
 
+/** Issue #286: the decisions log's table and decisions.ts's check (decisions-ledger.ts). */
+async function decisionLedger({ repo, doc, line, lines }: CheckInput): Promise<string | undefined> {
+  const { ledgerTableProblems } = await import('./decisions-ledger.ts')
+  return ledgerTableProblems(repo, doc, line, lines)
+}
+
 /** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
 export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
+  'decision-ledger': { takes: 'prose', record: { onlyOn: LOG }, check: decisionLedger },
   'delivery-attempts': { takes: 'prose', check: deliveryAttempts },
   'event-envelope': { takes: 'json', check: eventEnvelope },
   'g3-manifest': { takes: 'ts', check: g3Manifest },

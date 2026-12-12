@@ -1,0 +1,16 @@
+---
+title: Decisions log
+kind: reference
+status: current
+owner: lead
+describes: [tools/verify/decisions.ts]
+---
+
+# Decisions log
+
+The rows are the owner's words.
+
+| # | Decision | Decided | By |
+|---|---|---|---|
+| D1 | Repo home | The owner chose a private repository | **Owner**, 2026-11-26 |
+| D3 | Pinned compiler | Pin it exactly | Claude as owner |
