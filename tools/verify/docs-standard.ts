@@ -1,8 +1,9 @@
 // Docs Standard, slice 1 (issue #239; owner decisions M168 and M169): a doc may say it is current only when CI has
 // a mechanism that keeps it from drifting. The rules run in all.ts and fail it, unlike the report-only DOCS scripts.
 // Plain Node, no package (ADR 0002).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
+import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, type CiCommand } from './ci-workflow.ts'
 import { ContractError, extractContracts } from './contracts.ts'
@@ -31,8 +32,13 @@ const ALL_TS = 'node --disallow-code-generation-from-strings tools/verify/all.ts
 /** Root pages GitHub shows to every visitor: front matter there renders as a table, so their keys live in config. */
 export const ROOT_PAGES = ['README.md', 'PRINCIPLES.md']
 const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
-/** A path a doc names in backticks: under one of these roots, letters, digits, `.`, `_`, `-` and `/` only. */
-const REPO_PATH = /^(?:apps|tools|docs|scripts)\/[A-Za-z0-9._/-]*$/
+/** A span that may be a path a doc names in backticks: letters, digits, `.`, `_`, `-` and `/` only, so a command, a
+ * glob with `*`, a URL or a span with a space never is. */
+const PATH_SPAN = /^[A-Za-z0-9._/-]+$/
+/** The roots a backticked path is always read under, whether or not the folder exists (a missing root is missing). */
+const FIXED_ROOTS = ['apps', 'tools', 'docs', 'scripts']
+/** Top-level folders that are not the repository's content: git's own and the installed packages. */
+const NOT_CONTENT = new Set(['.git', 'node_modules'])
 const DECISION_ID = /^(?:D\d+|\d{4})$/
 /** A named test: `<test file> > <title>`, where the file calls test() or it() with exactly that title. */
 const TEST_REFERENCE = /^((?:apps|scripts|tools|demo)\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.test\.(?:ts|mjs)) > (\S.*)$/
@@ -389,10 +395,102 @@ function codeSpans(text: string): { line: number; target: string }[] {
     [...line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)].map(span => ({ line: index + 1, target: (span[1] ?? '').trim() })))
 }
 
-/** Backticked repository paths in the prose of `text` that do not exist, with their lines. */
-function missingPaths(repo: string, text: string): { line: number; target: string }[] {
-  return codeSpans(text).map(({ line, target }) => ({ line, target: target.replace(/\/$/, '') }))
-    .filter(({ target }) => REPO_PATH.test(target) && !exists(repo, target))
+/** The top-level folders of the entries of a version 2 or 3 git index whose object ids are `hash` bytes long, or
+ * undefined when the bytes are not one (a name length that disagrees with its flags, a short file, an extension that
+ * runs past the checksum) or the index is split: its `link` extension means most entries live in a shared index. */
+function indexEntries(bytes: Uint8Array, hash: number): string[] | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (bytes.length < 12 || view.getUint32(0) !== 0x44495243) return undefined
+  const version = view.getUint32(4)
+  if (version !== 2 && version !== 3) return undefined
+  const decoder = new TextDecoder('utf8', { fatal: false })
+  const folders = new Set<string>()
+  let offset = 12
+  for (let left = view.getUint32(8); left > 0; left--) {
+    // 40 bytes of stat data, the object id, then 16 bits of flags (and 16 more when the extended bit is set).
+    const flagsAt = offset + 40 + hash
+    if (flagsAt + 2 > bytes.length) return undefined
+    const flags = view.getUint16(flagsAt)
+    const start = flagsAt + 2 + (flags & 0x4000 ? 2 : 0)
+    const end = bytes.indexOf(0, start)
+    const length = flags & 0xfff
+    if (end < 0 || (length !== 0xfff && end - start !== length)) return undefined
+    const name = decoder.decode(bytes.subarray(start, end))
+    if (name.includes('/')) folders.add(name.slice(0, name.indexOf('/')))
+    // Each entry is padded with NULs to a multiple of eight bytes.
+    offset += Math.ceil((end + 1 - offset) / 8) * 8
+  }
+  // Extensions follow the entries, each a 4-byte signature and a 4-byte size, then the trailing checksum.
+  while (offset < bytes.length - hash) {
+    if (offset + 8 > bytes.length - hash) return undefined
+    if (view.getUint32(offset) === 0x6c696e6b) return undefined
+    offset += 8 + view.getUint32(offset + 4)
+  }
+  return offset === bytes.length - hash ? [...folders] : undefined
+}
+
+/** The top-level folders git tracks in `repo`, read from its index (`.git/index`, or the index of the git directory
+ * a `.git` file names) as bytes, since this module starts no process. Undefined when `repo` has no `.git` (a fixture
+ * inside this repository, a temporary directory), when either cannot be read, or when its index is not one this
+ * reader understands (version 4, a split index, a corrupt file). */
+function gitFolders(repo: string): string[] | undefined {
+  try {
+    return indexFolders(repo)
+  } catch {
+    return undefined
+  }
+}
+
+function indexFolders(repo: string): string[] | undefined {
+  const dotGit = path.join(repo, '.git')
+  const entry = entryAt(dotGit)
+  let gitDir = dotGit
+  if (entry?.isFile()) {
+    const named = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1]?.trim()
+    if (!named) return undefined
+    gitDir = path.resolve(repo, named)
+  } else if (!entry?.isDirectory()) {
+    return undefined
+  }
+  const index = path.join(gitDir, 'index')
+  if (!entryAt(index)?.isFile()) return undefined
+  const bytes = readFileSync(index)
+  return indexEntries(bytes, 20) ?? indexEntries(bytes, 32)
+}
+
+/** Issue #294: the first folders a backticked path is read under: the fixed roots and every top-level folder of the
+ * repository at check time (`demo`, `starter`, `.github` ...); spanPath never reads `.git` or `node_modules`. They come from
+ * git's index, so a local run sees what CI sees; only where there is no index this reader understands is the
+ * directory listed instead. */
+function pathRoots(repo: string): ReadonlySet<string> {
+  const folders = gitFolders(repo) ?? readdirSync(repo, { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name)
+  return new Set([...FIXED_ROOTS, ...folders])
+}
+
+/** The repository path a backticked span names, without a trailing `/`, or undefined when it names none. The span is
+ * made only of path characters and has at least two segments: either it starts with `./` and is read from the
+ * repository root (`./tools/x.ts`), or its first folder is a root (`demo/x.ts`). Not read: a single segment after `./`
+ * (`./gradlew`, `./b.js`: a command or a relative import), `./.`, `./..` and `./../x`, a first folder `.git` or
+ * `node_modules`, and a span under a folder the repository does not have (`src/x.ts`), by design: it may name a path
+ * in another repository or a pattern. */
+function spanPath(span: string, roots: ReadonlySet<string>): string | undefined {
+  const target = span.replace(/\/$/, '')
+  if (!PATH_SPAN.test(target)) return undefined
+  const fromRoot = target.startsWith('./')
+  const relative = fromRoot ? target.slice(2) : target
+  const slash = relative.indexOf('/')
+  const first = relative.slice(0, slash)
+  if (slash <= 0 || first === '.' || first === '..' || NOT_CONTENT.has(first)) return undefined
+  return fromRoot || roots.has(first) ? relative : undefined
+}
+
+/** Backticked repository paths in the prose of `text` that do not exist, with their lines and spans as written. */
+function missingPaths(repo: string, text: string, roots: ReadonlySet<string>): { line: number; target: string }[] {
+  return codeSpans(text).flatMap(({ line, target }) => {
+    const relative = spanPath(target, roots)
+    return relative !== undefined && !exists(repo, relative) ? [{ line, target: target.replace(/\/$/, '') }] : []
+  })
 }
 
 /** Slice 4f (issue #283): the gate prefixes the register spells its ids with (`G1`, `CS`, `DOCS` ...). */
@@ -1284,6 +1382,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
   const blocks = new Map<string, string>()
   const violations: DocsViolation[] = []
   const current: string[] = []
+  const pathRootSet = pathRoots(repo)
   const { roots, generators } = readDocsConfig(repo, message =>
     violations.push({ rule: 'DOCS-fields', file: DOCS_CONFIG, line: 1, message }))
   for (const file of files) {
@@ -1338,7 +1437,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     const reason = (DOC_KINDS as readonly string[]).includes(kind)
       ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
-    for (const { line, target } of missingPaths(repo, text)) {
+    for (const { line, target } of missingPaths(repo, text, pathRootSet)) {
       if (!record.has(line)) report('DOCS-exists', line, `names a missing path: ${target}`)
     }
     for (const { line, target } of unknownRuleIds(text)) {

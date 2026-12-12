@@ -226,6 +226,121 @@ test('slice 2b review L2: describes and enforced_by paths are in normal form, or
   }
 })
 
+test('issue #294: DOCS-exists reads a ./ span and a span under any top-level folder there is; one under a missing folder is not a path', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-paths-'))
+  try {
+    mkdirSync(path.join(root, 'docs'))
+    mkdirSync(path.join(root, 'tools/verify'), { recursive: true })
+    mkdirSync(path.join(root, 'demo'))
+    writeFileSync(path.join(root, 'tools/verify/real.ts'), '')
+    writeFileSync(path.join(root, 'demo/here.md'), '')
+    writeFileSync(path.join(root, 'docs/page.md'), [
+      '---', 'title: P', 'kind: decision', 'status: current', 'owner: lead', 'enforced_by: [DOCS-current]', '---', '', '# P', '',
+      'A missing path after ./: `./tools/x.ts`.',
+      'A missing path under demo/, a folder no fixed root names: `demo/gone.ts`, and `demo/old/` with its slash.',
+      'Existing paths: `./tools/verify/real.ts`, `./demo/here.md`, `demo/here.md`, `demo/` and `./demo/`.',
+      'Under a folder this repository lacks, not read as a path: `src/x.ts`.',
+      'Not paths: `./run.sh --fast`, `demo/*.md`, `https://example.com/demo/x`, `npm run build`, `./`, `demo`.',
+      '',
+    ].join('\n'))
+    const missing = ['docs/page.md:11: names a missing path: ./tools/x.ts', 'docs/page.md:12: names a missing path: demo/gone.ts',
+      'docs/page.md:12: names a missing path: demo/old']
+    assert.deepEqual(findings(root), missing.map(finding => `DOCS-exists ${finding}`))
+    // The top-level folders are listed at check time: once src/ exists, a span under it is a path and must exist.
+    mkdirSync(path.join(root, 'src'))
+    assert.deepEqual(findings(root), [...missing, 'docs/page.md:14: names a missing path: src/x.ts'].map(finding => `DOCS-exists ${finding}`))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/** The DOCS-exists findings for a current decision whose prose is `lines` (from line 11), in a temporary repository
+ * holding `folders` and empty `files`; `prepare` runs last (for git). */
+function pathFindings(folders: string[], files: string[], lines: string[], prepare = (_root: string) => {}): string[] {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-spans-'))
+  try {
+    for (const folder of ['docs', ...folders]) mkdirSync(path.join(root, folder), { recursive: true })
+    for (const file of files) writeFileSync(path.join(root, file), '')
+    writeFileSync(path.join(root, 'docs/page.md'), ['---', 'title: P', 'kind: decision', 'status: current', 'owner: lead',
+      'enforced_by: [DOCS-current]', '---', '', '# P', '', ...lines, ''].join('\n'))
+    prepare(root)
+    return findings(root).map(finding => finding.replace(/^DOCS-exists docs\/page\.md:(\d+): names a missing path: /, '$1 '))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('issue #294 review M1: ./ is read from the repository root; a single segment, ./., ./.. and ./../ are not read', () => {
+  assert.deepEqual(pathFindings(['tools'], ['docs/sibling.txt'], [
+    'Single segments: `./sibling.txt`, `./gradlew`, `./b.js`, `./missing/`.',
+    'Dots: `./.`, `./..`, `./../x`, `./../tools/x.ts`, `./../../x/y.md`.',
+    'From the root, not the page: `./docs/sibling.txt` exists, `./tools/x.ts` and `./src/x.ts` do not.',
+  ]), ['13 ./tools/x.ts', '13 ./src/x.ts'])
+})
+
+test('issue #294 review M2: .git and node_modules are no root, after ./ too; a hidden folder and a fixed root are read', () => {
+  assert.deepEqual(pathFindings(['node_modules/pkg', '.github'], ['node_modules/pkg/index.js'], [
+    'Excluded: `node_modules/gone.js`, `./node_modules/gone.js`, `.git/gone`, `./.git/gone`, `node_modules/pkg/index.js`.',
+    'A hidden folder: `.github/gone.yml`; a fixed root with no folder: `scripts/x`.',
+  ]), ['12 .github/gone.yml', '12 scripts/x'])
+})
+
+/** Git in `root`, without user or system config or hooks; fails the test on a non-zero exit. */
+function gitIn(root: string, ...args: string[]): void {
+  const env = { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
+  const run = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8', env })
+  assert.equal(run.status, 0, run.stderr)
+}
+
+/** The findings for tracked `demo/` and untracked `extra/` after `prepare`: only demo when the index is read, both when
+ * the directory is listed instead. */
+const fromIndex = ['11 demo/gone.ts']
+const fromDirectory = ['11 demo/gone.ts', '11 extra/gone.ts']
+function trackedAndUntracked(prepare: (root: string) => void): string[] {
+  return pathFindings(['demo', 'extra'], ['demo/here.md', 'extra/here.md'], ['Tracked `demo/gone.ts`; untracked `extra/gone.ts`.'], prepare)
+}
+
+test('issue #294 review: in a git work tree the top-level folders come from git\'s index, so an untracked folder is no root', () => {
+  assert.deepEqual(trackedAndUntracked(root => {
+    gitIn(root, 'init', '-q')
+    gitIn(root, 'add', 'docs', 'demo')
+  }), fromIndex)
+  // Without a git index the directory is listed, so the same untracked folder is a root.
+  assert.deepEqual(trackedAndUntracked(() => {}), fromDirectory)
+})
+
+test('issue #294 re-review: a v3 index and a .git file are read; a split, v4 or corrupt index falls back to the directory', () => {
+  // Intent-to-add sets an extended flag, so git writes version 3; the entry still names its folder.
+  assert.deepEqual(pathFindings(['demo', 'extra', 'other'], ['demo/here.md', 'extra/here.md'],
+    ['Tracked `demo/gone.ts`, intent-to-add `extra/gone.ts`, untracked `other/gone.ts`.'], root => {
+      gitIn(root, 'init', '-q')
+      gitIn(root, 'add', 'docs', 'demo')
+      gitIn(root, 'add', '-N', 'extra/here.md')
+      assert.equal(readFileSync(path.join(root, '.git/index'))[7], 3)
+    }), fromDirectory)
+  const elsewhere = mkdtempSync(path.join(tmpdir(), 'docs-gitdir-'))
+  try {
+    assert.deepEqual(trackedAndUntracked(root => {
+      gitIn(root, 'init', '-q', '--separate-git-dir', path.join(elsewhere, 'git'))
+      gitIn(root, 'add', 'docs', 'demo')
+    }), fromIndex)
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true })
+  }
+  for (const after of [['update-index', '--split-index'], ['update-index', '--index-version', '4']]) {
+    assert.deepEqual(trackedAndUntracked(root => {
+      gitIn(root, 'init', '-q')
+      gitIn(root, 'add', 'docs', 'demo')
+      gitIn(root, ...after)
+    }), fromDirectory, after.join(' '))
+  }
+  // A header that promises five entries and holds none.
+  assert.deepEqual(trackedAndUntracked(root => {
+    gitIn(root, 'init', '-q')
+    writeFileSync(path.join(root, '.git/index'), 'DIRC\0\0\0\x02\0\0\0\x05')
+  }), fromDirectory)
+})
+
 /** The findings for a current decision naming `titles` in a temporary tools/verify/x.test.ts holding `source`. */
 function namedTests(source: string, titles: string[]): string[] {
   const root = mkdtempSync(path.join(tmpdir(), 'docs-named-'))

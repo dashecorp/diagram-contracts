@@ -212,7 +212,14 @@ explanations, limits and history behind them are in the [verification notes](not
 - A marker may name a port contract test by the title an instance gives it; the evidence step requires that expanded
   title passed. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4d: a verified-by marker names a port contract test by its expanded title, and the evidence step requires that title passed -->
 - **Existence** (`DOCS-exists`): in a current page a relative link to a missing file or anchor, or a backticked
-  repository path that does not exist, fails, and so does a backticked rule id the register does not hold. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: a backticked rule id on a current page must be in the rule register -->
+  repository path that does not exist, fails, and so does a backticked rule id the register does not hold. A
+  backticked span is a repository path when it holds only letters, digits, `.`, `_`, `-` and `/`, has at least two
+  segments and starts with `./`, read from the repository root, or with `apps/`, `tools/`, `docs/`, `scripts/` or any
+  other top-level folder git tracks at check time (`demo/`, `starter/`, `.github/` ...), read from the git index; the
+  directory is listed only where there is no index the check can read (none, an unreadable one, version 4, a split
+  index or a corrupt one). Not read: a single segment after `./` (`./gradlew`), `./.`, `./..` and `./../x`, a first
+  folder `.git` or `node_modules` (with or without `./`), and a span under a folder the repository lacks, such as
+  `src/x.ts`. <!-- verified-by: tools/verify/docs-standard.test.ts > issue #294: DOCS-exists reads a ./ span and a span under any top-level folder there is; one under a missing folder is not a path --> <!-- verified-by: tools/verify/docs-standard.test.ts > issue #294 review M1: ./ is read from the repository root; a single segment, ./., ./.. and ./../ are not read --> <!-- verified-by: tools/verify/docs-standard.test.ts > issue #294 review M2: .git and node_modules are no root, after ./ too; a hidden folder and a fixed root are read --> <!-- verified-by: tools/verify/docs-standard.test.ts > issue #294 review: in a git work tree the top-level folders come from git's index, so an untracked folder is no root --> <!-- verified-by: tools/verify/docs-standard.test.ts > issue #294 re-review: a v3 index and a .git file are read; a split, v4 or corrupt index falls back to the directory --> <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: a backticked rule id on a current page must be in the rule register -->
 
 ## The shared brain pin
 
