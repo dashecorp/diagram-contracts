@@ -391,21 +391,27 @@ test('build: full-size controls use the same gated images, keep source code esca
   assert.match(diagramViews(pair.replaceAll('#w2050', ''), read), /data-width="unknown"/);
 });
 
-test('table scroll hints label Quartz regions, preserve native tables and survive repeated builds', () => {
+test('table scroll hints carry the tab stop, preserve native tables and survive repeated builds', () => {
   const table = '<table><thead><tr><th>Flow</th><th>This run</th></tr></thead></table>';
   const wrapper = '<div class="table-container">';
   const other = table + wrapper + '<p>Ordinary text</p></div>' +
     '<code>&lt;div class="table-container"&gt;&lt;table&gt;</code>';
   const body = wrapper + table + '</div>' + other + wrapper + '\n' + table + '</div>';
   const source = '<html><head></head><body>' + body + '</body></html>';
-  const region = '<div class="table-container" role="region" aria-label="Table" tabindex="0">';
-  const hint = '<div class="table-overflow"><span class="table-hint">Scroll sideways</span></div>';
+  const region = '<div class="table-container" role="region" aria-label="Table" tabindex="-1">';
+  const hint = '<div class="table-overflow"><span class="table-hint" tabindex="0">Scroll sideways</span></div>';
   const href = '../table-hints.css';
   const expected = `<html><head><link rel="stylesheet" href="${href}"/></head><body>` +
     region + hint + table + '</div>' + other + region + hint + '\n' + table + '</div></body></html>';
   assert.equal(diagramViews(source, undefined, href), expected);
   assert.equal(diagramViews(expected, undefined, href), expected);
   assert.equal(diagramViews('<head></head>' + other), '<head></head>' + other);
+});
+
+test('the table tab stop is displayed only when the overflow track has positive width', () => {
+  const css = readFileSync(new URL('assets/table-hints.css', kit), 'utf8');
+  assert.match(css, /\.table-hint\s*\{\s*display: none;/);
+  assert.match(css, /@container table-overflow \(width > 0px\)\s*\{\s*\.table-hint\s*\{\s*display: block;/);
 });
 
 test('wide maps start on the right only when it has substantially more nodes in the upper half', () => {

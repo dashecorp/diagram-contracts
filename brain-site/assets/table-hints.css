@@ -29,6 +29,14 @@ article .table-container:has(> .table-overflow)::before {
 
 .table-hint { display: none; }
 
+/* Focus follows the hint's visibility. Keep the outline inside the clipped scrollport. */
+article .table-container:has(> .table-overflow > .table-hint:focus-visible) {
+  outline: 3px solid var(--site-focus);
+  outline-offset: -3px;
+}
+
+.table-hint:focus-visible { outline-offset: -3px; }
+
 @container table-overflow (width > 0px) {
   .table-hint {
     display: block;
