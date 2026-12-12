@@ -39,7 +39,7 @@ const REPOSITORY: Record<string, string> = {
     pages: { include: ['docs/**/*.md', 'README.md'] },
     standard: {
       fields: 'docs-fields.json', rootPages: ['README.md'], workflow: '.github/workflows/docs.yml',
-      pathRoots: ['src'], testRoots: ['checks'], runRoots: ['bin'], guideRunner: 'checks/guides.test.ts',
+      pathRoots: ['src'], testRoots: ['checks'], run: [{ program: 'node', script: 'bin/hello.mjs' }], guideRunner: 'checks/guides.test.ts',
     },
   }),
   'docs-fields.json': JSON.stringify({
@@ -81,12 +81,12 @@ test('issue #298: with no plugin the kit fails each moved rule on a repository o
       'DOCS-exists docs/exists.md:11: names a rule the register does not hold: DOCS-nope',
       'DOCS-fields docs/fields.md:1: no front matter: add title, kind, status and owner',
       'DOCS-guide docs/guide.md:11: a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative',
-      'DOCS-guide docs/guide.md:16: node runs a script under bin/, not tools/hello.mjs',
+      'DOCS-guide docs/guide.md:16: node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not tools/hello.mjs',
       'DOCS-scope docs/scope.md:6: describes a missing path: src/gone.ts',
       'DOCS-verified docs/verified.md:13: a verified-by marker names no test that runs (a test( or it( with this exact title, not skipped, outside fixtures): checks/kept.test.ts > gone',
       'DOCS-verified docs/verified.md:15: this paragraph is neither in a generated block nor verified: end it with <!-- verified-by: <test file> > <title> --> naming a test that asserts it',
     ])
-    // The root page's fields come from the config's fields file, and its run step from the config's run folders.
+    // The root page's fields come from the config's fields file, and its run step from the config's run allowlist.
     assert.deepEqual(guideSteps(root, NO_PLUGIN).map(step => step.title), ['README.md step 1 (run)', 'docs/check.md step 1 (check)',
       'docs/guide.md step 1 (run)'])
     assert.deepEqual(referenceTests(root, NO_PLUGIN).map(({ file, title }) => `${file} > ${title}`), ['checks/kept.test.ts > it holds'])
@@ -106,7 +106,7 @@ test('issue #298: a plugin adds rule ids, a checker, generators, a contract read
       'DOCS-exists docs/exists.md:11: names a missing path: src/missing.ts',
       'DOCS-fields docs/fields.md:1: no front matter: add title, kind, status and owner',
       'DOCS-guide docs/guide.md:11: a fence in a current guide takes a role: doc:run, doc:output, doc:ci, doc:server, doc:check=<name> or doc:illustrative',
-      'DOCS-guide docs/guide.md:16: node runs a script under bin/, not tools/hello.mjs',
+      'DOCS-guide docs/guide.md:16: node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not tools/hello.mjs',
       'DOCS-scope docs/scope.md:6: describes a missing path: src/gone.ts',
       'DOCS-verified docs/verified.md:15: this paragraph is neither in a generated block nor verified: end it with <!-- verified-by: <test file> > <title> --> naming a test that asserts it',
     ])
@@ -118,23 +118,33 @@ test('issue #298: a plugin adds rule ids, a checker, generators, a contract read
   assert.ok(KIT_RULE_IDS.every(id => id.startsWith('DOCS-')))
 })
 
-test('issue #298: the Docs Standard settings come from docs-kit.config.json, each left out taking the pilot\'s', () => {
-  withFolder({ [CONFIG_FILE]: JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard: { runRoots: ['bin'] } }) }, root => {
-    assert.deepEqual(kitConfig(root).standard, { ...DEFAULT_STANDARD, runRoots: ['bin'] })
-    assert.deepEqual(standardOf(root).settings.runRoots, ['bin'])
+test('issue #298: the Docs Standard settings come from docs-kit.config.json, which gives every key (issue #300)', () => {
+  const run = [{ program: 'node', script: 'bin/x.mjs' }]
+  withFolder({ [CONFIG_FILE]: JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard: { ...DEFAULT_STANDARD, run } }) }, root => {
+    assert.deepEqual(kitConfig(root).standard, { ...DEFAULT_STANDARD, run })
+    assert.deepEqual(standardOf(root).settings.run, run)
     for (const [standard, message] of [
-      [{ runRoots: 'bin' }, 'standard.runRoots must be a list of names at the root'],
+      [{ run: 'bin' }, 'standard.run must be a list of { "program", "script" } entries'],
       [{ testRoots: ['a/b'] }, 'standard.testRoots must be a list of names at the root'],
       [{ pathRoots: ['..'] }, 'standard.pathRoots must be a list of names at the root'],
       [{ fields: '../x.json' }, 'standard.fields must be a relative file path'],
       [{ workflow: '/abs.yml' }, 'standard.workflow must be a relative file path'],
       [{ guideRunner: 'a/*.ts' }, 'standard.guideRunner must be a relative file path'],
       [{ extra: 1 }, 'unknown key(s) in standard: extra'],
-      [[], 'standard must be an object'],
     ] as const) {
-      writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard }))
+      writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard: { ...DEFAULT_STANDARD, ...standard } }))
       assert.equal(configError(root), `${CONFIG_FILE}: ${message}`)
     }
+    writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard: [] }))
+    assert.equal(configError(root), `${CONFIG_FILE}: standard must be an object`)
+    // Issue #300 (the stance of the C2 review): a key left out is refused, never filled with the pilot's value, and a
+    // config without the section runs the always-on checks but not the Docs Standard.
+    const { guideRunner: _left, ...partial } = DEFAULT_STANDARD
+    writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard: partial }))
+    assert.equal(configError(root), `${CONFIG_FILE}: standard lacks guideRunner; a config gives every key, so no default of the pilot applies`)
+    writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['README.md'] } }))
+    assert.equal(kitConfig(root).standard, undefined)
+    assert.throws(() => standardOf(root), /^Error: docs-kit\.config\.json: the Docs Standard reads its "standard" section, which this file lacks; give every key there$/)
     // A key given twice is refused, not read as the last one.
     writeFileSync(path.join(root, CONFIG_FILE), '{"version": 1, "pages": {"include": ["README.md"]}, "version": 1}')
     assert.equal(configError(root), `${CONFIG_FILE}: duplicate key: version`)

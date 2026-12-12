@@ -10,7 +10,9 @@
     "workflow": ".github/workflows/ci.yml",
     "pathRoots": ["apps", "tools", "docs", "scripts"],
     "testRoots": ["apps", "scripts", "tools", "demo"],
-    "runRoots": ["tools", "scripts", "demo", "apps"],
+    "run": [
+      { "program": "node", "script": "tools/verify/dotnet-build-files.ts" }
+    ],
     "guideRunner": "tools/verify/docs-guides.test.ts"
   }
 }

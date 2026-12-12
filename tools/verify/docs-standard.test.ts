@@ -585,7 +585,7 @@ function codeStandardsRepo(step = ALL_STEP): string {
     writeFileSync(path.join(root, file), readFileSync(path.join(repo, file), 'utf8'))
   }
   for (const dir of ['.github/workflows', 'docs']) mkdirSync(path.join(root, dir), { recursive: true })
-  writeFileSync(path.join(root, '.github/workflows/ci.yml'), ['on: push', 'jobs:', '  check:', '    steps:', step, ''].join('\n'))
+  writeFileSync(path.join(root, '.github/workflows/ci.yml'), ['on: pull_request', 'jobs:', '  check:', '    steps:', step, ''].join('\n'))
   writeFileSync(path.join(root, 'docs/review-checklist.md'),
     '---\ntitle: Review checklist\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [tools]\n---\n\n# Review checklist\n')
   writeFileSync(path.join(root, CODE_STANDARDS), codeStandardsPage(root))
@@ -734,7 +734,7 @@ const guideFindings = [
   'DOCS-guide docs/broken/refused.md:14: "$" is read by a shell; a run line is one program and its arguments, with no shell',
   'DOCS-guide docs/broken/refused.md:15: node runs a script inside the repository, named relative to the block\'s directory, not ../outside.mjs',
   'DOCS-guide docs/broken/refused.md:16: node runs a script inside the repository, named relative to the block\'s directory, not /etc/hostname',
-  'DOCS-guide docs/broken/refused.md:17: node runs a script under tools/, scripts/, demo/, apps/, not docs/broken/refused.md',
+  'DOCS-guide docs/broken/refused.md:17: node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not docs/broken/refused.md',
   'DOCS-guide docs/broken/refused.md:18: no such script: tools/missing.mjs',
   'DOCS-guide docs/broken/refused.md:19: node takes no option before its script (-e); the runner adds --disallow-code-generation-from-strings',
   'DOCS-guide docs/broken/refused.md:20: node runs a script: node <path> [arguments]',
@@ -761,7 +761,7 @@ const guideFindings = [
   'DOCS-guide docs/broken/tags.md:23: doc:run does not take "color=red" (it takes cwd, timeout)',
   'DOCS-guide docs/broken/tags.md:27: timeout=500 is not a whole number of seconds from 1 to 120',
   'DOCS-guide docs/broken/tags.md:31: cwd=gone is not a directory of the repository in normal form (relative, no `.` or `..` segment, no `//`, no trailing `/`)',
-  'DOCS-guide docs/broken/tags.md:32: node runs a script under tools/, scripts/, demo/, apps/, not gone/tools/hello.mjs',
+  'DOCS-guide docs/broken/tags.md:32: node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not gone/tools/hello.mjs',
   'DOCS-guide docs/broken/tags.md:35: a doc:run block holds at least one command',
   'DOCS-guide docs/broken/tags.md:40: a doc:output block directly follows the doc:run block whose output it shows',
   'DOCS-guide docs/broken/tags.md:45: no live step of .github/workflows/ci.yml runs "npm ci" from the repository root',
@@ -860,9 +860,12 @@ test('slice 3b: a run line plans to this Node on a repository script, never a sh
   assert.deepEqual(runPlan(guides, '.', `node ${flag} tools/hello.mjs`, scripts), { args: [flag, 'tools/hello.mjs'] })
   assert.deepEqual(runPlan(guides, 'tools', 'node hello.mjs', scripts), { args: [flag, 'hello.mjs'] })
   assert.deepEqual(runPlan(guides, '.', 'npm run hello', scripts), { args: [flag, 'tools/hello.mjs'] })
-  // This repository's own scripts: verify expands to all.ts; typecheck sets an environment variable; test recurses.
+  // This repository's own scripts: verify expands to all.ts, which its run allowlist does not name (issue #300: it
+  // names the one script a guide runs); typecheck sets an environment variable; test recurses.
   const real = packageScripts(repo)
-  assert.deepEqual(runPlan(repo, '.', 'npm run verify', real), { args: [flag, 'tools/verify/all.ts'] })
+  assert.deepEqual(runPlan(repo, '.', 'npm run verify', real), { problem: 'npm run verify is "node --disallow-code-generation-from-strings ' +
+    'tools/verify/all.ts", which the runner cannot run: node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not tools/verify/all.ts' })
+  assert.deepEqual(runPlan(repo, '.', 'node tools/verify/dotnet-build-files.ts', real), { args: [flag, 'tools/verify/dotnet-build-files.ts'] })
   assert.match(String(Object.values(runPlan(repo, '.', 'npm run typecheck', real))[0]), /sets an environment variable; the runner passes PATH only$/)
   assert.match(String(Object.values(runPlan(repo, '.', 'npm test', real))[0]), /^npm test runs every test, this runner included/)
   // Review L2: npm would also run pre<name> and post<name>, which the runner does not, so it refuses.

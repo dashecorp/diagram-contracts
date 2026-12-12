@@ -1,5 +1,5 @@
 # Fixture for doc:ci blocks in references (issue #271). Read by docs-standard.ts, never run.
-on: push
+on: [pull_request, push]
 
 jobs:
   check:

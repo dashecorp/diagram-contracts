@@ -1,5 +1,5 @@
 # Fixture for the doc:ci matcher (issue #258). Read by docs-standard.ts, never run.
-on: push
+on: [pull_request, push]
 
 env:
   WORKFLOW_WIDE: 'yes'

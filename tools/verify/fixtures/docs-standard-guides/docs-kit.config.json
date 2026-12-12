@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "pages": { "include": ["docs/**/*.md", "README.md"], "exclude": [] },
+  "standard": {
+    "fields": "tools/verify/config/docs-standard.json",
+    "rootPages": ["README.md", "PRINCIPLES.md"],
+    "workflow": ".github/workflows/ci.yml",
+    "pathRoots": ["apps", "tools", "docs", "scripts"],
+    "testRoots": ["apps", "scripts", "tools", "demo"],
+    "run": [
+      {"program": "node", "script": "tools/env.mjs"},
+      {"program": "node", "script": "tools/fail.mjs"},
+      {"program": "node", "script": "tools/hello.mjs"},
+      {"program": "node", "script": "tools/loud.mjs"},
+      {"program": "node", "script": "tools/missing.mjs"},
+      {"program": "node", "script": "tools/sleep.mjs"},
+      {"program": "node", "script": "tools/write.mjs"}
+    ],
+    "guideRunner": "tools/verify/docs-guides.test.ts"
+  }
+}

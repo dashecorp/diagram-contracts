@@ -6,7 +6,7 @@
 // Plain Node, no package (ADR 0002).
 import path from 'node:path'
 
-import { kitConfig } from '../docs-kit/config.ts'
+import { standardSettingsOf } from '../docs-kit/config.ts'
 import type { DocsPlugin } from '../docs-kit/plugin.ts'
 import {
   checkDocsStandard as checkWith, docsReport as reportWith, guideCheckers, guideSteps as stepsWith, KIT_RULE_IDS, readGuide as readGuideWith,
@@ -23,7 +23,7 @@ export { decisionTests, DOC_KINDS, DOC_STATUSES, docsInventory, packageScripts, 
 export { gatedContracts, WHOLE_PAGES, type GatedContracts } from './docs-plugin.ts'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
-const SETTINGS = kitConfig(REPO).standard
+const SETTINGS = standardSettingsOf(REPO)
 /** The workflow whose `run:` steps make a generated reference current. Read only, never written. */
 export const CI_WORKFLOW = SETTINGS.workflow
 /** The root pages' keys and the generators whose `--check` keeps a page current. */

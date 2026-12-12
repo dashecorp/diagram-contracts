@@ -11,16 +11,16 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
 import { TextDecoder } from 'node:util'
 
-import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, type CiCommand } from './ci-workflow.ts'
-import { kitConfig, readJsonFile, type StandardSettings } from './config.ts'
+import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
+import { entersNever, NEVER_ENTERED, readJsonFile, standardSettingsOf, type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER } from './decisions-ledger.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
 import { linkProblems } from './links.ts'
 import { NO_PLUGIN, type DocsPlugin, type GuideChecker } from './plugin.ts'
 
-export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, workflowSteps, type CiCommand, type LiveStep,
-  type WorkflowStep } from './ci-workflow.ts'
+export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, triggerGap, workflowSteps, type CiCommand,
+  type LiveStep, type WorkflowStep } from './ci-workflow.ts'
 
 export const DOC_KINDS = ['contract', 'reference', 'guide', 'decision', 'illustration', 'working-paper'] as const
 export const DOC_STATUSES = ['draft', 'current', 'superseded', 'historical'] as const
@@ -65,16 +65,21 @@ export type Standard = {
 const folderAlternatives = (folders: readonly string[]) => folders.map(folder => folder.replaceAll('.', '\\.')).join('|')
 
 /** Every named checker: the kit's own and the plugin's, by name. A plugin checker under the name of one of the kit's
- * own throws: one name runs one checker. */
+ * own throws: one name runs one checker. Build step C3 (review L3 of PR #299): so does a plugin checker that claims to
+ * hold a record (`record`), which would exempt its lines from DOCS-exists and the inline-command rule; only the kit's
+ * own `decision-ledger` holds one. */
 export function guideCheckers(plugin: DocsPlugin): Readonly<Record<string, GuideChecker>> {
   const clash = Object.keys(plugin.checkers).filter(name => Object.hasOwn(KIT_CHECKERS, name))
   if (clash.length) throw new Error(`the plugin's checker(s) ${clash.join(', ')} have the name of a kit checker`)
+  const records = Object.entries(plugin.checkers).filter(([, checker]) => checker.record !== undefined).map(([name]) => name)
+  if (records.length) throw new Error(`the plugin's checker(s) ${records.join(', ')} claim a record; only the kit's own checkers hold one`)
   return Object.fromEntries(Object.entries({ ...KIT_CHECKERS, ...plugin.checkers }).sort(([left], [right]) => left < right ? -1 : 1))
 }
 
-/** The Docs Standard for `repo` with `plugin`. The settings come from the repository's docs-kit.config.json. */
+/** The Docs Standard for `repo` with `plugin`. The settings come from the repository's docs-kit.config.json (a config
+ * without its `standard` section throws, config.ts). */
 export function standardOf(repo: string, plugin: DocsPlugin = NO_PLUGIN): Standard {
-  const settings = kitConfig(repo).standard
+  const settings = standardSettingsOf(repo)
   const checkers = guideCheckers(plugin)
   const testFile = `(?:${folderAlternatives(settings.testRoots)})\\/(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]+\\.test\\.(?:ts|mjs)`
   return {
@@ -92,7 +97,7 @@ function orList(items: readonly string[]): string {
 
 /** The pages the standard covers: the config's page set and every root page (StandardSettings.rootPages) that is a
  * file. */
-export function standardPages(repo: string, settings: StandardSettings = kitConfig(repo).standard): string[] {
+export function standardPages(repo: string, settings: StandardSettings = standardSettingsOf(repo)): string[] {
   const pages = new Set(docsPages(repo))
   for (const page of settings.rootPages) if (entryAt(path.join(repo, page))?.isFile()) pages.add(page)
   return [...pages].sort()
@@ -311,7 +316,8 @@ function stampAfterTitle(text: string): string | undefined {
 }
 
 /** Why `status: current` is not allowed for this page today, or undefined when its kind's mechanism is in place. */
-function notCurrent(std: Standard, page: Page, kind: string, generators: Map<string, Generator>, workflow: string[]): string | undefined {
+function notCurrent(std: Standard, page: Page, kind: string, generators: Map<string, Generator>,
+  workflow: { steps: string[]; gap: string | undefined }): string | undefined {
   const fields = page.fields ?? new Map<string, Field>()
   switch (kind) {
     case 'contract':
@@ -339,7 +345,8 @@ function notCurrent(std: Standard, page: Page, kind: string, generators: Map<str
       // only its blocks compared there.
       const wholePages = std.plugin.wholePages
       const also = wholePages && name === wholePages.generator && wholePages.pages.has(page.file) ? wholePages.alsoRunBy : undefined
-      if (!workflow.includes(generator.check) && !(also !== undefined && workflow.includes(also))) {
+      if (workflow.gap) return `${std.settings.workflow} does not run on every pull request (${workflow.gap}), so no step of it keeps this page current`
+      if (!workflow.steps.includes(generator.check) && !(also !== undefined && workflow.steps.includes(also))) {
         return `${std.settings.workflow} has no live step \`run: ${generator.check}\`${also !== undefined ? ` or \`run: ${also}\`` : ''} ` +
           '(a step or job with any `if:` or `continue-on-error:` does not count)'
       }
@@ -768,13 +775,14 @@ export function packageScripts(repo: string): Record<string, string> {
 }
 
 /** The arguments the runner gives this Node (process.execPath, never a PATH lookup) for one run line, or why the line
- * may not run. The allowlist (Q3, Q8 and the design's section 4): `node <script> [args]`, the script a file inside
- * the repository under one of `runRoots` (StandardSettings.runRoots; the pilot's tools/, scripts/, demo/ and apps/),
- * and `npm run <script>` expanded from package.json to such a line (run from the repository root; no npm binary).
+ * may not run. The allowlist (Q3, Q8 and the design's section 4; build step C3, the milestone C plan's Q6): `node
+ * <script> [args]`, the script a file inside the repository that the run allowlist names exactly (StandardSettings.run,
+ * a script, never a folder; never under node_modules, .git or .github), and `npm run <script>` expanded from
+ * package.json to such a line (run from the repository root; no npm binary).
  * Everything else (`dotnet`, `git`, `npm ci`, `npm test`, an environment assignment) may appear only in a doc:ci block,
  * which CI matches and never runs. */
 export function runPlan(repo: string, cwd: string, line: string, scripts: Record<string, string> | undefined,
-  runRoots: readonly string[] = kitConfig(repo).standard.runRoots): { args: string[] } | { problem: string } {
+  run: readonly RunEntry[] = standardSettingsOf(repo).run): { args: string[] } | { problem: string } {
   const words = commandWords(line)
   if (typeof words === 'string') return { problem: words }
   const [program = '', ...rest] = words
@@ -787,7 +795,10 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
     if (posix.isAbsolute(script) || !normalPath(target) || script.split('/').includes('..')) {
       return { problem: `node runs a script inside the repository, named relative to the block's directory, not ${script}` }
     }
-    if (!runRoots.includes(target.split('/')[0] ?? '')) return { problem: `node runs a script under ${runRoots.join('/, ')}/, not ${target}` }
+    if (entersNever(target)) return { problem: `node never runs a script under ${NEVER_ENTERED.join(', ')}: ${target}` }
+    if (!run.some(entry => entry.program === 'node' && entry.script === target)) {
+      return { problem: `node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not ${target}` }
+    }
     if (entryInside(repo, target)?.isFile() !== true) return { problem: `no such script: ${target}` }
     return { args: [NODE_FLAG, script, ...args] }
   }
@@ -806,7 +817,7 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
     // refuses rather than run something other than what `npm run` does.
     const hooks = [`pre${name}`, `post${name}`].filter(hook => scripts[hook] !== undefined)
     if (hooks.length) return { problem: `npm run ${name} would also run ${hooks.join(' and ')}, which the runner does not; call the script with node` }
-    const expanded = runPlan(repo, '.', script, undefined, runRoots)
+    const expanded = runPlan(repo, '.', script, undefined, run)
     return 'problem' in expanded ? { problem: `npm run ${name} is "${script}", which the runner cannot run: ${expanded.problem}` } : expanded
   }
   return { problem: `${program} may appear only in a doc:ci block, which CI matches and never runs; a run line is node <script> or npm run <script>` }
@@ -823,10 +834,19 @@ const PLACEHOLDER = /<[a-z][a-z0-9-]*>/
  * a `subset` line must show each one CI passes, so a shortened line never hides them. */
 const MEANING_WORDS = new Set(['--dry-run', '--help', '--version', '-n', '--check', '--write'])
 
-/** The live commands of the repository's workflow (StandardSettings.workflow), or none without one. */
-function workflowCommands({ repo, settings }: Standard): CiCommand[] {
+/** The repository's workflow (StandardSettings.workflow): its text ('' without one) and, build step C3 (issue #300),
+ * why it does not run on every pull request (triggerGap), or undefined when it does. */
+function workflowOf({ repo, settings }: Standard): { text: string; gap: string | undefined } {
   const file = path.join(repo, settings.workflow)
-  return entryAt(file)?.isFile() ? liveCiCommands(readFileSync(file, 'utf8')) : []
+  const text = entryAt(file)?.isFile() ? readFileSync(file, 'utf8') : ''
+  return { text, gap: text ? triggerGap(text) : undefined }
+}
+
+/** The live commands of the repository's workflow, none when it has none or does not run on every pull request, and
+ * why not (the gap). */
+function workflowCommands(std: Standard): { commands: CiCommand[]; gap: string | undefined } {
+  const { text, gap } = workflowOf(std)
+  return { commands: gap ? [] : liveCiCommands(text), gap }
 }
 
 /** Whether a guide's word stands for CI's: the same text, or with each `<placeholder>` matching a CI variable path.
@@ -879,10 +899,11 @@ function ciReadings(text: string, scripts: Record<string, string>): { env: Map<s
 
 /** Why no live CI command matches a doc:ci line, or undefined when one does: the same job (if `job=` names one), the
  * same working directory, the variables the line sets set alike in CI, and the words exact or, with `subset`, in order. */
-function ciMismatch(text: string, ci: CiCommand[], scripts: Record<string, string>,
+function ciMismatch(text: string, { commands: ci, gap }: { commands: CiCommand[]; gap: string | undefined }, scripts: Record<string, string>,
   { subset, job, cwd, workflow }: { subset: boolean; job: string | undefined; cwd: string; workflow: string }): string | undefined {
   const readings = ciReadings(text, scripts)
   if (typeof readings === 'string') return readings
+  if (gap) return `${workflow} does not run on every pull request (${gap}), so no step of it keeps this line true`
   const matched = ci.filter(command => (!job || command.job === job) && readings.some(reading =>
     wordsMatch(reading.words, command.words, subset) && [...reading.env].every(([name, value]) => command.env.get(name) === value)))
   if (matched.some(command => command.cwd === cwd)) return undefined
@@ -923,7 +944,7 @@ function readGuideWith(std: Standard, file: string, text: string, status: string
   }
   items.sort((left, right) => left.line - right.line)
   const scripts = packageScripts(repo)
-  let ci: CiCommand[] | undefined
+  let ci: { commands: CiCommand[]; gap: string | undefined } | undefined
   /** Whether a block's `cwd=` names a directory of the repository in normal form; reports it when not. */
   const cwdHolds = (line: number, cwd: string): boolean => {
     if (cwd === '.' || (normalPath(cwd) && entryInside(repo, cwd)?.isDirectory() === true)) return true
@@ -1046,14 +1067,14 @@ function readGuideWith(std: Standard, file: string, text: string, status: string
       }
       const commands = blockCommands(fence, line, role)
       for (const command of commands) {
-        const plan = runPlan(repo, cwd, command.text, scripts, std.settings.runRoots)
+        const plan = runPlan(repo, cwd, command.text, scripts, std.settings.run)
         if ('problem' in plan) findings.push({ line: command.line, message: plan.problem })
       }
       previous.step = add(line, 'run', { commands, cwd, timeout })
     }
   }
   if (current) {
-    const record = recordLines(checkers, file, steps)
+    const record = recordLines(file, steps)
     for (const [index, line] of prose.entries()) {
       if (record.has(index + 1)) continue
       for (const span of line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)) {
@@ -1067,11 +1088,12 @@ function readGuideWith(std: Standard, file: string, text: string, status: string
 }
 
 /** Issue #286: the lines of `file` a record checker's step holds (the decisions log's table): the owner's words, kept as
- * given, so the inline-command, path and rule-id rules skip them. Only on the page the checker names. */
-function recordLines(checkers: Readonly<Record<string, GuideChecker>>, file: string, steps: readonly GuideStep[]): Set<number> {
+ * given, so the inline-command, path and rule-id rules skip them. Only on the page the checker names, and (build step
+ * C3, review L3 of PR #299) only for the kit's own checkers: a plugin's checker never exempts a line. */
+function recordLines(file: string, steps: readonly GuideStep[]): Set<number> {
   return new Set(steps.flatMap(step => {
     const name = step.check?.name ?? ''
-    const checker = step.role === 'check' && Object.hasOwn(checkers, name) ? checkers[name] : undefined
+    const checker = step.role === 'check' && Object.hasOwn(KIT_CHECKERS, name) ? KIT_CHECKERS[name] : undefined
     return checker?.record?.onlyOn === file ? step.check?.lines.map(({ line }) => line) ?? [] : []
   }))
 }
@@ -1386,8 +1408,8 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
   const std = standardOf(repo, plugin)
   const { settings } = std
   const files = standardPages(repo, settings)
-  const workflowFile = path.join(repo, settings.workflow)
-  const workflow = entryAt(workflowFile)?.isFile() ? liveRunSteps(readFileSync(workflowFile, 'utf8')) : []
+  const { text: workflowText, gap } = workflowOf(std)
+  const workflow = { steps: gap ? [] : liveRunSteps(workflowText), gap }
   const blocks = new Map<string, string>()
   const violations: DocsViolation[] = []
   const current: string[] = []
@@ -1427,7 +1449,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
       const handWritten = kind === 'guide' || !page.fields?.get('generated_by')?.value
       const held = handWritten ? status?.value ?? '' : 'draft'
       const guide = readGuideWith(std, file, text, held, kind)
-      record = recordLines(std.checkers, file, guide.steps)
+      record = recordLines(file, guide.steps)
       for (const { line, message } of guide.findings) report('DOCS-guide', line, message)
       if (kind === 'reference' && handWritten) {
         for (const { line, message } of readReferenceWith(std, file, text, status?.value === 'current').findings) report('DOCS-verified', line, message)

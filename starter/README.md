@@ -20,8 +20,10 @@ setting changed: the decision log is `docs/decisions.md`. `tools/docs/` holds th
 (the repository root, the generators, the contract reader). Each command first prints how many pages it read, and
 fails when the page set matches no page. To read other pages than `docs/` and the
 root README, add a `docs-kit.config.json` at the root (see `tools/docs-kit/config.ts`). The kit also holds the Docs
-Standard's own rules (`tools/docs-kit/standard.ts`, with its plugin hooks in `tools/docs-kit/plugin.ts`); the starter
-has no command for them yet.
+Standard's own rules (`tools/docs-kit/standard.ts`, with its plugin hooks in `tools/docs-kit/plugin.ts`), its pull
+request scope check (`scope.ts`), its evidence step (`evidence.ts`) and its guide runner (`guides.ts`); the starter
+has no command for them yet. A config with a `standard` section gives every key in it, and the guide runner runs only
+the scripts its `run` list names, each as `{ "program": "node", "script": "<path>" }`.
 
 | Check | What it reads |
 |---|---|
