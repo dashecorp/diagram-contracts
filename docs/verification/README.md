@@ -3,7 +3,7 @@ title: Verification
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
@@ -172,7 +172,10 @@ explanations, limits and history behind them are in the [verification notes](not
   no live step of `ci.yml`; a hand-written reference with no `verified-by` marker; and any illustration or working
   paper. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass -->
 - A step counts as live only when neither it nor its job has an `if:` or `continue-on-error:`, and every job its job
-  needs is live. <!-- verified-by: tools/verify/docs-standard.test.ts > a CI step counts only when it is live: any if: or continue-on-error: on it or its job, and a block run, do not --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run -->
+  needs is live; and a workflow's steps count for a page or a `doc:ci` line only when the workflow runs on every pull
+  request, read from its `on:` block: a `pull_request` trigger with no `paths:`, `paths-ignore:`, `branches:` or
+  `branches-ignore:` filter, `types:` (if given) keeping opened, synchronize and reopened, and no `paths:` or
+  `paths-ignore:` on `push`. <!-- verified-by: tools/verify/docs-standard.test.ts > a CI step counts only when it is live: any if: or continue-on-error: on it or its job, and a block run, do not --> <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the CI table lists every step of ci.yml in order by job, and marks a step that may not run -->
 - **The generators map is proven:** each page it lists, changed, fails its generator's check, and it lists every page
   holding a block. <!-- verified-by: tools/verify/docs-standard.test.ts > N1: the generators map is proven: each listed page, changed, fails its generator check --> <!-- verified-by: tools/verify/docs-standard.test.ts > N1: the proof catches a map that lists a page its check never compares -->
 - **Generated blocks** (`DOCS-blocks`): a block names a known generator, is closed and matches what its generator
@@ -183,9 +186,10 @@ explanations, limits and history behind them are in the [verification notes](not
 - **Guide steps** (`DOCS-guide`): a fence takes a role as the second word of its info string (`doc:run`,
   `doc:output`, `doc:ci`, `doc:server`, `doc:check=<name>`, `doc:illustrative`) with known options; a current guide
   tags every fence, keeps commands out of inline code and has a step CI runs. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass -->
-- A `doc:run` line is `node` on a script under `tools/`, `scripts/`, `demo/` or `apps/`, or npm's `run` of a package
-  script that is one, with no shell character; anything else belongs in a `doc:ci` block. all.ts only reads the
-  roles and never runs a block. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: all.ts reads a guide's blocks and never runs one -->
+- A `doc:run` line is `node` on a script the run allowlist of `docs-kit.config.json` names exactly (here only
+  `tools/verify/dotnet-build-files.ts`; never one under `node_modules`, `.git` or `.github`), or npm's `run` of a
+  package script that is one, with no shell character; anything else belongs in a `doc:ci` block. all.ts only reads
+  the roles and never runs a block. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3b: a run line plans to this Node on a repository script, never a shell, and npm run expands from package.json --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: all.ts reads a guide's blocks and never runs one -->
 - The Tests step runs each step as one test: every line must exit 0 within its timeout and 1 MiB of output, and print
   what its `doc:output` block shows; a step that writes into the checkout fails at the clean-checkout proof. <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: a step passes when each line exits 0 and its output is what the doc:output block shows --> <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: a failing line, a timeout, too much output and a wrong output each fail the step, naming the line --> <!-- verified-by: tools/verify/docs-guides.test.ts > slice 3b: a step that writes into the checkout is caught by ci.yml's clean-checkout proof after the Tests step -->
 - The declared-scope step lists every `doc:run` line a pull request adds or changes, and the lines that run a package

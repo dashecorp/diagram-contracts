@@ -4,6 +4,8 @@
 // live step, and the simple commands those scripts run. standard.ts matches a guide's doc:ci lines and a generated
 // reference's --check against these; the pilot's docs-generators.ts lists the steps on the verification README.
 // Build step C2 (issue #298): moved into the docs kit from tools/verify; it imports nothing.
+// Build step C3 (issue #300): it also reads the workflow's `on:` block (triggerGap), so a workflow that does not run on
+// every pull request, such as one with a `paths:` filter, keeps no doc true.
 // Plain Node, no package (ADR 0002).
 
 /** Rules CI runs report-only (ci.yml, issues #195-#200): they cannot be what keeps a current decision true. Issue #286:
@@ -47,6 +49,97 @@ function normalCwd(value: string): string {
  * `continue-on-error:`, and every job its job `needs:` is live and in the workflow), and its `run:` when it has one that is not folded (`run: >`). */
 export type WorkflowStep = { job: string; jobName: string | undefined; name: string | undefined; uses: string | undefined
   live: boolean; run: LiveStep | undefined }
+
+/** The keys a `pull_request` trigger may hold, and a `push` trigger. */
+const PULL_REQUEST_KEYS = ['types', 'branches', 'branches-ignore', 'paths', 'paths-ignore']
+const PUSH_KEYS = ['branches', 'branches-ignore', 'tags', 'tags-ignore', 'paths', 'paths-ignore']
+/** The activity types GitHub runs a `pull_request` workflow for when it names none: a pull request opened, pushed to
+ * and reopened. A `types:` list must keep all three. */
+const DEFAULT_TYPES = ['opened', 'synchronize', 'reopened']
+const TOP_KEY = /^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/
+const ON_KEY = /^(?:on|"on"|'on'):(?:[ \t].*)?$/
+
+/** A flow list `[a, 'b']` as its items, or undefined for any other value. */
+function flowList(value: string): string[] | undefined {
+  const inner = /^\[(.*)\]$/.exec(value)?.[1]
+  return inner === undefined ? undefined : inner.split(',').map(unquote).filter(Boolean)
+}
+
+/** Build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, section 9, "path-filtered
+ * workflows"): why the workflow's live steps do not run on every pull request, read from its `on:` block, or undefined
+ * when they do. They do when the workflow has a `pull_request` trigger with no `paths:`, `paths-ignore:`, `branches:`
+ * or `branches-ignore:` filter and, if it names `types:`, at least opened, synchronize and reopened; and its `push`
+ * trigger, if any, has no `paths:` or `paths-ignore:` filter (a push to main after a merge then runs every step too;
+ * its `branches:` may name main). Any other form, an unknown key or a flow mapping, is not read, so it counts as not
+ * running: the reader fails closed. Read only, never evaluated. */
+export function triggerGap(text: string): string | undefined {
+  const lines = text.split(/\r?\n/)
+  const indent = (line: string) => line.length - line.trimStart().length
+  const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
+  const blockEnd = (start: number, depth: number) => {
+    const next = lines.findIndex((line, index) => index > start && meaningful(line) && indent(line) <= depth)
+    return next < 0 ? lines.length : next
+  }
+  const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
+  const found = lines.flatMap((line, index) => ON_KEY.test(line) ? [index] : [])
+  if (found.length !== 1) return found.length ? 'it has more than one on: key' : 'it has no on: block'
+  const at = found[0] ?? 0
+  const head = lines[at] ?? ''
+  const value = withoutComment(head.slice(head.indexOf(':') + 1))
+  /** Each event, with its filter keys and their values. */
+  const events = new Map<string, Map<string, string[]>>()
+  if (value) {
+    const names = flowList(value) ?? (/^[a-z_]+$/.test(value) ? [value] : undefined)
+    if (!names) return `its on: value is not read: ${value}`
+    for (const name of names) events.set(name, new Map())
+  } else {
+    const end = blockEnd(at, 0)
+    const depth = firstDepth(at + 1, end)
+    for (let index = at + 1; index < end; index++) {
+      const line = lines[index] ?? ''
+      if (!meaningful(line) || indent(line) !== depth) continue
+      const item = line.trim()
+      if (item.startsWith('- ')) {
+        events.set(unquote(withoutComment(item.slice(2))), new Map())
+        continue
+      }
+      const [, event, rest = ''] = TOP_KEY.exec(item) ?? []
+      if (!event) return `its on: block holds a line that is not read: ${item}`
+      const own = withoutComment(rest)
+      const filters = new Map<string, string[]>()
+      events.set(event, filters)
+      // Only the two triggers that decide are read further; another event (schedule, workflow_dispatch) adds none.
+      if (own === '{}' || own === 'null' || own === '~' || (event !== 'pull_request' && event !== 'push')) continue
+      if (own) return `its ${event} trigger is not read: ${own}`
+      const eventEnd = blockEnd(index, depth)
+      const inner = firstDepth(index + 1, eventEnd)
+      for (let key = index + 1; key < eventEnd; key++) {
+        const entry = lines[key] ?? ''
+        if (!meaningful(entry) || indent(entry) !== inner) continue
+        const [, name, after = ''] = TOP_KEY.exec(entry.trim()) ?? []
+        if (!name) return `its ${event} trigger holds a line that is not read: ${entry.trim()}`
+        const shown = withoutComment(after)
+        const list = shown ? flowList(shown) ?? [unquote(shown)] : lines.slice(key + 1, blockEnd(key, inner)).filter(meaningful)
+          .map(item => unquote(withoutComment(item.trim().replace(/^-\s*/, ''))))
+        filters.set(name, list)
+      }
+    }
+  }
+  const pullRequest = events.get('pull_request')
+  if (!pullRequest) return 'it has no pull_request trigger'
+  for (const key of pullRequest.keys()) {
+    if (!PULL_REQUEST_KEYS.includes(key)) return `its pull_request trigger holds ${key}:, which is not read`
+    if (key !== 'types') return `its pull_request trigger has a ${key}: filter`
+  }
+  const types = pullRequest.get('types')
+  const leftOut = types ? DEFAULT_TYPES.filter(type => !types.includes(type)) : []
+  if (leftOut.length) return `its pull_request types leave out ${leftOut.join(', ')}`
+  for (const key of events.get('push')?.keys() ?? []) {
+    if (!PUSH_KEYS.includes(key)) return `its push trigger holds ${key}:, which is not read`
+    if (key === 'paths' || key === 'paths-ignore') return `its push trigger has a ${key}: filter`
+  }
+  return undefined
+}
 
 /** The `run:` of every live step of the workflow: steps that, like their job, carry no `if:` and no
  * `continue-on-error:` of any value. Read only, never written. */

@@ -25,7 +25,8 @@ export type GuideChecker = {
   /** Why the block's options are wrong beyond being present (a malformed value), or undefined. */
   optionProblem?(options: ReadonlyMap<string, string>): string | undefined
   /** The snippet is a record: its words are kept as given, so the inline-command, path and rule-id rules of a current
-   * page skip its lines. Only the page `onlyOn` names may use such a checker. */
+   * page skip its lines. Only the page `onlyOn` names may use such a checker. Only the kit's own checkers hold a record
+   * (build step C3): a plugin checker that sets it is refused (standard.ts, guideCheckers). */
   record?: { onlyOn: string }
   /** Why the snippet is wrong, one problem per line, or undefined when it holds. */
   check(input: CheckInput): Promise<string | undefined>
@@ -63,7 +64,15 @@ export type DocsPlugin = {
   /** Checker files besides test files and workflows that `enforced_by` may name (a current decision still names
    * rule ids or tests, not a file). */
   checkerFiles?: readonly RegExp[]
+  /** Build step C3 (issue #300): tests the evidence step requires passed besides those current decisions name, the
+   * guide steps and the verified-by markers, such as the tests a generated block lists (the pilot's scenario coverage).
+   * `label` names them in the evidence line's count (`40 scenario test(s)`), `names` in a finding (`the
+   * scenario-coverage block lists a Node test`), and `rule` is the rule a finding reports under. */
+  provenTests?: { label: string; names: string; rule: string; tests(repo: string): ProvenTest[] }
 }
+
+/** A test the evidence step requires passed: the page and line that ask for it, and its test file and title. */
+export type ProvenTest = { doc: string; line: number; file: string; title: string }
 
 /** A plugin that adds nothing: no rule ids, no checkers, no generators. */
 export const NO_PLUGIN: DocsPlugin = {

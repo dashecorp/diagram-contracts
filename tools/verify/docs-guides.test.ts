@@ -11,10 +11,11 @@ import test, { after } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { newEvent } from '../../apps/node/src/commons/event.ts'
+import { isGuideRunner } from '../docs-kit/guides.ts'
 import { evidenceReport } from './docs-evidence.ts'
 import { gateFixtureSource } from './docs-guide-checks.ts'
 import { guideTest, runGuideStep } from './docs-guides.ts'
-import { guideSteps, type GuideStep } from './docs-standard.ts'
+import { GUIDE_RUNNER, guideSteps, type GuideStep } from './docs-standard.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 const fixture = path.join(import.meta.dirname, 'fixtures/docs-standard-guides')
@@ -24,6 +25,14 @@ const code = { newEvent }
 
 // One top-level test per step, called here so the report names this file (GUIDE_RUNNER) for each.
 for (const step of guideSteps(repo)) test(...guideTest(repo, step, code))
+
+// Issue #300 (review L2 of PR #299): the evidence step trusts the config's guide runner, so this file checks it is that
+// runner; if the config named another file, every step above would be missing from the report under that name.
+test('issue #300: this file is the guide runner docs-kit.config.json names, where the evidence step looks for each step', () => {
+  assert.equal(path.relative(repo, import.meta.filename).split(path.sep).join('/'), GUIDE_RUNNER)
+  assert.equal(isGuideRunner(repo, import.meta.filename), true)
+  assert.equal(isGuideRunner(repo, path.join(repo, 'tools/verify/docs-evidence.test.ts')), false)
+})
 
 const copy = realpathSync(mkdtempSync(path.join(tmpdir(), 'docs-guides-')))
 cpSync(fixture, copy, { recursive: true })

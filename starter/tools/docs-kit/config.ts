@@ -17,9 +17,11 @@ export const CONFIG_FILE = 'docs-kit.config.json'
  * `allowEmpty` lets the set match no page; otherwise an empty set fails. */
 export type PageSet = { include: string[]; exclude: string[]; allowEmpty?: boolean }
 
-/** Build step C2 (issue #298): what the Docs Standard reads besides the page set. Each key may be left out of the
- * config file; a key left out takes the value the pilot used before the kit existed (DEFAULT_STANDARD), as the page
- * set does. Paths are relative to the repository root, `/`-separated, with no wildcard. */
+/** Build step C2 (issue #298): what the Docs Standard reads besides the page set. Build step C3 (issue #300): a config
+ * file the Docs Standard reads gives every key; only a repository without a config file (the pilot's own test
+ * fixtures) takes the values the pilot used before the kit existed (DEFAULT_STANDARD), so the pilot's tools/verify
+ * paths never reach another repository. Paths are relative to the repository root, `/`-separated, with no wildcard,
+ * and none passes through node_modules, .git or .github (the workflow excepted, which lives under .github). */
 export type StandardSettings = {
   /** The JSON file that holds the root pages' fields (`pages`) and the generators map (`generators`). */
   fields: string
@@ -32,15 +34,37 @@ export type StandardSettings = {
   pathRoots: string[]
   /** The first folders of a test file a page names (`<file> > <title>`). */
   testRoots: string[]
-  /** The first folders of a script a guide's `node <script>` run line may start. */
-  runRoots: string[]
+  /** Build step C3 (issue #300, the plan's Q6): the run allowlist, the (program, script) pairs a guide's run line may
+   * start; a script, not a folder. */
+  run: RunEntry[]
   /** The test file whose tests run the guide steps; the evidence step finds each step there by its title. */
   guideRunner: string
 }
 
+/** One entry of the run allowlist: a guide's line `node <script> [arguments]` (or `npm run` of a package script that
+ * is one) runs only when `script`, its path from the repository root, is listed with `program` `node`. `node` is this
+ * Node (process.execPath), never a program looked up on PATH. No other program is allowed in this kit version (see
+ * RUN_PROGRAMS). */
+export type RunEntry = { program: 'node'; script: string }
+
+/** The programs a run entry may name. Note for the security review S1 (plan section 4): any program but `node` would
+ * be found through PATH, which a checked-out file or an earlier step could shadow. The plan names two ways: an
+ * absolute interpreter path given in the config (taken from the workflow), or a PATH lookup whose resolved path is
+ * checked (outside the repository and the runner's temporary folder) and recorded in the step's test. Until S1 rules,
+ * the config refuses every other program, so the plan's `python3 -I kit/brain.py` (Q6) waits for that ruling. */
+export const RUN_PROGRAMS: readonly string[] = ['node']
+
+/** Folders no settings list, path or run script may pass through: installed packages, git's own folder and the
+ * workflows, which a run step must never reach (review L1 of PR #299). */
+export const NEVER_ENTERED: readonly string[] = ['node_modules', '.git', '.github']
+
+/** Whether a relative `/`-separated path passes through a folder of NEVER_ENTERED. */
+export const entersNever = (file: string): boolean => file.split('/').some(segment => NEVER_ENTERED.includes(segment))
+
 /** The page set, and where it came from: the repository's config file, or the default when there is none; and the
- * Docs Standard's settings. */
-export type KitConfig = { pages: PageSet; source: 'config' | 'default'; standard: StandardSettings }
+ * Docs Standard's settings, undefined when the config file has no `standard` section (the always-on checks need
+ * none; the Docs Standard then refuses to run, see standardSettingsOf). */
+export type KitConfig = { pages: PageSet; source: 'config' | 'default'; standard: StandardSettings | undefined }
 
 /** Folders a walk never enters. */
 const SKIPPED = new Set(['.git', 'node_modules'])
@@ -55,7 +79,7 @@ export const DEFAULT_STANDARD: StandardSettings = {
   workflow: '.github/workflows/ci.yml',
   pathRoots: ['apps', 'tools', 'docs', 'scripts'],
   testRoots: ['apps', 'scripts', 'tools', 'demo'],
-  runRoots: ['tools', 'scripts', 'demo', 'apps'],
+  run: [{ program: 'node', script: 'tools/verify/dotnet-build-files.ts' }],
   guideRunner: 'tools/verify/docs-guides.test.ts',
 }
 
@@ -74,28 +98,45 @@ const isFile = (value: unknown): value is string => typeof value === 'string' &&
 
 function standardSettings(value: unknown): StandardSettings {
   const keys = Object.keys(DEFAULT_STANDARD)
-  const given = value === undefined ? {} : record(value, 'standard', keys)
-  const settings: StandardSettings = { ...DEFAULT_STANDARD }
-  const file = (key: 'fields' | 'workflow' | 'guideRunner') => {
-    if (!(key in given)) return
+  const given = record(value, 'standard', keys)
+  const missing = keys.filter(key => !(key in given))
+  if (missing.length) {
+    throw new Error(`${CONFIG_FILE}: standard lacks ${missing.join(', ')}; a config gives every key, so no default of the pilot applies`)
+  }
+  const file = (key: 'fields' | 'workflow' | 'guideRunner'): string => {
     const entry = given[key]
     if (!isFile(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} must be a relative file path`)
-    settings[key] = entry
+    if (key !== 'workflow' && entersNever(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} may not be under ${NEVER_ENTERED.join(', ')}`)
+    return entry
   }
-  const folders = (key: 'rootPages' | 'pathRoots' | 'testRoots' | 'runRoots') => {
-    if (!(key in given)) return
+  const folders = (key: 'rootPages' | 'pathRoots' | 'testRoots'): string[] => {
     const entry = given[key]
     if (!Array.isArray(entry) || !entry.every(isSegment)) throw new Error(`${CONFIG_FILE}: standard.${key} must be a list of names at the root`)
-    settings[key] = entry
+    if (entry.some(entersNever)) throw new Error(`${CONFIG_FILE}: standard.${key} may not name ${NEVER_ENTERED.join(', ')}`)
+    return entry
   }
-  file('fields')
-  file('workflow')
-  file('guideRunner')
-  folders('rootPages')
-  folders('pathRoots')
-  folders('testRoots')
-  folders('runRoots')
-  return settings
+  return {
+    fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
+    testRoots: folders('testRoots'), run: runEntries(given.run), guideRunner: file('guideRunner'),
+  }
+}
+
+/** The run allowlist (StandardSettings.run): a list of `{ "program": "node", "script": "<path>" }`, each script a
+ * relative file path outside node_modules, .git and .github, listed once. */
+function runEntries(value: unknown): RunEntry[] {
+  if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: standard.run must be a list of { "program", "script" } entries`)
+  const entries: RunEntry[] = []
+  for (const item of value) {
+    const { program, script } = record(item, 'a standard.run entry', ['program', 'script'])
+    if (typeof program !== 'string' || !RUN_PROGRAMS.includes(program)) {
+      throw new Error(`${CONFIG_FILE}: standard.run allows the program ${RUN_PROGRAMS.join(', ')} only, not ${JSON.stringify(program)}; another program waits for the security review S1`)
+    }
+    if (!isFile(script)) throw new Error(`${CONFIG_FILE}: a standard.run script must be a relative file path`)
+    if (entersNever(script)) throw new Error(`${CONFIG_FILE}: a standard.run script may not be under ${NEVER_ENTERED.join(', ')}: ${script}`)
+    if (entries.some(other => other.script === script)) throw new Error(`${CONFIG_FILE}: standard.run lists ${script} twice`)
+    entries.push({ program: 'node', script })
+  }
+  return entries
 }
 
 function validPattern(pattern: string): boolean {
@@ -136,7 +177,16 @@ export function kitConfig(repo: string): KitConfig {
   if ('allowEmpty' in pages && typeof pages.allowEmpty !== 'boolean') throw new Error(`${CONFIG_FILE}: pages.allowEmpty must be true or false`)
   const set: PageSet = { include: stringList(pages.include, 'pages.include'), exclude }
   if (pages.allowEmpty === true) set.allowEmpty = true
-  return { pages: set, source: 'config', standard: standardSettings(config.standard) }
+  return { pages: set, source: 'config', standard: 'standard' in config ? standardSettings(config.standard) : undefined }
+}
+
+/** The Docs Standard's settings for a repository: its config's `standard` section, or DEFAULT_STANDARD when the
+ * repository has no config file. A config file without the section throws: the kit applies no default of the pilot to
+ * a repository that has written its own config (build step C3, the stance of the C2 review). */
+export function standardSettingsOf(repo: string): StandardSettings {
+  const config = kitConfig(repo)
+  if (config.standard) return config.standard
+  throw new Error(`${CONFIG_FILE}: the Docs Standard reads its "standard" section, which this file lacks; give every key there`)
 }
 
 /** JSON text as JSON.parse reads it, except that a key given twice in one object throws: JSON.parse would keep the
