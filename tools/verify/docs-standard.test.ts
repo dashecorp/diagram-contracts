@@ -254,6 +254,54 @@ test('issue #294: DOCS-exists reads a ./ span and a span under any top-level fol
   }
 })
 
+/** The DOCS-exists findings for a current decision whose prose is `lines` (from line 11), in a temporary repository
+ * holding `folders` and empty `files`; `prepare` runs last (for git). */
+function pathFindings(folders: string[], files: string[], lines: string[], prepare = (_root: string) => {}): string[] {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-spans-'))
+  try {
+    for (const folder of ['docs', ...folders]) mkdirSync(path.join(root, folder), { recursive: true })
+    for (const file of files) writeFileSync(path.join(root, file), '')
+    writeFileSync(path.join(root, 'docs/page.md'), ['---', 'title: P', 'kind: decision', 'status: current', 'owner: lead',
+      'enforced_by: [DOCS-current]', '---', '', '# P', '', ...lines, ''].join('\n'))
+    prepare(root)
+    return findings(root).map(finding => finding.replace(/^DOCS-exists docs\/page\.md:(\d+): names a missing path: /, '$1 '))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('issue #294 review M1: ./ is read from the repository root; a single segment, ./., ./.. and ./../ are not read', () => {
+  assert.deepEqual(pathFindings(['tools'], ['docs/sibling.txt'], [
+    'Single segments: `./sibling.txt`, `./gradlew`, `./b.js`, `./missing/`.',
+    'Dots: `./.`, `./..`, `./../x`, `./../tools/x.ts`, `./../../x/y.md`.',
+    'From the root, not the page: `./docs/sibling.txt` exists, `./tools/x.ts` and `./src/x.ts` do not.',
+  ]), ['13 ./tools/x.ts', '13 ./src/x.ts'])
+})
+
+test('issue #294 review M2: .git and node_modules are no root, after ./ too; a hidden folder and a fixed root are read', () => {
+  assert.deepEqual(pathFindings(['node_modules/pkg', '.github'], ['node_modules/pkg/index.js'], [
+    'Excluded: `node_modules/gone.js`, `./node_modules/gone.js`, `.git/gone`, `./.git/gone`, `node_modules/pkg/index.js`.',
+    'A hidden folder: `.github/gone.yml`; a fixed root with no folder: `scripts/x`.',
+  ]), ['12 .github/gone.yml', '12 scripts/x'])
+})
+
+test('issue #294 review: in a git work tree the top-level folders come from git\'s index, so an untracked folder is no root', () => {
+  const git = (root: string, ...args: string[]) => {
+    const run = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1' } })
+    assert.equal(run.status, 0, run.stderr)
+  }
+  assert.deepEqual(pathFindings(['demo', 'extra'], ['demo/here.md', 'extra/here.md'], [
+    'Tracked `demo/gone.ts`; untracked `extra/gone.ts`.',
+  ], root => {
+    git(root, 'init', '-q')
+    git(root, 'add', 'docs', 'demo')
+  }), ['11 demo/gone.ts'])
+  // Without a git index the directory is listed, so the same untracked folder is a root.
+  assert.deepEqual(pathFindings(['demo', 'extra'], ['demo/here.md', 'extra/here.md'], [
+    'Tracked `demo/gone.ts`; untracked `extra/gone.ts`.',
+  ]), ['11 demo/gone.ts', '11 extra/gone.ts'])
+})
+
 /** The findings for a current decision naming `titles` in a temporary tools/verify/x.test.ts holding `source`. */
 function namedTests(source: string, titles: string[]): string[] {
   const root = mkdtempSync(path.join(tmpdir(), 'docs-named-'))

@@ -3,6 +3,7 @@
 // Plain Node, no package (ADR 0002).
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
+import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, type CiCommand } from './ci-workflow.ts'
 import { ContractError, extractContracts } from './contracts.ts'
@@ -394,24 +395,78 @@ function codeSpans(text: string): { line: number; target: string }[] {
     [...line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)].map(span => ({ line: index + 1, target: (span[1] ?? '').trim() })))
 }
 
+/** The top-level folders of the entries of a version 2 or 3 git index whose object ids are `hash` bytes long, or
+ * undefined when the bytes are not one (a name length that disagrees with its flags, a short file). */
+function indexEntries(bytes: Uint8Array, hash: number): string[] | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (bytes.length < 12 || view.getUint32(0) !== 0x44495243) return undefined
+  const version = view.getUint32(4)
+  if (version !== 2 && version !== 3) return undefined
+  const decoder = new TextDecoder('utf8', { fatal: false })
+  const folders = new Set<string>()
+  let offset = 12
+  for (let left = view.getUint32(8); left > 0; left--) {
+    // 40 bytes of stat data, the object id, then 16 bits of flags (and 16 more when the extended bit is set).
+    const flagsAt = offset + 40 + hash
+    if (flagsAt + 2 > bytes.length) return undefined
+    const flags = view.getUint16(flagsAt)
+    const start = flagsAt + 2 + (flags & 0x4000 ? 2 : 0)
+    const end = bytes.indexOf(0, start)
+    const length = flags & 0xfff
+    if (end < 0 || (length !== 0xfff && end - start !== length)) return undefined
+    const name = decoder.decode(bytes.subarray(start, end))
+    if (name.includes('/')) folders.add(name.slice(0, name.indexOf('/')))
+    // Each entry is padded with NULs to a multiple of eight bytes.
+    offset += Math.ceil((end + 1 - offset) / 8) * 8
+  }
+  return [...folders]
+}
+
+/** The top-level folders git tracks in `repo`, read from its index (`.git/index`, or the index of the git directory
+ * a `.git` file names) as bytes, since this module starts no process. Undefined when `repo` has no `.git` (a fixture
+ * inside this repository, a temporary directory) or its index is not one this reader understands (version 4). */
+function gitFolders(repo: string): string[] | undefined {
+  const dotGit = path.join(repo, '.git')
+  const entry = entryAt(dotGit)
+  let gitDir = dotGit
+  if (entry?.isFile()) {
+    const named = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1]?.trim()
+    if (!named) return undefined
+    gitDir = path.resolve(repo, named)
+  } else if (!entry?.isDirectory()) {
+    return undefined
+  }
+  const index = path.join(gitDir, 'index')
+  if (!entryAt(index)?.isFile()) return undefined
+  const bytes = readFileSync(index)
+  return indexEntries(bytes, 20) ?? indexEntries(bytes, 32)
+}
+
 /** Issue #294: the first folders a backticked path is read under: the fixed roots and every top-level folder of the
- * repository at check time (`demo`, `starter`, `.github` ...), except `.git` and `node_modules`. */
+ * repository at check time (`demo`, `starter`, `.github` ...); spanPath never reads `.git` or `node_modules`. They come from
+ * git's index, so a local run sees what CI sees; only where there is no index this reader understands is the
+ * directory listed instead. */
 function pathRoots(repo: string): ReadonlySet<string> {
-  const folders = readdirSync(repo, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && !NOT_CONTENT.has(entry.name)).map(entry => entry.name)
+  const folders = gitFolders(repo) ?? readdirSync(repo, { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name)
   return new Set([...FIXED_ROOTS, ...folders])
 }
 
-/** The repository path a backticked span names, without a trailing `/`, or undefined when it names none: a span made
- * only of path characters that starts with `./` (`./tools/x.ts`, the path after it), or that starts with a root
- * folder and a `/` (`demo/x.ts`). A span under a folder the repository does not have (`src/x.ts`) is not read as a
- * path, by design: it may name a path in another repository or a pattern. */
+/** The repository path a backticked span names, without a trailing `/`, or undefined when it names none. The span is
+ * made only of path characters and has at least two segments: either it starts with `./` and is read from the
+ * repository root (`./tools/x.ts`), or its first folder is a root (`demo/x.ts`). Not read: a single segment after `./`
+ * (`./gradlew`, `./b.js`: a command or a relative import), `./.`, `./..` and `./../x`, a first folder `.git` or
+ * `node_modules`, and a span under a folder the repository does not have (`src/x.ts`), by design: it may name a path
+ * in another repository or a pattern. */
 function spanPath(span: string, roots: ReadonlySet<string>): string | undefined {
   const target = span.replace(/\/$/, '')
   if (!PATH_SPAN.test(target)) return undefined
-  if (target.startsWith('./')) return target.length > 2 ? target.slice(2) : undefined
-  const slash = target.indexOf('/')
-  return slash > 0 && roots.has(target.slice(0, slash)) ? target : undefined
+  const fromRoot = target.startsWith('./')
+  const relative = fromRoot ? target.slice(2) : target
+  const slash = relative.indexOf('/')
+  const first = relative.slice(0, slash)
+  if (slash <= 0 || first === '.' || first === '..' || NOT_CONTENT.has(first)) return undefined
+  return fromRoot || roots.has(first) ? relative : undefined
 }
 
 /** Backticked repository paths in the prose of `text` that do not exist, with their lines and spans as written. */
