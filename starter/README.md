@@ -19,7 +19,9 @@ The checks themselves are the Docs Standard kit in `tools/docs-kit/`, copied fro
 setting changed: the decision log is `docs/decisions.md`. `tools/docs/` holds the commands and what they hand the kit
 (the repository root, the generators, the contract reader). Each command first prints how many pages it read, and
 fails when the page set matches no page. To read other pages than `docs/` and the
-root README, add a `docs-kit.config.json` at the root (see `tools/docs-kit/config.ts`).
+root README, add a `docs-kit.config.json` at the root (see `tools/docs-kit/config.ts`). The kit also holds the Docs
+Standard's own rules (`tools/docs-kit/standard.ts`, with its plugin hooks in `tools/docs-kit/plugin.ts`); the starter
+has no command for them yet.
 
 | Check | What it reads |
 |---|---|

@@ -40,7 +40,19 @@ kit's check and hands it what only this repository has: the generators (`docs-ge
 (`contracts.ts`). The pages they read come from `docs-kit.config.json` at the repository root. No kit file imports
 anything outside `tools/docs-kit/`; the kit's own test, `tools/docs-kit/import-guard.test.ts`, fails when one does. Each command
 names the repository root itself, first prints how many pages it read, and fails when the page set matches no page
-(unless the config sets `allowEmpty`).
+(unless the config sets `allowEmpty`). Two of them do not read the config's page set, and their count line says so:
+`FRONTMATTER` reads every page under `docs/`, `DECISIONS` the ADRs and the decisions log.
+
+The Docs Standard's own rules moved into the kit too (issue #298, the second step): `tools/docs-kit/standard.ts`
+holds them, with `ci-workflow.ts` (the workflow reader), `decisions-ledger.ts` and its `decision-ledger` checker.
+What is data comes from the `standard` section of `docs-kit.config.json`: the fields file of the root pages, the root
+pages, the workflow, the folders a backticked path, a named test and a `node` run line may start with, and the guide
+runner. What is code comes from this repository's plugin, `tools/verify/docs-plugin.ts`, through the hooks of
+`tools/docs-kit/plugin.ts`: the register's rule ids, the six named checkers of `docs-guide-checks.ts`, the generators
+(some load the reviewed TypeScript compiler), the contract reader for a page of kind `contract`, the port contract
+helpers' tests and the checker files `enforced_by` may name. `tools/verify/docs-standard.ts` binds the two and keeps its
+`--check` and `--write` command. The kit itself never loads TypeScript: a test runs its Docs Standard in a fresh Node
+that refuses any module outside the kit.
 
 When investigating a failure, `node tools/verify/all.ts --without worker` shows the design findings and reports how many worker findings it dropped. Run repository commands in the worker VM or CI.
 
@@ -52,8 +64,8 @@ Every page under `docs/` starts with front matter (issue #239). The root `README
 the same rules, but GitHub renders front matter as a table at the top of a page, so their keys live in
 [docs-standard.json](../../tools/verify/config/docs-standard.json) and the pages themselves must have none. `AGENTS.md`
 and `SECURITY.md` are instructions for agents and GitHub's security policy, and the Markdown under `apps/`, `brain/`,
-`demo/` and `starter/` follows its own rules, so the standard leaves them out. The rules are in
-[docs-standard.ts](../../tools/verify/docs-standard.ts), with a broken fixture for each finding in
+`demo/` and `starter/` follows its own rules, so the standard leaves them out. The rules are the docs kit's
+[standard.ts](../../tools/docs-kit/standard.ts), run here through [docs-standard.ts](../../tools/verify/docs-standard.ts), with a broken fixture for each finding in
 [fixtures/docs-standard](../../tools/verify/fixtures/docs-standard).
 
 | Key | Value | Rule |
@@ -165,7 +177,7 @@ review enforces it, not CI.
 
 **Guide steps (issue #252, slice 3).** A guide's fenced block says what CI does with it through the second word of
 its info string, `<language> doc:<role> [key=value ...]`; GitHub reads only the first word, so the page renders the
-same (`DOCS-guide`, rules in [docs-standard.ts](../../tools/verify/docs-standard.ts), a broken fixture for each finding
+same (`DOCS-guide`, rules in the kit's [standard.ts](../../tools/docs-kit/standard.ts), a broken fixture for each finding
 in [fixtures/docs-standard-guides](../../tools/verify/fixtures/docs-standard-guides)):
 
 | Role | What CI does |
@@ -174,7 +186,7 @@ in [fixtures/docs-standard-guides](../../tools/verify/fixtures/docs-standard-gui
 | `doc:output` | Directly after a `doc:run` block: the text the run printed, compared exactly, or with `match=lines` each line printed in order |
 | `doc:ci` | A command CI runs in `ci.yml`; matched in all.ts, never run. Options `subset`, `job=<id>` and `cwd=<directory>` (below) |
 | `doc:server probe=<name>` | Starts a long-running command and runs a named probe against it; no probe is registered yet (slice 3e) |
-| `doc:check=<name>` | The block is checked by a named checker in [docs-guide-checks.ts](../../tools/verify/docs-guide-checks.ts); also a comment `<!-- doc:check=<name> -->` on its own line right before the paragraph or table it checks |
+| `doc:check=<name>` | The block is checked by a named checker: the kit's `decision-ledger` or one of this repository's in [docs-guide-checks.ts](../../tools/verify/docs-guide-checks.ts); also a comment `<!-- doc:check=<name> -->` on its own line right before the paragraph or table it checks |
 | `doc:illustrative` | Not run: only on a `mermaid` diagram with its `%% illustrative:` review marker |
 
 A `doc:run` line is one program and its arguments, with no shell: any of ``| & ; < > $ \ ` ( ) { } * ? ~`` (inside

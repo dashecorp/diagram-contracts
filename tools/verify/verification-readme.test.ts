@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { REPORT_ONLY_RULES, liveCiCommands, workflowSteps } from './ci-workflow.ts'
+import { REPORT_ONLY_RULES, liveCiCommands, workflowSteps } from '../docs-kit/ci-workflow.ts'
 import { generators } from './docs-generators.ts'
 import { checkDocsStandard, type GatedContracts } from './docs-standard.ts'
 import { configuredKind, ruleIds } from './engine/rule-register.ts'

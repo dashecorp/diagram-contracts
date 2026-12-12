@@ -15,17 +15,20 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { tableCells } from '../docs-kit/tables.ts'
 import { csharpNames, nodeTitles } from './engine/parity.ts'
 import { filesUnder } from './engine/source-files.ts'
 import { repositoryPolicy } from './repository-config.ts'
+
+// Build step C2 (issue #298): the table reading moved to the docs kit (tables.ts), for its decisions ledger; this
+// module's scenario checker and tests read it from here as before.
+export { emptyCell, tableCells } from '../docs-kit/tables.ts'
 
 /** The page whose hand-written table lists the scenarios, and the generated block that shows their tests. */
 export const SCENARIO_PAGE = 'docs/java-reference/README.md'
 export const COVERAGE_BLOCK = 'scenario-coverage'
 /** The pin of the owner-approved scenario rows: their count, last id and SHA-256 (scenarioRowsHash). */
 export const SCENARIO_PIN = 'tools/verify/config/scenario-table.json'
-/** Cell texts that hold no statement: a scenario row states each of its cells. */
-const PLACEHOLDERS = new Set(['tbd', 'todo', '-', '?', 'n/a'])
 
 /** A test title that cites scenarios, the ids it cites and the files that define it, per app. */
 export type CitingTest = { title: string; ids: string[]; node: string[]; csharp: string[] }
@@ -111,20 +114,10 @@ export function listedNodeTests(coverage: readonly ScenarioCoverage[]): { file: 
   return [...seen.values()]
 }
 
-/** The cells of a table row, split at each `|` that is not escaped (an escaped `\|` stays in its cell), trimmed. */
-export function tableCells(text: string): string[] {
-  return text.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim())
-}
-
 /** The SHA-256 of the scenario rows as their cells say them: each row's trimmed cells joined by " | ", one row per
  * line. Spacing and outer pipes do not change it; any change to a cell, to the rows' order or to the rows does. */
 export function scenarioRowsHash(rows: readonly string[]): string {
   return createHash('sha256').update(rows.map(row => tableCells(row).join(' | ')).join('\n')).digest('hex')
-}
-
-/** Whether a cell holds no statement: empty, or a placeholder (TBD, TODO, -, ?, n/a). */
-export function emptyCell(cell: string): boolean {
-  return !cell || PLACEHOLDERS.has(cell.toLowerCase())
 }
 
 /** The approved rows' pin in `repo`, or why it cannot be read. */

@@ -3,5 +3,14 @@
   "pages": {
     "include": ["docs/**/*.md", "README.md"],
     "exclude": []
+  },
+  "standard": {
+    "fields": "tools/verify/config/docs-standard.json",
+    "rootPages": ["README.md", "PRINCIPLES.md"],
+    "workflow": ".github/workflows/ci.yml",
+    "pathRoots": ["apps", "tools", "docs", "scripts"],
+    "testRoots": ["apps", "scripts", "tools", "demo"],
+    "runRoots": ["tools", "scripts", "demo", "apps"],
+    "guideRunner": "tools/verify/docs-guides.test.ts"
   }
 }

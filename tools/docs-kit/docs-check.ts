@@ -123,10 +123,12 @@ type DocsFindings = {
 }
 
 /** One check as a command: its label and rule on each finding line, the summary of its count line, its modes, and
- * the pages it reads (counted on the command's first line). */
+ * the pages it reads (counted on the command's first line). `pageSet` names the pages of a check that does not read
+ * the config's page set (build step C2, review of PR #297, L-b), so its count line does not claim the config's. */
 export type DocsCheck = {
   label: string
   pages: (repo: string) => string[]
+  pageSet?: string
   rule?: string
   summary: string
   writable?: true
@@ -138,10 +140,23 @@ export type DocsCheck = {
  * it lies in the repository; and the entry's own file (`import.meta.filename`) for its usage line. */
 export type DocsCommand = { repo: string; entry: string }
 
-/** Runs a check as a command. Before the check it fails (exit 1) when the repository's page set matches no page and the
- * config does not allow that, so a missing config or a wrong root cannot pass by checking nothing. */
-export function runDocsCheck({ repo, entry }: DocsCommand, { label, rule, summary, writable, json, pages, check }: DocsCheck): void {
+/** Runs a check as a command. The arguments are read first, so misuse exits 2 whatever the pages (review of PR #297,
+ * L-c). Then, before the check (and before `--json`), it fails (exit 1) when the repository's page set matches no page
+ * and the config does not allow that, so a missing config or a wrong root cannot pass by checking nothing. */
+export function runDocsCheck({ repo, entry }: DocsCommand, { label, rule, summary, writable, json, pages, pageSet, check }: DocsCheck): void {
   const args = process.argv.slice(2)
+  const asJson = json !== undefined && args.length === 1 && args[0] === '--json'
+  const fail = args.length === 1 && args[0] === '--fail'
+  const write = writable === true && args.length === 1 && args[0] === '--write'
+  const report = args.length === 0 || (writable === true && args.length === 1 && args[0] === '--check')
+  if (!asJson && !report && !fail && !write) {
+    // Exit 2 distinguishes command misuse from findings.
+    const options = writable ? ['--check', '--fail', '--write'] : ['--fail']
+    if (json) options.push('--json')
+    console.log(`Usage: node ${path.relative(repo, entry).split(path.sep).join('/')} [${options.join(' | ')}]`)
+    process.exitCode = 2
+    return
+  }
   const config = kitConfig(repo)
   const source = config.source === 'config' ? CONFIG_FILE : `the default page set (no ${CONFIG_FILE})`
   if (!config.pages.allowEmpty && docsPages(repo).length === 0) {
@@ -150,23 +165,12 @@ export function runDocsCheck({ repo, entry }: DocsCommand, { label, rule, summar
     process.exitCode = 1
     return
   }
-  if (json && args.length === 1 && args[0] === '--json') {
+  if (asJson && json) {
     console.log(JSON.stringify(json(repo)))
     return
   }
-  const fail = args.length === 1 && args[0] === '--fail'
-  const write = writable === true && args.length === 1 && args[0] === '--write'
-  const report = args.length === 0 || (writable === true && args.length === 1 && args[0] === '--check')
-  if (!report && !fail && !write) {
-    // Exit 2 distinguishes command misuse from findings.
-    const options = writable ? ['--check', '--fail', '--write'] : ['--fail']
-    if (json) options.push('--json')
-    console.log(`Usage: node ${path.relative(repo, entry).split(path.sep).join('/')} [${options.join(' | ')}]`)
-    process.exitCode = 2
-    return
-  }
 
-  console.log(`${label}: reads ${pages(repo).length} page(s); page set from ${source}`)
+  console.log(`${label}: reads ${pages(repo).length} page(s); ${pageSet ?? `page set from ${source}`}`)
   const result = check(repo, write)
   const { problems, reportOnly } = Array.isArray(result) ? { problems: result, reportOnly: undefined } : result
   const prefix = rule ? `${label} [${rule}]` : label

@@ -51,6 +51,6 @@ export function checkFrontmatter(repo: string): string[] {
 
 /** The check as a command (a repository's entry runs it with runDocsCheck). */
 export const frontmatterCheck: DocsCheck = {
-  label: 'FRONTMATTER', rule: RULE, pages: frontmatterPages,
+  label: 'FRONTMATTER', rule: RULE, pages: frontmatterPages, pageSet: 'every Markdown page under docs/ (not the config page set)',
   summary: 'page(s) without the agreed keys', check: checkFrontmatter,
 }

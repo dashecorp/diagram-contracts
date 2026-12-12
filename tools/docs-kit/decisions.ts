@@ -117,6 +117,6 @@ export function checkDecisions(repo: string): string[] {
 
 /** The check as a command (a repository's entry runs it with runDocsCheck). */
 export const decisionsCheck: DocsCheck = {
-  label: 'DECISIONS', rule: RULE, pages: decisionFiles,
+  label: 'DECISIONS', rule: RULE, pages: decisionFiles, pageSet: `the ADRs under ${ADR_DIR}/ and ${LOG} (not the config page set)`,
   summary: 'problem(s)', check: checkDecisions,
 }

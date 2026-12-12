@@ -3,7 +3,7 @@
 // `<!-- doc:check=<name> -->` marker before a paragraph. Each one holds a snippet of the guide against this
 // repository's own code, never a copy of it: the event envelope against newEvent() and the DomainEvent type
 // (apps/node/src/commons/event.ts), the module manifests and the C# outbox writer; the Mermaid markers against the
-// contract reader the gates use (contracts.ts). docs-standard.ts (all.ts) reads only each checker's name and what it
+// contract reader the gates use (contracts.ts). The Docs Standard (all.ts) reads only each checker's name and what it
 // takes; the checks run in the Tests step through docs-guides.ts. A verifier module never imports app code
 // (production-dependencies.test.ts), so the test file that runs the steps hands newEvent() in as AppCode.
 // Slice 4b (issue #273) adds `scenario-table`: the Java reference's scenario table against the test titles that cite
@@ -14,16 +14,16 @@
 // `fixture=` option names.
 // Slice 4f (issue #283) adds `g3-manifest`: the manifest example of docs/verification/source-rules.md, read by G3's own
 // manifest reader and held to the modules' real manifests.
-// Issue #286 adds `decision-ledger`: the decisions log's table, its rows and markers, and decisions.ts's own check
-// (decisions-ledger.ts). Its rows are a record of the owner's words, so the checker is a `record` one: DOCS-guide's
-// inline-command rule and DOCS-exists's path and rule-id rules do not read the table it holds (links still resolve).
+// Issue #286 added `decision-ledger`, the decisions log's table; build step C2 (issue #298) moved it into the docs kit
+// as the kit's own checker (../docs-kit/decisions-ledger.ts). The six checkers here are this repository's: the docs
+// kit's Docs Standard receives them through this repository's plugin (docs-plugin.ts).
 // Plain Node, no package (ADR 0002).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path, { posix } from 'node:path'
 
+import type { GuideChecker } from '../docs-kit/plugin.ts'
 import { ContractError, extractContracts, type Contract } from './contracts.ts'
-import { LOG } from '../docs-kit/decisions.ts'
 import type { Manifest } from './engine/manifest-grammar.ts'
 
 /** The app code a checker runs: newEvent() from apps/node/src/commons/event.ts, passed in by docs-guides.test.ts. */
@@ -35,18 +35,6 @@ export type AppCode = {
  * the block's options (`fixture=...`), each one the checker takes. */
 export type CheckInput = { repo: string; doc: string; line: number; lines: { line: number; text: string }[]; code?: AppCode | undefined
   options?: Readonly<Record<string, string>> | undefined }
-type Checker = {
-  /** `json`, `text` or `ts`: a ```json doc:check=<name>``` (or `text`, `ts`) block; `prose`: the paragraph or table
-   * after a comment marker. */
-  takes: 'json' | 'text' | 'ts' | 'prose'
-  /** The options its block must give (`fixture=<directory>`); a block takes no other option. */
-  options?: readonly string[]
-  /** The snippet is a record (issue #286): its words are kept as given, so the inline-command, path and rule-id rules
-   * of a current page skip its lines. Only the page `onlyOn` names may use such a checker. */
-  record?: { onlyOn: string }
-  /** Why the snippet is wrong, one problem per line, or undefined when it holds. */
-  check(input: CheckInput): Promise<string | undefined>
-}
 
 /** This repository: the code a checker holds a guide to, wherever the guide itself lives (a fixture copy too). */
 const SOURCE = path.resolve(import.meta.dirname, '../..')
@@ -500,19 +488,20 @@ async function gateFinding({ line, lines, options }: CheckInput): Promise<string
   return problems.length ? problems.join('\n') : undefined
 }
 
-/** Issue #286: the decisions log's table and decisions.ts's check (decisions-ledger.ts). */
-async function decisionLedger({ repo, doc, line, lines }: CheckInput): Promise<string | undefined> {
-  const { ledgerTableProblems } = await import('./decisions-ledger.ts')
-  return ledgerTableProblems(repo, doc, line, lines)
+/** Why a gate-finding block's `fixture=` is not a fixture name, or undefined. */
+function fixtureProblem(options: ReadonlyMap<string, string>): string | undefined {
+  const fixture = options.get('fixture')
+  return fixture !== undefined && !fixtureName(fixture)
+    ? `fixture=${fixture} is not a directory name under ${GATE_FIXTURES} (lower-case segments joined by /)` : undefined
 }
 
-/** The registry: `doc:check=<name>` resolves here. docs-standard.ts refuses any other name. */
-export const GUIDE_CHECKS: Readonly<Record<string, Checker>> = {
+/** This repository's checkers, which its plugin (docs-plugin.ts) hands the docs kit: `doc:check=<name>` resolves here
+ * or to a kit checker, and the Docs Standard refuses any other name. */
+export const PILOT_CHECKS: Readonly<Record<string, GuideChecker>> = {
   'contract-markers': { takes: 'prose', check: contractMarkers },
-  'decision-ledger': { takes: 'prose', record: { onlyOn: LOG }, check: decisionLedger },
   'delivery-attempts': { takes: 'prose', check: deliveryAttempts },
   'event-envelope': { takes: 'json', check: eventEnvelope },
   'g3-manifest': { takes: 'ts', check: g3Manifest },
-  'gate-finding': { takes: 'text', options: ['fixture'], check: gateFinding },
+  'gate-finding': { takes: 'text', options: ['fixture'], optionProblem: fixtureProblem, check: gateFinding },
   'scenario-table': { takes: 'prose', check: scenarioTable },
 }

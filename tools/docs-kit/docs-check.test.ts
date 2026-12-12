@@ -12,7 +12,7 @@ const VENDORED = 'pipeline/vendor/docs-kit'
 
 /** A repository with the kit at pipeline/vendor/docs-kit and a links command at pipeline/docs-links.ts, which names
  * the repository root one folder up from itself. */
-function withVendoredKit(files: Record<string, string>, use: (run: () => { status: number | null; lines: string[] }) => void): void {
+function withVendoredKit(files: Record<string, string>, use: (run: (...args: string[]) => { status: number | null; lines: string[] }) => void): void {
   const root = mkdtempSync(path.join(tmpdir(), 'docs-kit-vendored-'))
   try {
     cpSync(kit, path.join(root, VENDORED), { recursive: true })
@@ -28,9 +28,9 @@ function withVendoredKit(files: Record<string, string>, use: (run: () => { statu
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
       writeFileSync(path.join(root, file), text)
     }
-    use(() => {
+    use((...args) => {
       // Run from a folder other than the root: the command, not the working directory, names the root.
-      const result = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(root, 'pipeline/docs-links.ts')],
+      const result = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(root, 'pipeline/docs-links.ts'), ...args],
         { cwd: path.join(root, 'pipeline'), encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
       assert.equal(result.stderr, '')
       return { status: result.status, lines: result.stdout.trimEnd().split('\n') }
@@ -77,5 +77,17 @@ test('issue #296: a config that matches no page fails, unless it sets allowEmpty
     const { status, lines } = run()
     assert.equal(status, 0)
     assert.deepEqual(lines, ['LINKS: reads 0 page(s); page set from docs-kit.config.json', 'LINKS: 0 broken link(s) (report-only)'])
+  })
+})
+
+test('issue #298 (review of PR #297, L-c): the arguments are read before the empty page set, so misuse exits 2 whatever the pages', () => {
+  withVendoredKit({ 'spec/standard.md': '# Standard\n' }, run => {
+    const misuse = run('--bogus')
+    assert.equal(misuse.status, 2)
+    assert.deepEqual(misuse.lines, ['Usage: node pipeline/docs-links.ts [--fail]'])
+    // A mode the command takes still meets the empty page set first.
+    const fail = run('--fail')
+    assert.equal(fail.status, 1)
+    assert.match(fail.lines[0] ?? '', /^LINKS: the page set from the default page set \(no docs-kit\.config\.json\) matches no page in /)
   })
 })
