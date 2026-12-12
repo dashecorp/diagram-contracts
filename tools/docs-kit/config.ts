@@ -17,10 +17,12 @@ export const CONFIG_FILE = 'docs-kit.config.json'
 export type PageSet = { include: string[]; exclude: string[]; allowEmpty?: boolean }
 
 /** Build step C2 (issue #298): what the Docs Standard reads besides the page set. Build step C3 (issue #300): a config
- * file the Docs Standard reads gives every key; only a repository without a config file (the pilot's own test
- * fixtures) takes the values the pilot used before the kit existed (DEFAULT_STANDARD), so the pilot's tools/verify
- * paths never reach another repository. Paths are relative to the repository root, `/`-separated, with no wildcard,
- * and none passes through node_modules, .git or .github (the workflow excepted, which lives under .github). */
+ * file the Docs Standard reads gives every key. Only a module that calls the kit's functions directly on a repository
+ * without a config file (the pilot's own test fixtures) gets the values the pilot used before the kit existed
+ * (DEFAULT_STANDARD). Build step C4 (issue #302, review L7 of PR #301): the kit's command, docs-kit.ts, refuses to run
+ * without a config file, so a vendored kit run as a command never reads the pilot's paths. Paths are relative to the
+ * repository root, `/`-separated, with no wildcard, and none passes through node_modules, .git or .github (the workflow
+ * excepted, which lives under .github). */
 export type StandardSettings = {
   /** The JSON file that holds the root pages' fields (`pages`) and the generators map (`generators`). */
   fields: string
@@ -57,13 +59,20 @@ export const RUN_PROGRAMS: readonly string[] = ['node']
  * workflows, which a run step must never reach (review L1 of PR #299). */
 export const NEVER_ENTERED: readonly string[] = ['node_modules', '.git', '.github']
 
-/** Whether a relative `/`-separated path passes through a folder of NEVER_ENTERED. */
-export const entersNever = (file: string): boolean => file.split('/').some(segment => NEVER_ENTERED.includes(segment))
+/** Whether a relative `/`-separated path passes through a folder of NEVER_ENTERED. Build step C4 (review L2 of PR
+ * #301): a segment is compared in lower case and without trailing dots and spaces, the forms a case-insensitive file
+ * system (macOS, Windows) or Windows' name rules read as the same folder (`Node_Modules`, `.GIT`, `.git.`). */
+export const entersNever = (file: string): boolean =>
+  file.split('/').some(segment => NEVER_ENTERED.includes(segment.toLowerCase().replace(/[. ]+$/, '')))
 
-/** The page set, and where it came from: the repository's config file, or the default when there is none; and the
- * Docs Standard's settings, undefined when the config file has no `standard` section (the always-on checks need
- * none; the Docs Standard then refuses to run, see standardSettingsOf). */
-export type KitConfig = { pages: PageSet; source: 'config' | 'default'; standard: StandardSettings | undefined }
+/** The page set, and where it came from: the repository's config file, or the default when there is none; the Docs
+ * Standard's settings, undefined when the config file has no `standard` section (the always-on checks need none; the
+ * Docs Standard then refuses to run, see standardSettingsOf); and build step C4 (issue #302), the repository's plugin
+ * module, the one file outside the kit that the kit's command (docs-kit.ts) loads, undefined when it names none. */
+export type KitConfig = { pages: PageSet; source: 'config' | 'default'; standard: StandardSettings | undefined; plugin?: string }
+
+/** The extensions a plugin module may have: TypeScript Node runs by stripping types, or a JavaScript module. */
+export const PLUGIN_EXTENSIONS: readonly string[] = ['.ts', '.mjs']
 
 /** Folders a walk never enters. */
 const SKIPPED = new Set(['.git', 'node_modules'])
@@ -89,13 +98,45 @@ function stringList(value: unknown, name: string): string[] {
   return value
 }
 
-/** A name of one path segment: letters, digits, `.`, `_` and `-`, not `.` or `..`. */
-const SEGMENT = /^[A-Za-z0-9._-]+$/
-const isSegment = (value: unknown): value is string => typeof value === 'string' && SEGMENT.test(value) && value !== '.' && value !== '..'
+/** A name of one path segment: letters, digits, `.`, `_` and `-`, not ending in `.` (so neither `.` nor `..`, and not
+ * a name Windows reads without its trailing dot, review L2 of PR #301). */
+const SEGMENT = /^[A-Za-z0-9._-]*[A-Za-z0-9_-]$/
+const isSegment = (value: unknown): value is string => typeof value === 'string' && SEGMENT.test(value)
 /** A relative file path of such segments. */
 const isFile = (value: unknown): value is string => typeof value === 'string' && value.split('/').every(isSegment)
 
-function standardSettings(value: unknown): StandardSettings {
+/** What a relative path of the repository is, read with lstat and never followed: a regular file reached through real
+ * folders, nothing at all, or something else (a folder, a symbolic link on the way or at the end, a device). */
+export function entryKind(repo: string, file: string): 'file' | 'missing' | 'other' {
+  const parts = file.split('/')
+  let at = repo
+  for (const [index, part] of parts.entries()) {
+    at = path.join(at, part)
+    let entry
+    try {
+      entry = lstatSync(at)
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return 'missing'
+      throw error
+    }
+    if (index === parts.length - 1) return entry.isFile() ? 'file' : 'other'
+    if (!entry.isDirectory()) return 'other'
+  }
+  return 'other'
+}
+
+/** Build step C4 (issue #302): the plugin module the config names, a relative file path outside node_modules, .git
+ * and .github, with an extension of PLUGIN_EXTENSIONS, which is a regular file under real folders when it exists. */
+function pluginFile(repo: string, value: unknown): string {
+  if (!isFile(value) || !PLUGIN_EXTENSIONS.some(extension => value.endsWith(extension))) {
+    throw new Error(`${CONFIG_FILE}: plugin must be a relative path of a ${PLUGIN_EXTENSIONS.join(' or ')} file`)
+  }
+  if (entersNever(value)) throw new Error(`${CONFIG_FILE}: plugin may not be under ${NEVER_ENTERED.join(', ')}`)
+  if (entryKind(repo, value) === 'other') throw new Error(`${CONFIG_FILE}: plugin ${value} is not a regular file under real folders`)
+  return value
+}
+
+function standardSettings(repo: string, value: unknown): StandardSettings {
   const keys = Object.keys(DEFAULT_STANDARD)
   const given = record(value, 'standard', keys)
   const missing = keys.filter(key => !(key in given))
@@ -116,13 +157,14 @@ function standardSettings(value: unknown): StandardSettings {
   }
   return {
     fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
-    testRoots: folders('testRoots'), run: runEntries(given.run), guideRunner: file('guideRunner'),
+    testRoots: folders('testRoots'), run: runEntries(repo, given.run), guideRunner: file('guideRunner'),
   }
 }
 
 /** The run allowlist (StandardSettings.run): a list of `{ "program": "node", "script": "<path>" }`, each script a
- * relative file path outside node_modules, .git and .github, listed once. */
-function runEntries(value: unknown): RunEntry[] {
+ * relative file path outside node_modules, .git and .github, listed once, and (build step C4, review L8 of PR #301)
+ * never a folder or a symbolic link: a script that exists is a regular file under real folders. */
+function runEntries(repo: string, value: unknown): RunEntry[] {
   if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: standard.run must be a list of { "program", "script" } entries`)
   const entries: RunEntry[] = []
   for (const item of value) {
@@ -133,6 +175,7 @@ function runEntries(value: unknown): RunEntry[] {
     if (!isFile(script)) throw new Error(`${CONFIG_FILE}: a standard.run script must be a relative file path`)
     if (entersNever(script)) throw new Error(`${CONFIG_FILE}: a standard.run script may not be under ${NEVER_ENTERED.join(', ')}: ${script}`)
     if (entries.some(other => other.script === script)) throw new Error(`${CONFIG_FILE}: standard.run lists ${script} twice`)
+    if (entryKind(repo, script) === 'other') throw new Error(`${CONFIG_FILE}: a standard.run script must be a regular file, not a folder or a link: ${script}`)
     entries.push({ program: 'node', script })
   }
   return entries
@@ -169,14 +212,15 @@ export function kitConfig(repo: string): KitConfig {
   } catch (error) {
     throw new Error(`${CONFIG_FILE}: ${error instanceof Error ? error.message : String(error)}`)
   }
-  const config = record(parsed, 'the config', ['version', 'pages', 'standard'])
+  const config = record(parsed, 'the config', ['version', 'pages', 'standard', 'plugin'])
   if (config.version !== 1) throw new Error(`${CONFIG_FILE}: version must be 1`)
   const pages = record(config.pages, 'pages', ['include', 'exclude', 'allowEmpty'])
   const exclude = 'exclude' in pages ? stringList(pages.exclude, 'pages.exclude') : []
   if ('allowEmpty' in pages && typeof pages.allowEmpty !== 'boolean') throw new Error(`${CONFIG_FILE}: pages.allowEmpty must be true or false`)
   const set: PageSet = { include: stringList(pages.include, 'pages.include'), exclude }
   if (pages.allowEmpty === true) set.allowEmpty = true
-  return { pages: set, source: 'config', standard: 'standard' in config ? standardSettings(config.standard) : undefined }
+  const standard = 'standard' in config ? standardSettings(repo, config.standard) : undefined
+  return { pages: set, source: 'config', standard, ...'plugin' in config ? { plugin: pluginFile(repo, config.plugin) } : {} }
 }
 
 /** The Docs Standard's settings for a repository: its config's `standard` section, or DEFAULT_STANDARD when the

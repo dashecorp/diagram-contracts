@@ -31,6 +31,8 @@ declare module 'node:test' {
   function test(name: string, fn: TestFn): Promise<void>
   // Slice 3b: a guide step's test carries its own timeout; a test file removes its temporary copy after its tests.
   function test(name: string, options: { timeout: number }, fn: TestFn): Promise<void>
+  // Issue #302: a test that needs Linux's /proc is skipped elsewhere.
+  function test(name: string, options: { skip: boolean }, fn: TestFn): Promise<void>
   export function after(fn: () => void | Promise<void>): void
   export default test
 }
@@ -100,7 +102,9 @@ declare module 'node:fs' {
   export function existsSync(path: string): boolean
   export function readFileSync(path: string, encoding: 'utf8'): string
   export function readFileSync(path: string): Uint8Array
-  export function writeFileSync(path: string, data: string): void
+  export function writeFileSync(path: string, data: string | Uint8Array): void
+  // Issue #302: the docs kit's tests copy the kit's files as a consumer vendors them.
+  export function copyFileSync(source: string, destination: string): void
   export function appendFileSync(path: string, data: string): void
   export function readdirSync(path: string, options: { withFileTypes: true; recursive?: boolean }): Dirent[]
   export function readdirSync(path: string, options?: { recursive?: boolean; encoding?: 'utf8' }): string[]
@@ -172,10 +176,13 @@ interface ImportMeta {
   readonly main: boolean
 }
 
-declare const console: { log(...values: unknown[]): void }
+// Issue #302: the docs kit's command reports a refused config on stderr.
+declare const console: { log(...values: unknown[]): void; error(...values: unknown[]): void }
 
 declare const process: {
   readonly execPath: string
+  // Issue #302: the docs kit's command runs in the repository root it is started from.
+  cwd(): string
   readonly argv: string[]
   readonly env: Record<string, string | undefined>
   exitCode: number | undefined

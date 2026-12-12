@@ -3,7 +3,7 @@ title: Verification
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/docs-kit/docs-kit.ts, tools/docs-kit/lock.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, tools/verify/docs-kit-plugin.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
@@ -102,17 +102,13 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | Check the install is exactly the reviewed typescript 6.0.3 |
 |  | Install the reviewed typescript 6.0.3 only, running no install scripts |
 |  | Check the compiler files against the hashes the review pinned |
+|  | Check the docs kit against its lock |
 |  | Gates G1-G4, G6 and G8 |
 |  | Gate the .NET build files (dotnet-sdk-review.md C8, D30, D31) |
 |  | Check the repository map |
 |  | Check the generated starter docs kit |
 |  | Docs Standard, declared scope of the pull request |
-|  | Docs front matter (report-only, issue |
-|  | Docs links and anchors (report-only, issue |
-|  | Docs decision records (report-only, issue |
-|  | Docs generated blocks and prose line numbers (report-only, issue |
-|  | Docs freshness (report-only, issue |
-|  | Docs diagrams (report-only, issue |
+|  | Docs checks, report-only (front matter, links, decisions, generated blocks, freshness, diagrams) |
 |  | Types (tsc --strict) |
 |  | Patron policy mutation smoke (G7) |
 |  | Tests |

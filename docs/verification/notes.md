@@ -27,7 +27,7 @@ from drifting; where the two differ, the README is right.
 | G8 · Code standards | The report gives the file, line and message. Match the message to a G8 row in the [standards table](../code-standards.md#what-the-gates-check) to find the rule ID and its classification. |
 | DOCS · Front matter | Every Markdown page under `docs/` needs non-empty, top-level `title` and `status` keys, the two keys the existing pages already use. Run `node tools/verify/frontmatter.ts` to list the pages without them. Report-only for now (issue #195): the CI step lists them and passes; after the first month it runs with `--fail`, which fails on any listed page. |
 | DOCS · Links and anchors | Run `node tools/verify/links.ts` to check relative links, images and reference definitions in `docs/` and the root README. The offline check verifies paths and Markdown anchors and skips external URLs. CI reports findings for the first month (issue #196). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. Its own CI step only reports (issue #197), but the Tests step fails on the same findings: the decisions log's `decision-ledger` check runs this check (issue #286). |
+| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. Its check in CI's report step only reports (issue #197), but the Tests step fails on the same findings: the decisions log's `decision-ledger` check runs this check (issue #286). |
 | DOCS · Generated blocks and line numbers | Run `node tools/verify/generated-blocks.ts --check` to compare generated blocks and find line numbers in prose. CI reports findings for the first month (issue #198). Switch to `--fail` after that to fail on any finding. |
 | DOCS · Review dates | Run `node tools/verify/freshness.ts` to list structural problems and overdue pages separately. CI runs in report mode for the first month. A separate pull request enables `--fail` for structural problems only (issue #199). |
 | DOCS diagrams | Run `node tools/verify/diagrams.ts` to check diagram markers, opening types and closing fences. CI reports findings for the first month. A separate pull request enables `--fail` for structural problems (issue #200). |
@@ -56,9 +56,9 @@ that refuses any module outside the kit.
 
 The third step (issue #300) moved the rest of the Docs Standard's commands into the kit: the declared-scope and
 append-only check (`tools/docs-kit/scope.ts`), the evidence step (`evidence.ts`) and the guide runner (`guides.ts`).
-`tools/verify/docs-scope.ts`, `docs-evidence.ts` and `docs-guides.ts` stay as this repository's thin commands, so
-`ci.yml` runs the same commands as before. The evidence step takes `--junit` more than once, and the scenario
-coverage reaches it through the plugin's `provenTests` hook. The guide runner no longer allows folders: the config's
+`tools/verify/docs-scope.ts`, `docs-evidence.ts` and `docs-guides.ts` stayed as this repository's thin commands, so
+`ci.yml` ran the same commands as before; the fourth step (below) switched it. The evidence command takes `--junit`
+more than once, and the scenario coverage reaches it through the plugin's `provenTests` hook. The guide runner no longer allows folders: the config's
 `standard.run` lists (program, script) pairs, and here it names one script, `tools/verify/dotnet-build-files.ts`, the
 one a guide runs. The program is `node` (this Node, never a lookup on PATH); the config refuses every other program
 until the kit's security review decides how one would be found. No settings list, path or script may name
@@ -66,6 +66,22 @@ until the kit's security review decides how one would be found. No settings list
 it, and a config without one runs the always-on checks but not the Docs Standard, so the defaults, this repository's
 own paths, apply only where there is no config at all (its test fixtures). Only the kit's own `decision-ledger` may
 hold a record; a plugin checker that claims one is refused. The workflow reader also reads the `on:` block (below).
+
+The fourth step (issue #302) gave the kit one command, [docs-kit.ts](../../tools/docs-kit/docs-kit.ts), with the
+subcommands `check`, `report`, `scope --event`, `evidence --junit`, `write`, `lock print|check|write` and `--version`,
+and a version, 0.1.0, which each command prints first. `ci.yml` now runs it for the declared-scope step, one `report`
+step in place of the six report-only steps (each check prints the same lines as before), and the evidence step, and
+runs `lock check` before the gates. The kit reads this repository's code through one plugin module the config's
+`plugin` key names, [docs-kit-plugin.ts](../../tools/verify/docs-kit-plugin.ts): the pilot plugin with the gates'
+contracts, the scenario coverage and the contract reader. That module is the one file outside the kit the command
+loads, with the one `import()` whose specifier is not a literal that the import guard allows; the TypeScript
+cross-check reads `docs-kit.ts` with that call made inert and proves the scanner refuses it as written. The command
+refuses to run without a config file, so a vendored kit never takes this repository's defaults. The kit folder holds
+a manifest (`docs-kit.sha256`, one SHA-256 per file) and a lock (`docs-kit.lock`: name, version, the manifest's
+SHA-256, source repository and commit), as the brain-site kit does; its tests and their fixtures are not shipped or
+locked. The kit's own test copies the kit alone into a new folder with a fixture repository and runs every command
+there. The [kit's README](../../tools/docs-kit/README.md) says how to vendor it. The starter now carries the kit byte
+for byte, lock included, and its decision log moved to `docs/decisions-log.md`, where the kit reads it.
 
 When investigating a failure, `node tools/verify/all.ts --without worker` shows the design findings and reports how many worker findings it dropped. Run repository commands in the worker VM or CI.
 
@@ -102,7 +118,8 @@ An `expectFailure` option does not count either: node:test reports such a test a
 Reading the file is a fast pre-check that also runs locally; it cannot see every way a test skips itself. In CI the
 evidence is the run itself (issue #250): the Tests step in [ci.yml](../../.github/workflows/ci.yml) also writes
 node:test's built-in JUnit report to `$RUNNER_TEMP/node-tests.junit.xml`, and the step after G5,
-[docs-evidence.ts](../../tools/verify/docs-evidence.ts) (the kit's [evidence.ts](../../tools/docs-kit/evidence.ts)), fails (`DOCS-current`) unless every test a current decision
+the docs kit's `evidence` command (its [evidence.ts](../../tools/docs-kit/evidence.ts); this repository's
+[docs-evidence.ts](../../tools/verify/docs-evidence.ts) runs the same check), fails (`DOCS-current`) unless every test a current decision
 names is in that report, under its file, with no `<skipped>` (skipped or todo) and no `<failure>`. A test that was
 renamed, skipped itself at run time, failed, or has subtests (the report lists those as a suite, not a test case) does
 not count, and an empty report fails the step. Test code runs before the check and could overwrite the report: like
@@ -110,14 +127,14 @@ the other gates, the check catches honest drift, and review catches intent. Only
 job's exact MTP count and the `PARITY-*` rules, so an `enforced_by` entry naming a `.cs` test is refused
 (`DOCS-scope`). To run the same check locally, add
 `--test-reporter=junit --test-reporter-destination=report.xml` to the test command and run
-`node tools/verify/docs-evidence.ts --junit report.xml`.
+`node tools/docs-kit/docs-kit.ts evidence --junit report.xml`.
 
 **Declared scope on pull requests.** A current page that names paths in `describes` is asked for whenever a
 pull request changes one of them (a directory covers everything under it): the pull request changes the page too,
 or its body holds a line that is exactly `docs-confirmed: <page path>`, for example
 `docs-confirmed: docs/contract-format.md`, saying the page was read and is still right (`DOCS-scope`,
-[docs-scope.ts](../../tools/verify/docs-scope.ts), a `ci.yml` step on pull requests; on a push to main it does
-nothing). A draft page claims nothing CI keeps true, so it is never asked for: the step lists each draft whose
+the docs kit's `scope` command, [scope.ts](../../tools/docs-kit/scope.ts), a `ci.yml` step on pull requests; on a
+push to main it does nothing). A draft page claims nothing CI keeps true, so it is never asked for: the step lists each draft whose
 paths the pull request changes as `draft, not required` in its log and does not fail on it. Asking for drafts made
 one comment-only change ask for four confirmations, which teaches confirming without reading; the step still
 does not skip comment-only changes, since telling a comment from code would hide real ones. A page counts as
@@ -273,7 +290,7 @@ a test file starts can. `npm run <script>` is refused when `package.json` also h
 which npm would run and the runner does not.
 
 A pull request that changes only Markdown can still run repository scripts with arguments written in that Markdown.
-So the pull request's declared-scope step ([docs-scope.ts](../../tools/verify/docs-scope.ts), the kit's
+So the pull request's declared-scope step (the docs kit's `scope` command, its
 [scope.ts](../../tools/docs-kit/scope.ts)) prints, under the
 heading "DOCS guide steps this pull request runs", every `doc:run` line the pull request adds or changes against the
 merge base (guide, line, command, control characters shown as `?`), and, when `package.json` changes, every
@@ -420,8 +437,8 @@ the generator. Keep blocks separate.
 - `verification-gates` and `ci-steps` write the gate table and the list of CI steps on the [verification README](README.md) (issue #282).
 
 Run `node tools/verify/generated-blocks.ts --write` after changing those inputs. It rewrites stale
-blocks in place and exits with an error if findings remain. Its own CI step only reports; all.ts fails on a stale
-block through `DOCS-blocks`. For a table, place the markers
+blocks in place and exits with an error if findings remain. In CI the docs kit's `report` step only reports it;
+all.ts fails on a stale block through `DOCS-blocks`. For a table, place the markers
 around the whole generated table, including its header.
 
 Use source symbols or Markdown headings in prose. The check scans the root README and `docs/` for

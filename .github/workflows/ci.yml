@@ -165,6 +165,11 @@ jobs:
             9332e97c30d3e53ed54910b89207ed657fb444066484df6e5b6965bf130865e9 node_modules/typescript/package.json \
             | sha256sum --check --strict
 
+      # Docs kit C4 (issue #302): before any docs command, the kit's files against its manifest and lock
+      # (tools/docs-kit/docs-kit.lock). It reads no config and loads no plugin.
+      - name: Check the docs kit against its lock
+        run: node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts lock check
+
       - name: Gates G1-G4, G6 and G8
         run: node --disallow-code-generation-from-strings tools/verify/all.ts
 
@@ -182,32 +187,16 @@ jobs:
       # doc is only listed in the log as not required (issue #269).
       # The body is untrusted: the script reads it from the event file GitHub writes, so it never reaches a shell or an
       # expression, and the diff runs from the merge base (the checkout above has the full history). On push: nothing.
+      # Docs kit C4 (issue #302): the kit's command, with this repository's plugin (docs-kit.config.json names it).
       - name: Docs Standard, declared scope of the pull request
-        run: node --disallow-code-generation-from-strings tools/verify/docs-scope.ts --event "$GITHUB_EVENT_PATH"
+        run: node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts scope --event "$GITHUB_EVENT_PATH"
 
-      # Findings are report-only until this command runs with --fail.
-      - name: Docs front matter (report-only, issue #195)
-        run: node --disallow-code-generation-from-strings tools/verify/frontmatter.ts
-
-      # Findings are report-only until this command runs with --fail.
-      - name: Docs links and anchors (report-only, issue #196)
-        run: node --disallow-code-generation-from-strings tools/verify/links.ts
-
-      # Findings are report-only until this command runs with --fail.
-      - name: Docs decision records (report-only, issue #197)
-        run: node --disallow-code-generation-from-strings tools/verify/decisions.ts
-
-      # Findings are report-only until this command runs with --fail.
-      - name: Docs generated blocks and prose line numbers (report-only, issue #198)
-        run: node --disallow-code-generation-from-strings tools/verify/generated-blocks.ts --check
-
-      # After a month, switch to --fail (structural problems only) in a separate pull request.
-      - name: Docs freshness (report-only, issue #199)
-        run: node --disallow-code-generation-from-strings tools/verify/freshness.ts
-
-      # After a month, switch to --fail for structural problems in a separate pull request.
-      - name: Docs diagrams (report-only, issue #200)
-        run: node --disallow-code-generation-from-strings tools/verify/diagrams.ts
+      # Issues 195 to 200: front matter, links and anchors, decision records, generated blocks and prose line numbers,
+      # review dates and diagrams, each with its own lines and count, all report-only. Docs kit C4 (issue #302): one
+      # kit command runs the six. A check that should fail CI gets its own step with tools/verify/<check>.ts --fail,
+      # in a separate pull request.
+      - name: Docs checks, report-only (front matter, links, decisions, generated blocks, freshness, diagrams)
+        run: node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts report
 
       - name: Types (tsc --strict)
         env:
@@ -253,8 +242,9 @@ jobs:
       # Docs Standard slice 2b (issue #250, M168): each test a current decision names in `enforced_by` must be in the
       # Tests step's own JUnit report as passed (not skipped, todo, failed or absent). After G5's proof that the tests
       # left the checkout unchanged, so the checker that runs is the committed one.
+      # Docs kit C4 (issue #302): the kit's command, with this repository's plugin and its scenario coverage.
       - name: Docs Standard, the named tests passed in this run
-        run: node --disallow-code-generation-from-strings tools/verify/docs-evidence.ts --junit "$RUNNER_TEMP/node-tests.junit.xml"
+        run: node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts evidence --junit "$RUNNER_TEMP/node-tests.junit.xml"
 
   # .NET (#45 step 4): the reviewed SDK and packages under docs/security/dotnet-sdk-review.md C1-C9 and
   # nuget-mstest-sqlite-review.md 6.1-6.2. Every download is hash-checked before use; no setup-dotnet action; the

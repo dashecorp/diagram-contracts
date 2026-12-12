@@ -6,7 +6,7 @@ Copy the contents of this directory, including `.github`, into the new repositor
 2. Describe one user-visible interaction in [contracts](contracts/README.md). Add a success test and a rejection test for it.
 3. Put your real checks in `scripts/ci/check.sh`. Make the script exit unsuccessfully when a test fails or its intended test set is empty. The workflow fails until the script exists. The pinned secret scanner is included.
 4. Open a PR and confirm the single job named `check` runs the scan, docs checks and your tests. Require that job on the target branch in the repository settings. The workflow file supplies the check. Branch protection selects it.
-5. Use the [PR template](.github/pull_request_template.md) for the work record. Write significant design choices in an [ADR](docs/adr/template.md) and record who agreed in the [decision log](docs/decisions.md).
+5. Use the [PR template](.github/pull_request_template.md) for the work record. Write significant design choices in an [ADR](docs/adr/template.md) and record who agreed in the [decision log](docs/decisions-log.md).
 
 The workflow pins checkout and the scanner to the versions reviewed for this example. The adopting repository's owner selects runtime versions and approves tool changes there. [Scanner review](https://github.com/dashecorp/diagram-contracts/blob/8ef82995059331fbbe37d3185198dcb71385475c/docs/security/gitleaks-review.md)
 
@@ -15,14 +15,20 @@ The workflow pins checkout and the scanner to the versions reviewed for this exa
 Use Node 24 (the workflow pins 24.22.3). Node strips the types directly, so the checks need no
 compiler, package manager or install. Run `node tools/docs/selftest.ts` to see each broken fixture
 detected. Run `node tools/docs/<check>.ts` with one of these names to check your own docs.
-The checks themselves are the Docs Standard kit in `tools/docs-kit/`, copied from the example repository with one
-setting changed: the decision log is `docs/decisions.md`. `tools/docs/` holds the commands and what they hand the kit
-(the repository root, the generators, the contract reader). Each command first prints how many pages it read, and
+The checks themselves are the Docs Standard kit in `tools/docs-kit/` (version 0.1.0), copied byte for byte from the
+example repository with its manifest and lock: `node tools/docs-kit/docs-kit.ts lock check` checks the copy, and the
+kit's [README](tools/docs-kit/README.md) says how to update it. Its lock keeps `"commit": null` because the starter
+copy is written from the canonical copy in the same commit of the example repository, so there is no other commit to
+pin; when you copy the starter into a new repository, set `commit` to the example repository's commit you copied it
+from, as the kit's README says. The decision log is `docs/decisions-log.md`, where the
+kit reads it. `tools/docs/` holds the commands and what they hand the kit (the repository root, the generators, the
+contract reader). Each command first prints how many pages it read, and
 fails when the page set matches no page. To read other pages than `docs/` and the
 root README, add a `docs-kit.config.json` at the root (see `tools/docs-kit/config.ts`). The kit also holds the Docs
 Standard's own rules (`tools/docs-kit/standard.ts`, with its plugin hooks in `tools/docs-kit/plugin.ts`), its pull
-request scope check (`scope.ts`), its evidence step (`evidence.ts`) and its guide runner (`guides.ts`); the starter
-has no command for them yet. A config with a `standard` section gives every key in it, and the guide runner runs only
+request scope check (`scope.ts`), its evidence step (`evidence.ts`) and its guide runner (`guides.ts`); its one
+command, `tools/docs-kit/docs-kit.ts`, runs them once the root has a `docs-kit.config.json` with a `standard` section
+(see the kit's README). A config with a `standard` section gives every key in it, and the guide runner runs only
 the scripts its `run` list names, each as `{ "program": "node", "script": "<path>" }`.
 
 | Check | What it reads |

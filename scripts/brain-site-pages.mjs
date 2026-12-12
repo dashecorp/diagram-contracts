@@ -1218,7 +1218,7 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
 
   // A current page's Evidence: this site run's results only. The Docs Standard count comes from the verify report;
   // a contract's gate status from the Contracts section of the same run. The tests and guide steps that CI's Tests
-  // step and tools/verify/docs-evidence.ts hold the page to do not run here, so they are named as not recorded.
+  // step and the docs kit's evidence step hold the page to do not run here, so they are named as not recorded.
   const evidence = (doc, page) => {
     const parts = [docsPassed
       ? `the Docs Standard check passed on all ${result.docs.pages} pages, this page's \`status: current\` included (\`tools/verify/all.ts\` in job \`${VERIFY_JOB}\`, step "${VERIFY_STEP}")`
@@ -1231,7 +1231,7 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
       ...(markers.get(doc.file) ? [plural(markers.get(doc.file), 'verified-by marker')] : []),
     ];
     if (pending.length) {
-      parts.push(`its ${pending.join(', ')}: not recorded in this run (ci.yml's Tests step runs these and \`tools/verify/docs-evidence.ts\` checks that they passed; this site run does neither)`);
+      parts.push(`its ${pending.join(', ')}: not recorded in this run (ci.yml's Tests step runs these and \`tools/docs-kit/docs-kit.ts evidence\` checks that they passed; this site run does neither)`);
     }
     // The rule ids `enforced_by` names (anything but a `<file> > <title>` test): the gates check them in CI, and this
     // row does not tell which of them this site run's verify report covers, so none is claimed.

@@ -218,7 +218,7 @@ test('slice 3b: a step that writes into the checkout is caught by ci.yml\'s clea
   const at = (text: string) => ci.indexOf(text)
   assert.ok(at('      - name: Tests\n') > 0)
   assert.ok(at('      - name: Tests\n') < at('git_clean diff --exit-code'))
-  assert.ok(at('test -z "$status"') < at('tools/verify/docs-evidence.ts --junit'))
+  assert.ok(at('test -z "$status"') < at('tools/docs-kit/docs-kit.ts evidence --junit'))
 })
 
 /** This process's environment without node:test's own variables, so a nested `node --test` uses its reporters. */

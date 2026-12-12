@@ -142,9 +142,11 @@ export type DocsCommand = { repo: string; entry: string }
 
 /** Runs a check as a command. The arguments are read first, so misuse exits 2 whatever the pages (review of PR #297,
  * L-c). Then, before the check (and before `--json`), it fails (exit 1) when the repository's page set matches no page
- * and the config does not allow that, so a missing config or a wrong root cannot pass by checking nothing. */
-export function runDocsCheck({ repo, entry }: DocsCommand, { label, rule, summary, writable, json, pages, pageSet, check }: DocsCheck): void {
-  const args = process.argv.slice(2)
+ * and the config does not allow that, so a missing config or a wrong root cannot pass by checking nothing. `args` are
+ * the command's own arguments: the process's by default, none when the kit's `report` command runs the check (build
+ * step C4, issue #302). */
+export function runDocsCheck({ repo, entry }: DocsCommand, { label, rule, summary, writable, json, pages, pageSet, check }: DocsCheck,
+  args: readonly string[] = process.argv.slice(2)): void {
   const asJson = json !== undefined && args.length === 1 && args[0] === '--json'
   const fail = args.length === 1 && args[0] === '--fail'
   const write = writable === true && args.length === 1 && args[0] === '--write'
