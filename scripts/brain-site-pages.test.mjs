@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runGate } from '../brain-site/lib/content-gate.mjs';
 import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
-import { cell, evidenceSection, interactionLines, parseVerify, withoutClicks, writePages } from './brain-site-pages.mjs';
+import { cell, evidenceSection, interactionLines, parseVerify, statusBadge, VERIFY_JOB, VERIFY_STEP, withoutClicks, writePages } from './brain-site-pages.mjs';
+import { decisionTests, docsInventory, standardPages } from '../tools/verify/docs-standard.ts';
+
+const relativePath = (from, to) => posix.relative(posix.dirname(from), to).split('/')
+  .map((part) => encodeURIComponent(part).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
@@ -266,7 +270,7 @@ const VERIFY = [
   'design vs code: dotnet events 26/26 edges built',
   'design vs code: dotnet data 12/12 edges built',
   'DOTNET: 0 violation(s); PARITY: 0 violation(s)',
-  'DOCS: 0 violation(s) in 64 page(s)',
+  `DOCS: 0 violation(s) in ${standardPages(ROOT).length} page(s)`,
   // tools/verify/not-built.ts, appended by the site workflow.
   'design vs code: lending-components not built: patron --> dailysheet',
   'design vs code: dotnet lending-components not built: patron --> dailysheet',
@@ -295,12 +299,16 @@ function contractsFixture(t, verify = VERIFY, flows = FLOWS) {
   const f = fixture(t);
   for (const path of ['docs/architecture', 'tools/verify/g1-modules.ts', 'tools/verify/g2-layers.ts', 'tools/verify/g3-events.ts',
     'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts', 'tools/verify/engine/containers.ts',
-    'apps/node/test/flows', 'apps/dotnet/tests/Library.Tests/Flows']) {
+    'apps/node/test/flows', 'apps/dotnet/tests/Library.Tests/Flows',
+    // The Docs section, built with the Contracts section: the pages the Docs Standard covers and its root-page config.
+    'docs', 'README.md', 'PRINCIPLES.md', 'tools/verify/config/docs-standard.json']) {
     cpSync(join(ROOT, path), join(f.root, path), { recursive: true });
   }
   const options = { contracts: { verify, flows, runUrl: RUN } };
   return { ...f, options, generate: () => writePages(f.root, f.out, COMMIT, options) };
 }
+const markdownTree = (folder) => readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
+  ? markdownTree(posix.join(folder, entry.name)) : entry.name.endsWith('.md') ? [posix.join(folder, entry.name)] : []));
 const fenceLine = (file) => readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n').split('\n')
   .flatMap((line, index) => (line === '```mermaid' ? [index + 1] : []));
 
@@ -723,18 +731,20 @@ test('a record that links to docs/architecture/README.md is listed as citing the
   assert.ok(f.page('records/diagrams-are-the-contract.md').includes(`(${BLOB}/docs/architecture/README.md#c4-level-2-containers)`));
 });
 
-test('the section stays out of the map: the home page gains one link, every other brain page is unchanged', (t) => {
+test('the sections stay out of the map: the home page gains one link to each, every other brain page is unchanged', (t) => {
   const plain = fixture(t);
   const withContracts = contractsFixture(t);
   const before = plain.generate();
   const after = withContracts.generate();
-  assert.deepEqual(after.filter((file) => !file.startsWith('contracts/')), before);
+  assert.deepEqual(after.filter((file) => !file.startsWith('contracts/') && !file.startsWith('docs/')), before);
   for (const file of before.filter((p) => p !== 'MAP.md')) assert.equal(withContracts.page(file), plain.page(file), file);
   const home = withContracts.page('MAP.md');
   const line = home.split('\n').find((l) => l.includes('](contracts/index.md)'));
+  const docsLine = home.split('\n').find((l) => l.includes('](docs/index.md)'));
   assert.ok(line);
-  assert.equal(home.replace(`${line}\n\n`, ''), plain.page('MAP.md'));
-  assert.doesNotMatch(home.replace(line, ''), /\]\(contracts\//);
+  assert.ok(docsLine);
+  assert.equal(home.replace(`${line}\n\n`, '').replace(`${docsLine}\n\n`, ''), plain.page('MAP.md'));
+  assert.doesNotMatch(home.replace(line, '').replace(docsLine, ''), /\]\((?:contracts|docs)\//);
   assert.equal([...home.matchAll(/^- \[/gm)].length, 11);
 });
 
@@ -883,7 +893,8 @@ for (const [name, contracts, error] of [
   ['a summary count without its violation lines', { verify: VERIFY.replace('G3: 0 violation(s)', 'G3: 1 violation(s)'), runUrl: RUN }, /the summary counts 1 G3 violation\(s\), but the report lists 0/],
   ['no Docs Standard count', { verify: VERIFY.replace(/^DOCS: .*$/m, ''), runUrl: RUN }, /no DOCS count/],
   ['a second Docs Standard count', { verify: `${VERIFY}\nDOCS: 0 violation(s) in 64 page(s)`, runUrl: RUN }, /two DOCS counts/],
-  ['a malformed Docs Standard count', { verify: VERIFY.replace('in 64 page(s)', 'in 0 page(s)'), runUrl: RUN }, /a malformed summary line: "DOCS: /],
+  ['a malformed Docs Standard count', { verify: VERIFY.replace(/in [0-9]+ page\(s\)/, 'in 0 page(s)'), runUrl: RUN }, /a malformed summary line: "DOCS: /],
+  ['a Docs Standard count over other pages', { verify: VERIFY.replace(/in [0-9]+ page\(s\)/, 'in 9999 page(s)'), runUrl: RUN }, /its Docs Standard check covered 9999 pages; the Docs Standard covers [0-9]+ at this commit/],
   ['a Docs Standard line the count does not include', { verify: `${VERIFY}\nDOCS docs/x.md:1: no front matter: add title, kind, status and owner`, runUrl: RUN }, /the DOCS count is 0, but the report lists 1 DOCS line/],
   ['a malformed Docs Standard line', { verify: `${VERIFY}\nDOCS docs/x.md: no line`, runUrl: RUN }, /a malformed violation line: "DOCS /],
   ['two inventory lines', { verify: `${VERIFY}\ncontracts: 13 parsed`, runUrl: RUN }, /2 "contracts:" lines/],
@@ -951,8 +962,10 @@ test('through the site kit content gate, the contract pages carry their own tag 
   assert.ok(modules.includes(`Diagram source: \`docs/architecture/modules.md\`, line ${second} at revision \`${COMMIT}\``));
   assert.match(readFileSync(join(out, 'records/sqlite-pins.md'), 'utf8'), /^---\ntitle: .*\ntags: \["records"\]\n---\n/);
   const list = Object.values(JSON.parse(readFileSync(join(diagrams, 'diagrams.json'), 'utf8')).diagrams);
-  assert.equal(list.filter(({ file }) => file.startsWith('docs/architecture/')).length, 13);
-  assert.equal(files.length, 37);
+  // Each mermaid diagram of docs/architecture/ once: the contract pages and the Docs pages draw the same diagrams.
+  const architecture = markdownTree('docs/architecture').flatMap((file) => fenceLine(file).map((line) => `${file}:${line}`));
+  assert.deepEqual(list.filter(({ file }) => file.startsWith('docs/architecture/')).map(({ file, line }) => `${file}:${line}`).sort(), architecture.sort());
+  assert.equal(files.length, 37 + standardPages(ROOT).length + 1);
   const containers = readFileSync(join(out, 'contracts/containers.md'), 'utf8');
   assert.match(containers, /^---\ntitle: "C4 level 2: containers"\ntags: \["contracts"\]\n---\n/);
   assert.ok(containers.includes(`Diagram source: \`docs/architecture/README.md\`, line ${fenceLine('docs/architecture/README.md')[1]} at revision \`${COMMIT}\``));
@@ -1032,4 +1045,278 @@ test('site.yml runs the C# tests and C# G5 with ci.yml\'s dotnet steps, pins and
   assert.ok(stepOf(site, 'Flows (G5, C#), with the per-flow report').includes('tools/verify/flows.ts --logs "$RUNNER_TEMP/tmp/library-flow-logs" --app dotnet=full --report'));
   // The page step gets both apps' reports.
   assert.ok(workflowJob('site.yml', 'gather').some((line) => line.includes('--flows "$RUNNER_TEMP/verify/flows.txt" --flows "$RUNNER_TEMP/verify/flows-dotnet.txt"')));
+});
+
+// The Docs section (issue #292): built with the Contracts section from the same verify report and run.
+const docsOf = (f) => docsInventory(f.root);
+// The page's own Evidence row: in its facts table, not a row of the doc's text below it.
+const evidenceRow = (page) => {
+  const lines = page.split('\n');
+  const facts = lines.slice(lines.indexOf('| Fact | Value |'), lines.findIndex((line) => line.startsWith('| CI run | ')));
+  return facts.find((line) => line.startsWith('| Evidence | '));
+};
+const docPageOf = (file) => (file.startsWith('docs/') ? file : `docs/${file}`);
+const setStatus = (f, file, from, to) => {
+  const path = join(f.root, file);
+  const text = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(text.includes(`\nstatus: ${from}\n`), file);
+  writeFileSync(path, text.replace(`\nstatus: ${from}\n`, `\nstatus: ${to}\n`));
+};
+
+test('the Docs section has one page per page the Docs Standard covers, each badge its status as all.ts reads it', (t) => {
+  const f = contractsFixture(t);
+  const files = f.generate();
+  const docs = docsOf(f);
+  assert.deepEqual(docs.map(({ file }) => file), standardPages(f.root));
+  assert.deepEqual(files.filter((file) => file.startsWith('docs/')).sort(), [...docs.map(({ file }) => docPageOf(file)), 'docs/index.md'].sort());
+  for (const { file, title, status, kind } of docs) {
+    const page = f.page(docPageOf(file));
+    // The title is the doc's own first H1, or the front matter's title when it has none.
+    const lines = page.split('\n');
+    const text = readFileSync(join(f.root, file), 'utf8').replace(/\r\n/g, '\n');
+    const own = text.split('\n').find((line) => /^# /.test(line));
+    assert.equal(lines[2], own ?? `# ${title}`, file);
+    assert.equal(lines[4], statusBadge(status), file);
+    assert.ok(page.includes(`| Kind | ${kind} |`), file);
+    assert.ok(page.includes(`| Status | ${status} |`), file);
+    assert.ok(page.includes(`| Source | [\`${file}\`](${BLOB}/${file}) at \`${COMMIT}\` |`), file);
+  }
+  // The root README's keys come from the Docs Standard's config, as all.ts reads them.
+  const config = JSON.parse(readFileSync(join(ROOT, 'tools/verify/config/docs-standard.json'), 'utf8'));
+  assert.ok(f.page('docs/README.md').includes(statusBadge(config.pages['README.md'].status)));
+  const index = f.page('docs/index.md');
+  const counts = (pages) => ['current', 'draft', 'superseded', 'historical']
+    .map((status) => `${pages.filter((d) => d.status === status).length}\u00a0${status}`).join(' · ');
+  const contracts = docs.filter((d) => d.kind === 'contract');
+  assert.ok(index.includes(`| **All (${docs.length})** | ${counts(docs)} |`));
+  assert.ok(index.includes(`| [Contracts](#contracts) (${contracts.length}) | ${counts(contracts)} |`));
+  for (const { file } of docs) assert.ok(index.includes(`](${relativePath('docs/index.md', docPageOf(file))})`), file);
+});
+
+test('a status change in the front matter changes the badge; nothing on a page is set by hand', (t) => {
+  const f = contractsFixture(t);
+  setStatus(f, 'docs/brain-site.md', 'draft', 'historical');
+  f.generate();
+  const page = f.page('docs/brain-site.md');
+  assert.ok(page.includes(`\n${statusBadge('historical')}\n\n> Historical: kept as a record of its time and not kept up to date`));
+  assert.equal(evidenceRow(page), undefined);
+  assert.ok(f.page('docs/index.md').includes(`### Guides, historical\n\n| Status | Document |\n|---|---|\n| ${statusBadge('historical')} | [Diagram Contracts Brain site](brain-site.md) |`));
+});
+
+test('a current page names this run and only what passed in it; what only ci.yml runs is not recorded in this run', (t) => {
+  const f = contractsFixture(t);
+  // The test files the verified-by markers name: a marker counts only when its test is there.
+  cpSync(join(ROOT, 'tools/verify'), join(f.root, 'tools/verify'), { recursive: true });
+  f.generate();
+  const pages = standardPages(f.root).length;
+  const passed = `[123](${RUN}): the Docs Standard check passed on all ${pages} pages, this page's \`status: current\` included (\`tools/verify/all.ts\` in job \`${VERIFY_JOB}\`, step "${VERIFY_STEP}")`;
+  for (const { file, status } of docsOf(f)) {
+    const page = f.page(docPageOf(file));
+    const evidence = evidenceRow(page);
+    assert.equal(Boolean(evidence), status === 'current', file);
+    if (!evidence) continue;
+    assert.ok(evidence.startsWith(`| Evidence | ${cell(passed)}`), file);
+    // A test, guide step or marker is never shown as passed here: this run does not run them.
+    assert.doesNotMatch(evidence.replace(/the Docs Standard check passed/, ''), /\b(?:tests?|steps?|markers?)\b[^;]*\bpassed in\b/, file);
+  }
+  const guide = evidenceRow(f.page('docs/README.md'));
+  assert.match(guide, /its [0-9]+ guide steps?: not recorded in this run \(ci\.yml's Tests step runs these/);
+  const reference = evidenceRow(f.page('docs/verification/README.md'));
+  assert.match(reference, /verified-by markers?: not recorded in this run/);
+  // A current contract's Evidence carries its Contracts page's Status from the same run, and links that page.
+  const modules = f.page('docs/architecture/modules.md');
+  assert.ok(modules.includes('its contract: Enforced: G1 0 violations, DOTNET 0 violations in this run ([Contracts page](../../contracts/modules.md))'));
+  assert.ok(f.page('docs/architecture/flows/place-on-hold.md').includes(`its contract: Node: G5 passed in [this run](${RUN})`));
+  assert.ok(f.page('docs/architecture/flows/cancel-hold.md').includes('| Contracts page | [cancel-hold](../../../contracts/flows/cancel-hold.md), with its gate results in this run |'));
+});
+
+test('with Docs Standard violations in the report, no page says its status is held', (t) => {
+  const verify = VERIFY.replace(/^DOCS: 0 violation\(s\)/m, 'DOCS docs/x.md:1: no front matter: add title, kind, status and owner\nDOCS: 1 violation(s)');
+  const f = contractsFixture(t, verify);
+  f.generate();
+  const evidence = evidenceRow(f.page('docs/README.md'));
+  assert.ok(evidence.includes('the Docs Standard check reported 1 violation in this run, so this run does not hold this page\'s status'));
+  assert.doesNotMatch(evidence, /check passed/);
+  assert.match(f.page('docs/index.md'), /the Docs Standard check reported 1 violation\./);
+});
+
+test('a superseded page says so under its badge and links its successor', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const adr = f.page('docs/adr/0007-apps-per-language.md');
+  assert.ok(adr.includes(`${statusBadge('superseded')}\n\n> Superseded: kept as a record; it no longer describes the repository. Its successor: D54 in the [decisions log](../decisions-log.md).`));
+  assert.ok(adr.includes('| Successor | D54 in the [decisions log](../decisions-log.md) |'));
+  // A successor that is a doc links its page; an ADR number links that ADR's page.
+  const text = readFileSync(join(f.root, 'docs/adr/0007-apps-per-language.md'), 'utf8').replace(/\r\n/g, '\n');
+  writeFileSync(join(f.root, 'docs/adr/0007-apps-per-language.md'), text.replace('superseded_by: D54', 'superseded_by: [0006, docs/runtime.md]'));
+  const g = { ...f, out: join(f.root, 'pages-2') };
+  writePages(f.root, g.out, COMMIT, f.options);
+  const again = readFileSync(join(g.out, 'docs/adr/0007-apps-per-language.md'), 'utf8');
+  assert.match(again, /Its successor: ADR 0006, \[[^\]]+\]\(0006-[a-z0-9-]+\.md\), \[Event delivery and persistence \(Node\)\]\(\.\.\/runtime\.md\)\./);
+});
+
+
+test('a doc page drops front matter, its H1, HTML comments and empty anchors, and keeps code as written', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(join(f.root, 'docs/zz-test.md'), [
+    '---', 'title: A test page', 'kind: working-paper', 'status: historical', 'owner: lead', '---', '',
+    '# The page heading', '', 'Prose <!-- verified-by: x.test.ts > y --> with a marker.', '',
+    '<a name="old-anchor"></a>', '## Section', '', 'Keep `<!-- in code -->` and [a doc](runtime.md).', '',
+    '```text', '<!-- in a fence -->', '```', '',
+  ].join('\n'));
+  const verify = VERIFY.replace(/in [0-9]+ page\(s\)/, `in ${standardPages(f.root).length} page(s)`);
+  writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify } });
+  const page = f.page('docs/zz-test.md');
+  // The doc's own H1 is the page's title, once; the front matter's title is not used when the doc has one.
+  assert.ok(page.startsWith(`${NAV}\n\n# The page heading\n\n${statusBadge('historical')}\n`));
+  assert.equal(page.split('\n').filter((line) => line === '# The page heading').length, 1);
+  assert.doesNotMatch(page, /A test page|verified-by|old-anchor|^title:/m);
+  assert.ok(page.includes('Prose  with a marker.'));
+  assert.ok(page.includes('Keep `<!-- in code -->` and [a doc](runtime.md).'));
+  assert.ok(page.includes('```text\n<!-- in a fence -->\n```'));
+});
+
+test('a doc diagram the kit refuses is linked on GitHub, not drawn; a drawn one names its file and line', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(join(f.root, 'docs/zz-diagrams.md'), [
+    '---', 'title: Diagrams', 'kind: working-paper', 'status: historical', 'owner: lead', '---', '', '# Diagrams', '',
+    '```mermaid', 'flowchart LR', '  a --> b', '  click a "https://example.com"', '```', '',
+    '```mermaid', 'flowchart LR', '  c --> d', '```', '',
+  ].join('\n'));
+  const verify = VERIFY.replace(/in [0-9]+ page\(s\)/, `in ${standardPages(f.root).length} page(s)`);
+  writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify } });
+  const page = f.page('docs/zz-diagrams.md');
+  assert.ok(page.includes(`*This diagram is not drawn on this site, because the site kit refuses it. [Shown on GitHub](${BLOB}/docs/zz-diagrams.md#L10).*`));
+  assert.doesNotMatch(page, /click a/);
+  assert.ok(page.includes('<!-- diagram-source: docs/zz-diagrams.md#L16 -->\n```mermaid\nflowchart LR\n  c --> d\n```'));
+});
+
+test('through the site kit content gate, the Docs pages carry their own tag and name their file in each caption', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const site = JSON.parse(readFileSync(join(ROOT, 'brain-site/site.json'), 'utf8'));
+  const allow = JSON.parse(readFileSync(join(ROOT, 'brain-site/folders.json'), 'utf8'));
+  const out = join(f.root, 'content');
+  runGate(f.out, out, allow, { site, diagramsDir: join(f.root, 'diagrams'), revision: COMMIT });
+  const index = readFileSync(join(out, 'docs/index.md'), 'utf8');
+  assert.match(index, /^---\ntitle: "Docs"\ntags: \["docs"\]\n---\n/);
+  const storming = readFileSync(join(out, 'docs/domain/event-storming.md'), 'utf8');
+  const lines = fenceLine('docs/domain/event-storming.md');
+  assert.ok(lines.length > 0);
+  for (const line of lines) {
+    assert.ok(storming.includes(`Diagram source: \`docs/domain/event-storming.md\`, line ${line} at revision \`${COMMIT}\``), `line ${line}`);
+  }
+  // No HTML comment of a doc reaches the site as text.
+  for (const { file } of docsOf(f)) assert.doesNotMatch(readFileSync(join(out, docPageOf(file)), 'utf8'), /&lt;!--/, file);
+});
+
+test('every Docs page has the public navigation and every relative link reaches a generated page', (t) => {
+  const f = contractsFixture(t);
+  const files = f.generate();
+  const pages = new Set(files);
+  for (const file of files.filter((p) => p.startsWith('docs/'))) {
+    const page = f.page(file);
+    assert.ok(page.startsWith(`${NAV}\n\n# `), file);
+    // Links in prose only: code spans and fenced blocks are text.
+    let fence = false;
+    const prose = [];
+    for (const line of page.split('\n')) {
+      if (/^ {0,3}(?:```|~~~)/.test(line)) fence = !fence;
+      else if (!fence) prose.push(line.replace(/(`+)[^`]*?\1/g, ''));
+    }
+    for (const [, target] of prose.join('\n').matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^https:\/\//.test(target) || target.startsWith('#')) continue;
+      assert.doesNotMatch(target, /^[a-z][a-z0-9+.-]*:/i, `${file}: ${target}`);
+      const [path] = target.split('#');
+      const resolved = posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(path)));
+      assert.ok(pages.has(resolved), `${file}: ${target}`);
+    }
+  }
+});
+
+test('site.yml writes the verify report the Docs Evidence names: all.ts in the named step of contracts-verify, passed to the page step', () => {
+  const verify = workflowJob('site.yml', VERIFY_JOB);
+  const step = stepOf(verify, VERIFY_STEP);
+  assert.ok(step.includes('node --disallow-code-generation-from-strings tools/verify/all.ts | tee "$RUNNER_TEMP/verify/verify.txt"'));
+  assert.ok(workflowJob('site.yml', 'gather').some((line) => line.includes('node scripts/brain-site-pages.mjs') && line.includes('--contracts --verify "$RUNNER_TEMP/verify/verify.txt"')));
+});
+
+// Review of PR #293: every "not recorded in this run" clause and every refusal of the Docs guard has a test.
+test('Evidence says the tests and rule ids enforced_by names, and a generator check other than the Docs Standard, are not recorded in this run', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const tests = decisionTests(f.root).filter(({ doc }) => doc === 'docs/adr/0001-modular-monolith.md').length;
+  assert.ok(tests > 0);
+  const adr = evidenceRow(f.page('docs/adr/0001-modular-monolith.md'));
+  assert.ok(adr.includes(`its ${tests} tests named in \`enforced_by\`: not recorded in this run (ci.yml's Tests step runs these and \`tools/verify/docs-evidence.ts\` checks that they passed; this site run does neither)`), adr);
+  // Rule ids: ADR 0008 names only rules.
+  const rules = docsInventory(f.root).find(({ file }) => file === 'docs/adr/0008-dotnet-port-layout.md').enforcedBy;
+  assert.ok(rules.length > 0 && rules.every((rule) => !rule.includes(' > ')));
+  assert.ok(evidenceRow(f.page('docs/adr/0008-dotnet-port-layout.md')).includes(`its ${rules.length} rule ids named in \`enforced_by\`: checked by the gates in CI, not recorded in this run`));
+  assert.ok(adr.includes('rule ids named in `enforced_by`: checked by the gates in CI, not recorded in this run'));
+  // A generator whose check only ci.yml runs; the Docs Standard's own check is the count that passed above.
+  const config = JSON.parse(readFileSync(join(ROOT, 'tools/verify/config/docs-standard.json'), 'utf8'));
+  assert.ok(evidenceRow(f.page('docs/repo-map.md')).includes(`its generator's check (\`${config.generators['tools/verify/repo-map.ts'].check}\`): not recorded in this run (ci.yml runs it)`));
+  assert.doesNotMatch(evidenceRow(f.page('docs/code-standards.md')), /generator's check/);
+});
+
+const withCount = (f, delta = 0) => VERIFY.replace(/in [0-9]+ page\(s\)/, `in ${standardPages(f.root).length + delta} page(s)`);
+const rewriteDoc = (f, file, change) => {
+  const path = join(f.root, file);
+  writeFileSync(path, change(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')));
+};
+for (const [name, change, error] of [
+  ['an unknown kind', (f) => rewriteDoc(f, 'docs/brain-site.md', (text) => text.replace('\nkind: guide\n', '\nkind: manual\n')), /docs\/brain-site\.md: the Docs Standard reads the kind "manual"/],
+  ['an unknown status', (f) => rewriteDoc(f, 'docs/brain-site.md', (text) => text.replace('\nstatus: draft\n', '\nstatus: stale\n')), /docs\/brain-site\.md: the Docs Standard reads the status "stale"/],
+  ['a page without front matter', (f) => rewriteDoc(f, 'docs/brain-site.md', (text) => text.slice(text.indexOf('\n---\n', 4) + 5)), /the Docs Standard reads no front matter for docs\/brain-site\.md/],
+  ['two docs on one site page', (f) => writeFileSync(join(f.root, 'docs/README.md'), '---\ntitle: Docs readme\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [docs]\n---\n\n# Docs readme\n'), /README\.md: its Docs page docs\/README\.md is already taken/],
+]) {
+  test(`the Docs section with ${name} fails before any page is written`, (t) => {
+    const f = contractsFixture(t);
+    change(f);
+    assert.throws(() => writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify: withCount(f) } }), error);
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+for (const delta of [-1, 1]) {
+  test(`a verify report whose Docs Standard count is ${delta > 0 ? 'one more' : 'one fewer'} than the covered pages is refused`, (t) => {
+    const f = contractsFixture(t);
+    const n = standardPages(f.root).length;
+    assert.throws(() => writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify: withCount(f, delta) } }),
+      new RegExp(`its Docs Standard check covered ${n + delta} pages; the Docs Standard covers ${n} at this commit`));
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test('a <br> and a <details> block become Markdown with the same content; in code they stay as written', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(join(f.root, 'docs/zz-html.md'), [
+    '---', 'title: HTML', 'kind: working-paper', 'status: historical', 'owner: lead', '---', '', '# HTML', '',
+    '| Id | Decision |', '|---|---|', '| D1 | One thing<br>**Superseded by D2** |', '', 'Keep `<br>` in code.', '',
+    '<details>', '<summary>.NET / Library</summary>', '', '- one file', '- another file', '', '</details>', '',
+    '```html', '<details><br></details>', '```', '',
+  ].join('\n'));
+  writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify: withCount(f) } });
+  const page = f.page('docs/zz-html.md');
+  assert.ok(page.includes('| D1 | One thing · **Superseded by D2** |'));
+  assert.ok(page.includes('Keep `<br>` in code.'));
+  assert.ok(page.includes('**.NET / Library**\n\n- one file\n- another file'));
+  assert.ok(page.includes('```html\n<details><br></details>\n```'));
+  assert.doesNotMatch(page.replace(/```html\n[^`]*```/, '').replace(/`<br>`/, ''), /<\/?(?:details|summary|br)\b/);
+  // The real docs: the decisions log's superseded rows and the repository map's file lists.
+  const log = f.page('docs/decisions-log.md');
+  assert.match(log, /\| D23 \| Three ports under one set of diagrams · \*\*Superseded in part by D54 \(Java\)\*\* \|/);
+  assert.match(log, /\| D54 \| How a peer review's six points enter the plan · \*\*Supersedes D23, D26, 0007 \(Java\)\*\* \|/);
+  const map = f.page('docs/repo-map.md');
+  assert.ok(map.includes('**.NET / Library.Catalogue**'));
+  assert.doesNotMatch(map, /<\/?(?:details|summary)>/);
+});
+
+test('a page takes its title from the doc\'s own H1 where it says more than the front matter', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  assert.equal(docsInventory(f.root).find(({ file }) => file === 'docs/runtime.md').title, 'Event delivery and persistence');
+  assert.ok(f.page('docs/runtime.md').startsWith(`${NAV}\n\n# Event delivery and persistence (Node)\n`));
+  assert.ok(f.page('docs/index.md').includes('[Event delivery and persistence (Node)](runtime.md)'));
 });
