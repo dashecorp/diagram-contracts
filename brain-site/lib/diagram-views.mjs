@@ -1,7 +1,7 @@
 // Turn Quartz's adjacent light/dark images into a scrollable card and a native full-size popover.
 // Run on the built HTML, before csp.mjs. Quartz has already resolved each asset under the site's base path.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { htmlFiles } from './csp.mjs';
 import { DIAGRAM_DIR } from './diagrams.mjs';
@@ -25,7 +25,17 @@ export function startsAtRight(svg) {
   return right >= left + 3;
 }
 
-export function diagramViews(html, readDiagram) {
+const tableStyle = 'table-hints.css';
+
+export function diagramViews(html, readDiagram, tableStyleHref = tableStyle) {
+  // Match Quartz's unadorned table wrapper only. The table and its headers stay native.
+  const withTables = html.replace(/<div class="table-container">(?=\s*<table[\s>])/g,
+    '<div class="table-container" role="region" aria-label="Table" tabindex="0">' +
+    '<div class="table-overflow"><span class="table-hint">Scroll sideways</span></div>');
+  const link = `<link rel="stylesheet" href="${tableStyleHref}"/>`;
+  if (withTables !== html) {
+    html = withTables.includes(link) ? withTables : withTables.replace('</head>', link + '</head>');
+  }
   let count = 0;
   return html.replace(pair, (_, light, _path, hash, _tag, bucket, dark) => {
     const id = `diagram-reader-${hash}-${++count}`;
@@ -51,10 +61,12 @@ export function diagramViews(html, readDiagram) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (!process.argv[2]) throw new Error('Usage: node diagram-views.mjs <built site folder>');
   const root = resolve(process.argv[2]);
+  const stylePath = join(root, tableStyle);
+  copyFileSync(new URL('../assets/' + tableStyle, import.meta.url), stylePath);
   const readDiagram = (hash) => readFileSync(join(root, DIAGRAM_DIR, `${hash}-light.svg`), 'utf8');
   for (const file of htmlFiles(root)) {
     const before = readFileSync(file, 'utf8');
-    const after = diagramViews(before, readDiagram);
+    const after = diagramViews(before, readDiagram, relative(dirname(file), stylePath).split(sep).join('/'));
     if (after !== before) writeFileSync(file, after);
   }
 }
