@@ -29,8 +29,15 @@ function anchorsIn(lines: string[], visible: string[]): Set<string> {
     if (!heading && !setext) continue
     const label = heading ? line.slice(heading[0].length).replace(/[ \t]+#+[ \t]*$/, '').trim() : line.trim()
     // Heading links contribute their label, and HTML tags contribute no text. A lone < goes too: headingSlug drops it
-    // anyway, so the slug is the same, and no < can be left over (CodeQL js/incomplete-multi-character-sanitization).
-    const base = headingSlug(label.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<\/?[a-z][^>]*>|</gi, ''))
+    // anyway, so the slug is the same. After one pass no < is left, so the loop (the form CodeQL's
+    // js/incomplete-multi-character-sanitization accepts) never changes anything on a second pass.
+    let text = label.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    let previous: string
+    do {
+      previous = text
+      text = text.replace(/<\/?[a-z][^>]*>|</gi, '')
+    } while (text !== previous)
+    const base = headingSlug(text)
     let slug = base
     let suffix = nextSuffix.get(base) ?? 1
     while (headings.has(slug)) slug = `${base}-${suffix++}`
