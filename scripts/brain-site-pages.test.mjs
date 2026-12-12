@@ -1080,9 +1080,11 @@ test('the Docs section has one page per page the Docs Standard covers, each badg
   const config = JSON.parse(readFileSync(join(ROOT, 'tools/verify/config/docs-standard.json'), 'utf8'));
   assert.ok(f.page('docs/README.md').includes(statusBadge(config.pages['README.md'].status)));
   const index = f.page('docs/index.md');
-  const count = (kind, status) => docs.filter((d) => (!kind || d.kind === kind) && d.status === status).length;
-  assert.ok(index.includes(`| All | ${['current', 'draft', 'superseded', 'historical'].map((s) => count(null, s)).join(' | ')} | ${docs.length} |`));
-  assert.ok(index.includes(`| Contracts | ${['current', 'draft', 'superseded', 'historical'].map((s) => count('contract', s)).join(' | ')} |`));
+  const counts = (pages) => ['current', 'draft', 'superseded', 'historical']
+    .map((status) => `${pages.filter((d) => d.status === status).length}\u00a0${status}`).join(' · ');
+  const contracts = docs.filter((d) => d.kind === 'contract');
+  assert.ok(index.includes(`| **All (${docs.length})** | ${counts(docs)} |`));
+  assert.ok(index.includes(`| [Contracts](#contracts) (${contracts.length}) | ${counts(contracts)} |`));
   for (const { file } of docs) assert.ok(index.includes(`](${relativePath('docs/index.md', docPageOf(file))})`), file);
 });
 
@@ -1091,9 +1093,9 @@ test('a status change in the front matter changes the badge; nothing on a page i
   setStatus(f, 'docs/brain-site.md', 'draft', 'historical');
   f.generate();
   const page = f.page('docs/brain-site.md');
-  assert.ok(page.includes(`\n${statusBadge('historical')}\n\nHistorical: kept as a record of its time and not kept up to date`));
+  assert.ok(page.includes(`\n${statusBadge('historical')}\n\n> Historical: kept as a record of its time and not kept up to date`));
   assert.equal(evidenceRow(page), undefined);
-  assert.match(f.page('docs/index.md'), /### Guides, historical\n\n\| Doc \| Status \| Source \|\n\|---\|---\|---\|\n\| \[Diagram Contracts Brain site\]\(brain-site\.md\)/);
+  assert.ok(f.page('docs/index.md').includes(`### Guides, historical\n\n| Status | Document |\n|---|---|\n| ${statusBadge('historical')} | [Diagram Contracts Brain site](brain-site.md) |`));
 });
 
 test('a current page names this run and only what passed in it; what only ci.yml runs is not recorded in this run', (t) => {
@@ -1137,7 +1139,7 @@ test('a superseded page says so under its badge and links its successor', (t) =>
   const f = contractsFixture(t);
   f.generate();
   const adr = f.page('docs/adr/0007-apps-per-language.md');
-  assert.ok(adr.includes(`${statusBadge('superseded')}\n\nSuperseded: kept as a record; it no longer describes the repository. Its successor: D54 in the [decisions log](../decisions-log.md).`));
+  assert.ok(adr.includes(`${statusBadge('superseded')}\n\n> Superseded: kept as a record; it no longer describes the repository. Its successor: D54 in the [decisions log](../decisions-log.md).`));
   assert.ok(adr.includes('| Successor | D54 in the [decisions log](../decisions-log.md) |'));
   // A successor that is a doc links its page; an ADR number links that ADR's page.
   const text = readFileSync(join(f.root, 'docs/adr/0007-apps-per-language.md'), 'utf8').replace(/\r\n/g, '\n');
