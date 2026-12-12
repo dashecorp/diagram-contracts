@@ -133,11 +133,11 @@ test('issue #298: the Docs Standard settings come from docs-kit.config.json, eac
       [[], 'standard must be an object'],
     ] as const) {
       writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['README.md'] }, standard }))
-      assert.throws(() => kitConfig(root), { message: `${CONFIG_FILE}: ${message}` })
+      assert.equal(configError(root), `${CONFIG_FILE}: ${message}`)
     }
     // A key given twice is refused, not read as the last one.
     writeFileSync(path.join(root, CONFIG_FILE), '{"version": 1, "pages": {"include": ["README.md"]}, "version": 1}')
-    assert.throws(() => kitConfig(root), { message: `${CONFIG_FILE}: duplicate key: version` })
+    assert.equal(configError(root), `${CONFIG_FILE}: duplicate key: version`)
   })
 })
 
@@ -199,3 +199,13 @@ test('issue #298: the kit checks a whole repository loading no module outside it
     assert.match(refused.stderr, /refused file:\/\/\S+\/tools\/verify\/docs-standard\.ts/)
   })
 })
+
+/** The message kitConfig throws for the folder's config file; empty when it throws none. */
+function configError(root: string): string {
+  try {
+    kitConfig(root)
+    return ''
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}
