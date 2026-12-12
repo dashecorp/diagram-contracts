@@ -28,10 +28,10 @@ export function startsAtRight(svg) {
 const tableStyle = 'table-hints.css';
 
 export function diagramViews(html, readDiagram, tableStyleHref = tableStyle) {
-  // Match Quartz's unadorned table wrapper only. The table and its headers stay native.
+  // The visible overflow hint owns the tab stop, even in browsers that also focus scrollers.
   const withTables = html.replace(/<div class="table-container">(?=\s*<table[\s>])/g,
-    '<div class="table-container" role="region" aria-label="Table" tabindex="0">' +
-    '<div class="table-overflow"><span class="table-hint">Scroll sideways</span></div>');
+    '<div class="table-container" role="region" aria-label="Table" tabindex="-1">' +
+    '<div class="table-overflow"><span class="table-hint" tabindex="0">Scroll sideways</span></div>');
   const link = `<link rel="stylesheet" href="${tableStyleHref}"/>`;
   if (withTables !== html) {
     html = withTables.includes(link) ? withTables : withTables.replace('</head>', link + '</head>');

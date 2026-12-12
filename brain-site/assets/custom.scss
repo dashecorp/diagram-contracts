@@ -415,11 +415,7 @@ article .brain-diagram + p + pre:has(> code.language-mermaid) { margin-top: 0; }
   }
 }
 
-// Wider desktop layout (kit 1.4.6). On a desktop the left column held only the search box, so search moves above the
-// page and the main column takes that width. The page uses the window's width up to 110rem, so wide screens get no
-// empty margins. Text keeps its measure (40rem, the column it had at 1366px), centred in the column. Diagram cards,
-// tables and code blocks may use the whole column, about 1,030px at 1366px, centred on the same axis. Below 1200px
-// nothing changes.
+// Search sits above the reading column. Centre prose in that column and let wide blocks fill it.
 @media (min-width: 1200px) {
   .page {
     max-width: 110rem;
@@ -463,33 +459,22 @@ article .brain-diagram + p + pre:has(> code.language-mermaid) { margin-top: 0; }
   }
 
   .page article > :not(.markdown-rendered),
-  .page article > .markdown-rendered > :not(.table-container, pre, .brain-diagram) {
+  .page article > .markdown-rendered > * {
     max-width: 40rem;
     margin-inline: auto;
   }
 
-  // A table or code block is as wide as its content needs, at least the text measure, at most the column.
-  .page article > .markdown-rendered > :is(.table-container, pre) {
+  .page article > .markdown-rendered > .table-container {
     box-sizing: border-box;
-    width: fit-content;
-    min-width: min(100%, 40rem);
-    max-width: 100%;
-    margin-inline: auto;
   }
 
-  // A card is as wide as its drawing's width bucket (rounded up), at least the text measure, at most the column.
-  .page article .brain-diagram {
-    max-width: 40rem;
-    margin-inline: auto;
-  }
-
-  @for $step from 13 through 59 {
-    .page article .brain-diagram[data-width="#{$step * 50}"] {
-      max-width: min(100%, #{$step * 50 + 2}px);
-    }
-  }
-
-  .page article .brain-diagram:is([data-width="unknown"], [data-width="3000"]) {
-    max-width: 100%;
+  // A third cell in any row opts the whole table into the same width as diagrams and code.
+  .page article > .markdown-rendered > :is(
+    .table-container:has(> table > :is(thead, tbody, tfoot) > tr > :nth-child(3)),
+    .brain-diagram, pre
+  ) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
   }
 }
