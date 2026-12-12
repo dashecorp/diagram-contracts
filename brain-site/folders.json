@@ -1,4 +1,4 @@
 {
   "files": ["MAP.md", "README.md"],
-  "folders": ["records", "sources", "contracts"]
+  "folders": ["records", "sources", "contracts", "docs"]
 }
