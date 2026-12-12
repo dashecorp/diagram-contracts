@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "plugin": "tools/verify/docs-kit-plugin.ts",
   "pages": {
     "include": ["docs/**/*.md", "README.md"],
     "exclude": []

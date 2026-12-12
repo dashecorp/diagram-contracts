@@ -40,9 +40,12 @@ export function coverageTests(repo: string): ProvenTest[] {
   return holders.flatMap(({ doc, line }) => tests.map(({ file, title }) => ({ doc, line, file, title, coverage: true as const, extra: COVERAGE })))
 }
 
+/** The scenario coverage as the plugin's proven tests (the hook docs-kit-plugin.ts also sets for the kit's command). */
+export const COVERAGE_TESTS: NonNullable<DocsPlugin['provenTests']> = { label: 'scenario test(s)', ...COVERAGE, tests: coverageTests }
+
 /** This repository's plugin with the scenario coverage as its proven tests. */
 export function evidencePlugin(): DocsPlugin {
-  return { ...pilotPlugin(), provenTests: { label: 'scenario test(s)', ...COVERAGE, tests: coverageTests } }
+  return { ...pilotPlugin(), provenTests: COVERAGE_TESTS }
 }
 
 /** Each named test the report does not show as passed (a listed scenario test named as such). */

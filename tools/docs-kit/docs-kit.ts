@@ -1,0 +1,189 @@
+// Docs kit build step C4 (issue #302; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 and 5): the
+// kit's one command. Run it from the repository root, which holds docs-kit.config.json:
+//
+//   node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command> [options]
+//
+//   --version                    prints the kit's name and version
+//   check                        the Docs Standard rules; exit 1 on any finding
+//   report                       the six always-on checks, report-only
+//   scope --event <file>         a pull request's declared scope and the decisions log's append-only check
+//   evidence --junit <file>...   every test the docs name passed in node:test JUnit reports
+//   write                        pages the plugin writes whole, then stale generated blocks, written again
+//   lock print|check|write       the kit's lock and manifest (lock.ts); reads no config and loads no plugin
+//
+// Every command first prints the kit's name, version and the command. Exit 2 means misuse: unknown arguments, no
+// config file, or a config or plugin the kit refuses. What a repository owns comes from its config file (config.ts)
+// and, for code, from one plugin module the config's `plugin` key names (plugin.ts): a regular file under real folders
+// inside the repository, outside node_modules, .git and .github, which exports `docsPlugin()`. That module is the one
+// file outside the kit this command loads, and it loads it only for the commands that read the docs (not for `lock`
+// or `--version`). The import guard (import-guard.ts) allows exactly this one import(): every other import of every
+// kit file names a file in the kit or a node: built-in. Plain Node, no package (ADR 0002).
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import { CONFIG_FILE, entryKind, kitConfig, standardSettingsOf } from './config.ts'
+import { decisionsCheck } from './decisions.ts'
+import { diagramsCheck, UNRECOGNIZED_CONTRACT, type ContractReader } from './diagrams.ts'
+import { runDocsCheck, type DocsCheck } from './docs-check.ts'
+import { evidenceReport, repeatedOption } from './evidence.ts'
+import { freshnessCheck } from './freshness.ts'
+import { frontmatterCheck } from './frontmatter.ts'
+import { generatedBlocksCheck } from './generated-blocks.ts'
+import { linksCheck } from './links.ts'
+import { KIT_NAME, KIT_VERSION, lockPrint, lockReport, lockWrite } from './lock.ts'
+import { NO_PLUGIN, type DocsPlugin } from './plugin.ts'
+import { eventReport } from './scope.ts'
+import { docsReport, singleOption, writeWholePages } from './standard.ts'
+
+const KIT = import.meta.dirname
+const USAGE = [
+  'Usage: node <kit>/docs-kit.ts <command>, from the repository root',
+  '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> ...] | lock print|check|write',
+].join('\n')
+
+/** What a command prints and its exit code. */
+type Result = { lines: string[]; exitCode: number }
+
+/** A config or plugin the kit refuses: the command stops with exit 2 and this message. */
+class Refused extends Error {}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The repository's plugin: none when its config names no module; otherwise the module's `docsPlugin()`, over the
+ * empty plugin, so a plugin gives only the hooks it has. The module must be a regular file under real folders. */
+export async function loadPlugin(repo: string): Promise<DocsPlugin> {
+  const file = kitConfig(repo).plugin
+  if (file === undefined) return NO_PLUGIN
+  if (entryKind(repo, file) !== 'file') throw new Refused(`${CONFIG_FILE}: plugin ${file} is not a regular file under real folders`)
+  const pluginUrl = pathToFileURL(path.join(repo, file)).href
+  // The one import() of the kit whose specifier is not a literal (import-guard.ts, PLUGIN_IMPORT).
+  const module: unknown = await import(pluginUrl)
+  const factory = isObject(module) ? module.docsPlugin : undefined
+  if (typeof factory !== 'function') throw new Refused(`${file} must export a function docsPlugin()`)
+  const given: unknown = await factory()
+  const problem = pluginProblem(given)
+  if (problem) throw new Refused(`${file}: docsPlugin() ${problem}`)
+  return { ...NO_PLUGIN, ...given as Partial<DocsPlugin> }
+}
+
+/** Why a value is not a plugin the kit can use, or undefined. Only the shape is read; the hooks are the repository's
+ * own code and run as such. */
+export function pluginProblem(value: unknown): string | undefined {
+  if (!isObject(value)) return 'must return an object'
+  const known = ['ruleIds', 'checkers', 'generated', 'wholePages', 'contract', 'extraTests', 'checkerFiles', 'provenTests', 'contractReader']
+  const unknown = Object.keys(value).filter(key => !known.includes(key))
+  if (unknown.length) return `returns unknown hook(s): ${unknown.join(', ')}`
+  const { ruleIds, checkers, generated, contract, contractReader } = value
+  if (ruleIds !== undefined && (!Array.isArray(ruleIds) || !ruleIds.every(id => typeof id === 'string'))) return 'ruleIds must be a list of strings'
+  if (checkers !== undefined && !isObject(checkers)) return 'checkers must be an object'
+  if (generated !== undefined) {
+    const source = isObject(generated) ? generated.source : undefined
+    if (!isObject(generated) || typeof generated.write !== 'string' || !isObject(source) || !(source.generators instanceof Map) ||
+      !(source.projectSourceLink instanceof RegExp)) return 'generated must be { source: { generators: Map, projectSourceLink: RegExp }, write: string }'
+  }
+  for (const [name, hook] of [['contract', contract], ['contractReader', contractReader]] as const) {
+    if (hook !== undefined && typeof hook !== 'function') return `${name} must be a function`
+  }
+  return undefined
+}
+
+/** The repository the command runs in: the working directory, which must hold the config file. A vendored kit never
+ * falls back to the pilot's defaults (review L7 of PR #301). */
+function repository(): string {
+  const repo = process.cwd()
+  if (kitConfig(repo).source !== 'config') throw new Refused(`no ${CONFIG_FILE} in ${repo}; run the kit from the repository root`)
+  return repo
+}
+
+/** The contract reader the plugin gives, or one that recognizes no contract. */
+const readerOf = (plugin: DocsPlugin): ContractReader => plugin.contractReader ?? (() => ({ line: 1, message: UNRECOGNIZED_CONTRACT }))
+
+/** `report`: the six always-on checks in the order ci.yml ran them as separate steps, each with its own lines. Each is
+ * report-only; the command fails (exit 1) only when a check's page set matches no page. */
+function report(repo: string, plugin: DocsPlugin): number {
+  const checks: DocsCheck[] = [frontmatterCheck, linksCheck, decisionsCheck, generatedBlocksCheck(plugin.generated.source),
+    freshnessCheck(readerOf(plugin)), diagramsCheck(readerOf(plugin))]
+  let failed = 0
+  for (const check of checks) {
+    process.exitCode = 0
+    runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, check, [])
+    if (process.exitCode !== 0) failed = 1
+  }
+  return failed
+}
+
+/** `write`: the pages the plugin writes whole, then every stale generated block, written again; exit 1 when a block
+ * problem is left. */
+function write(repo: string, plugin: DocsPlugin): number {
+  standardSettingsOf(repo)
+  for (const file of writeWholePages(repo, plugin)) console.log(`Wrote ${file}.`)
+  process.exitCode = 0
+  runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, generatedBlocksCheck(plugin.generated.source), ['--write'])
+  return Number(process.exitCode ?? 0)
+}
+
+function print(result: Result): number {
+  for (const line of result.lines) console.log(line)
+  return result.exitCode
+}
+
+/** Runs one command with its arguments; returns its exit code. */
+export async function main(args: readonly string[]): Promise<number> {
+  const [command = '', ...rest] = args
+  if (command === '--version' && !rest.length) {
+    console.log(`${KIT_NAME} ${KIT_VERSION}`)
+    return 0
+  }
+  const known = ['check', 'report', 'write', 'scope', 'evidence', 'lock']
+  if (!known.includes(command)) {
+    console.log(USAGE)
+    return 2
+  }
+  console.log(`${KIT_NAME} ${KIT_VERSION} ${[command, ...rest.slice(0, command === 'lock' ? 1 : 0)].join(' ')}`)
+  if (command === 'lock') {
+    const [mode, ...extra] = rest
+    if (extra.length || !['print', 'check', 'write'].includes(mode ?? '')) {
+      console.log(USAGE)
+      return 2
+    }
+    if (mode === 'print') {
+      process.stdout.write(lockPrint(KIT))
+      return 0
+    }
+    if (mode === 'write') {
+      for (const file of lockWrite(KIT)) console.log(`Wrote ${file}.`)
+      return 0
+    }
+    return print(lockReport(KIT))
+  }
+  if ((command === 'check' || command === 'report' || command === 'write') && rest.length) {
+    console.log(USAGE)
+    return 2
+  }
+  // Misuse is found before the config is read or the plugin loaded.
+  const option = command === 'scope' ? singleOption('--event', USAGE, rest) : undefined
+  const reports = command === 'evidence' ? repeatedOption('--junit', USAGE, rest) : undefined
+  if ((command === 'scope' && option === undefined) || (command === 'evidence' && reports === undefined)) return 2
+  const repo = repository()
+  const plugin = await loadPlugin(repo)
+  if (command === 'check') {
+    standardSettingsOf(repo)
+    return print(docsReport(repo, plugin))
+  }
+  if (command === 'report') return report(repo, plugin)
+  if (command === 'write') return write(repo, plugin)
+  if (command === 'scope' && option !== undefined) return print(eventReport(repo, plugin, option))
+  return print(evidenceReport(repo, plugin, (reports ?? []).map(file => readFileSync(file, 'utf8'))))
+}
+
+if (import.meta.main) {
+  try {
+    process.exitCode = await main(process.argv.slice(2))
+  } catch (error) {
+    // A refused config or plugin, or a config file that does not parse, is misuse; anything else is a fault.
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`${KIT_NAME} ${KIT_VERSION}: ${message}`)
+    process.exitCode = error instanceof Refused || message.startsWith(`${CONFIG_FILE}:`) ? 2 : 1
+  }
+}

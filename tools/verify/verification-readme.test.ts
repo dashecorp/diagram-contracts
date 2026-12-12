@@ -117,20 +117,24 @@ test('issue #282: the gates table lists every registered rule once, by gate, and
     'DOCS, report-only in CI', 'DOCS, fails CI'])
   assert.deepEqual(rows.find(row => row.gate === 'DOCS, report-only in CI')?.ids, REPORT_ONLY_RULES.map(id => `\`${id}\``))
   // The report-only rules are the ones ci.yml runs without --fail, and all.ts, which fails on the others, is a live step.
+  // Issue #302: the six checks run in one live step, the docs kit's `report` command, which takes no --fail; no live
+  // step runs one of their own commands with --fail.
   const commands = liveCiCommands(read(CI))
   const scripts: Record<string, string> = {
     'DOCS-frontmatter': 'frontmatter.ts', 'DOCS-links': 'links.ts', 'DOCS-generated': 'generated-blocks.ts',
     'DOCS-line-numbers': 'generated-blocks.ts', 'DOCS-freshness': 'freshness.ts', 'DOCS-diagrams': 'diagrams.ts',
   }
   assert.deepEqual(Object.keys(scripts), REPORT_ONLY_RULES)
+  const report = 'node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts report'
+  assert.equal(commands.filter(command => command.words.join(' ') === report).length, 1)
   for (const [rule, script] of Object.entries(scripts)) {
-    const runs = commands.filter(command => command.words.includes(`tools/verify/${script}`))
-    assert.ok(runs.length && runs.every(command => !command.words.includes('--fail')), rule)
+    assert.ok(commands.every(command => !command.words.includes(`tools/verify/${script}`) && !command.words.includes(`tools/docs-kit/${script}`)), rule)
   }
   assert.ok(commands.some(command => command.words.join(' ') === 'node --disallow-code-generation-from-strings tools/verify/all.ts'))
-  // Issue #286: decisions.ts's own step still only reports; DOCS-decisions fails CI through the decisions log's
-  // decision-ledger check, a step of the Tests step, so it is listed with the rules CI fails on.
-  assert.ok(commands.some(command => command.words.includes('tools/verify/decisions.ts') && !command.words.includes('--fail')))
+  // Issue #286: the decision records check still only reports (now inside the report step); DOCS-decisions fails CI
+  // through the decisions log's decision-ledger check, a step of the Tests step, so it is listed with the rules CI
+  // fails on.
+  assert.ok(commands.every(command => !command.words.includes('tools/verify/decisions.ts')))
   assert.ok(rows.find(row => row.gate === 'DOCS, fails CI')?.ids.includes('`DOCS-decisions`'))
   assert.match(read('docs/decisions-log.md'), /^<!-- doc:check=decision-ledger -->$/m)
 })

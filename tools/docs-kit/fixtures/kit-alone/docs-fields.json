@@ -1,0 +1,12 @@
+{
+  "pages": {
+    "README.md": {
+      "title": "A repository with the docs kit alone",
+      "kind": "guide",
+      "status": "draft",
+      "owner": "lead",
+      "describes": ["bin/hello.ts"]
+    }
+  },
+  "generators": {}
+}

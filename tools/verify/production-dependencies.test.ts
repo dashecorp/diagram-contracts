@@ -14,6 +14,18 @@ const excludedDirectories = new Set(['fixtures', 'test-support', 'test', 'tests'
 const safeFacades = ['contracts.ts', 'flows.ts']
 // Issue #296: the docs commands import the docs kit, the verifier's one sibling (keyed from here as ../docs-kit/).
 const kit = '../docs-kit'
+// Issue #302: the kit's command loads the repository's plugin module with one import() whose specifier is a variable,
+// which the TypeScript scanner refuses. Each scan below reads docs-kit.ts with that one call made inert, after checking
+// it is there exactly once, so every other import of the file is still checked; the last kit test shows the scanner
+// refuses the call itself.
+const PLUGIN_IMPORT = 'await import(pluginUrl)'
+
+/** A kit file's text for the scanner: docs-kit.ts with its one plugin import made inert. */
+function scannable(file: string, text: string): string {
+  if (path.basename(file) !== 'docs-kit.ts') return text
+  assert.equal(text.split(PLUGIN_IMPORT).length, 2, `${file} holds exactly one ${PLUGIN_IMPORT}`)
+  return text.replace(PLUGIN_IMPORT, 'await Promise.resolve(pluginUrl)')
+}
 
 function closure(entries: string[], children: (file: string) => string[]): Set<string> {
   const reached = new Set(entries)
@@ -84,7 +96,7 @@ test('production verifier modules exclude test code, standalone commands exclude
   const edges = new Map<string, string[]>()
   for (const file of files) {
     const absolute = path.join(root, file)
-    const refs = scanImports(readFileSync(absolute, 'utf8'), file)
+    const refs = scanImports(scannable(file, readFileSync(absolute, 'utf8')), file)
     const imports: string[] = []
     for (const ref of refs) {
       if (ref.specifier === parser) {
@@ -147,7 +159,16 @@ function kitEscapes(file: string, text: string): string[] {
 test('issue #296: the TypeScript scanner finds no import of a docs kit file that leaves tools/docs-kit', () => {
   const files = readdirSync(kitRoot, { recursive: true }).filter(file => file.endsWith('.ts')).sort()
   assert.ok(files.includes('import-guard.ts'), files.join(', '))
-  assert.deepEqual(files.flatMap(file => kitEscapes(file, readFileSync(path.join(kitRoot, file), 'utf8'))), [])
+  assert.deepEqual(files.flatMap(file => kitEscapes(file, scannable(file, readFileSync(path.join(kitRoot, file), 'utf8')))), [])
+})
+
+test('issue #302: the TypeScript scanner refuses docs-kit.ts as written only at its one plugin import', () => {
+  const text = readFileSync(path.join(kitRoot, 'docs-kit.ts'), 'utf8')
+  const line = text.slice(0, text.indexOf(PLUGIN_IMPORT)).split('\n').length
+  assert.throws(() => scanImports(text, 'docs-kit.ts'), (error: unknown) =>
+    error instanceof Error && error.message.includes('non-literal dynamic import') && error.message.includes(`docs-kit.ts:${line}`))
+  assert.ok(scanImports(scannable('docs-kit.ts', text), 'docs-kit.ts').length > 0)
+  assert.throws(() => scannable('docs-kit.ts', `${text}\nexport const again = async (pluginUrl: string) => ${PLUGIN_IMPORT}\n`), /exactly one/)
 })
 
 test('issue #296: an import hidden from a tokenizer by a regular expression after a condition still fails the kit cross-check', () => {

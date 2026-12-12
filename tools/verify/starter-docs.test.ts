@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { LOCK_FILE, lockedFiles, MANIFEST_FILE } from '../docs-kit/lock.ts'
+
 const repo = path.resolve(import.meta.dirname, '../..')
 const starter = path.join(repo, 'starter')
 const checks = ['frontmatter', 'links', 'decisions', 'generated-blocks', 'freshness', 'diagrams']
@@ -27,6 +29,25 @@ test('a standalone starter runs all six checks and detects all six broken fixtur
     cpSync(starter, copy, { recursive: true })
     assert.match(node(copy, 'tools/docs/selftest.ts'), /\n6 broken docs fixtures detected\.$/)
     for (const check of checks) assert.match(node(copy, `tools/docs/${check}.ts`, '--fail'), /: 0 /)
+  } finally {
+    rmSync(copy, { recursive: true, force: true })
+  }
+})
+
+test('issue #302: the starter carries the docs kit byte for byte with its manifest and lock, and the copy passes its lock check', () => {
+  const kit = path.join(repo, 'tools/docs-kit')
+  const shipped = [...lockedFiles(kit).files, MANIFEST_FILE, LOCK_FILE]
+  for (const file of shipped) {
+    assert.deepEqual(readFileSync(path.join(starter, 'tools/docs-kit', file)), readFileSync(path.join(kit, file)), file)
+  }
+  // Its tests and their fixtures stay in the canonical copy.
+  assert.equal(existsSync(path.join(starter, 'tools/docs-kit/docs-kit.test.ts')), false)
+  assert.equal(existsSync(path.join(starter, 'tools/docs-kit/fixtures')), false)
+  const copy = mkdtempSync(path.join(tmpdir(), 'starter-kit-'))
+  try {
+    cpSync(starter, copy, { recursive: true })
+    assert.equal(node(copy, 'tools/docs-kit/docs-kit.ts', 'lock', 'check'),
+      `docs-kit 0.1.0 lock check\nDOCS-KIT lock: 0 problem(s) for ${lockedFiles(kit).files.length} file(s) of docs-kit 0.1.0`)
   } finally {
     rmSync(copy, { recursive: true, force: true })
   }

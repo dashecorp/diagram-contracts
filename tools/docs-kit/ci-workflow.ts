@@ -26,10 +26,12 @@ export type LiveStep = { job: string; script: string; block: boolean; line: numb
 
 const unquote = (value: string) => value.trim().replace(/^(['"])(.*)\1$/, '$2')
 /** A `key: value` value as YAML reads it, quotes and a trailing ` # comment` removed: a quoted value is the text inside
- * its quotes (`"Gate #1"` is `Gate #1`), a plain one ends before ` #` (`x@sha # v6` is `x@sha`). Read with one search,
- * so it cannot backtrack. */
+ * its quotes (`"Gate #1"` is `Gate #1`), a plain one ends before ` #` (`x@sha # v6` is `x@sha`), and a value that is
+ * only a comment (`on:  # triggers`) is empty (build step C4, review L4 of PR #301). Read with one search, so it cannot
+ * backtrack. */
 function withoutComment(value: string): string {
   const text = value.trim()
+  if (text.startsWith('#')) return ''
   const quote = text[0] === '"' || text[0] === "'" ? text[0] : ''
   const close = quote ? text.indexOf(quote, 1) : -1
   if (close > 0) return text.slice(1, close)
@@ -68,9 +70,12 @@ function flowList(value: string): string[] | undefined {
  * workflows"): why the workflow's live steps do not run on every pull request, read from its `on:` block, or undefined
  * when they do. They do when the workflow has a `pull_request` trigger with no `paths:`, `paths-ignore:`, `branches:`
  * or `branches-ignore:` filter and, if it names `types:`, at least opened, synchronize and reopened; and its `push`
- * trigger, if any, has no `paths:` or `paths-ignore:` filter (a push to main after a merge then runs every step too;
- * its `branches:` may name main). Any other form, an unknown key or a flow mapping, is not read, so it counts as not
- * running: the reader fails closed. Read only, never evaluated. */
+ * trigger, if any, has no `paths:` or `paths-ignore:` filter. Only the pull request is required: a workflow without
+ * `push`, or whose `push` names only tags or other branches, keeps a page current all the same, because every change
+ * reaches main through a pull request that ran the steps (build step C4, review L3 of PR #301: a push trigger's
+ * `branches:` and `tags:` are not read). An event named twice in the block is refused, since YAML would keep only
+ * one of them (review L3). Any other form, an unknown key or a flow mapping, is not read, so it counts as not running:
+ * the reader fails closed. Read only, never evaluated. */
 export function triggerGap(text: string): string | undefined {
   const lines = text.split(/\r?\n/)
   const indent = (line: string) => line.length - line.trimStart().length
@@ -90,7 +95,10 @@ export function triggerGap(text: string): string | undefined {
   if (value) {
     const names = flowList(value) ?? (/^[a-z_]+$/.test(value) ? [value] : undefined)
     if (!names) return `its on: value is not read: ${value}`
-    for (const name of names) events.set(name, new Map())
+    for (const name of names) {
+      if (events.has(name)) return `its on: block names ${name} twice`
+      events.set(name, new Map())
+    }
   } else {
     const end = blockEnd(at, 0)
     const depth = firstDepth(at + 1, end)
@@ -99,11 +107,14 @@ export function triggerGap(text: string): string | undefined {
       if (!meaningful(line) || indent(line) !== depth) continue
       const item = line.trim()
       if (item.startsWith('- ')) {
-        events.set(unquote(withoutComment(item.slice(2))), new Map())
+        const listed = unquote(withoutComment(item.slice(2)))
+        if (events.has(listed)) return `its on: block names ${listed} twice`
+        events.set(listed, new Map())
         continue
       }
       const [, event, rest = ''] = TOP_KEY.exec(item) ?? []
       if (!event) return `its on: block holds a line that is not read: ${item}`
+      if (events.has(event)) return `its on: block names ${event} twice`
       const own = withoutComment(rest)
       const filters = new Map<string, string[]>()
       events.set(event, filters)

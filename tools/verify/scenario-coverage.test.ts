@@ -233,8 +233,8 @@ test('slice 4b: the dotnet job passes only when every C# test passed and none wa
   }
   // No step of the dotnet job writes a JUnit report, and the evidence step reads only the Tests step's Node report.
   assert.ok(steps.filter(step => step.job === 'dotnet').every(step => !/junit/i.test(step.script)))
-  assert.deepEqual(liveRunSteps(ci).filter(line => line.includes('docs-evidence.ts')),
-    ['node --disallow-code-generation-from-strings tools/verify/docs-evidence.ts --junit "$RUNNER_TEMP/node-tests.junit.xml"'])
+  assert.deepEqual(liveRunSteps(ci).filter(line => line.includes(' evidence --junit')),
+    ['node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts evidence --junit "$RUNNER_TEMP/node-tests.junit.xml"'])
   assert.ok(steps.some(step => step.job === 'check' && step.script.includes('--test-reporter-destination="$RUNNER_TEMP/node-tests.junit.xml"')))
 })
 

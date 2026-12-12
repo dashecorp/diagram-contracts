@@ -7,6 +7,11 @@
 // module that catches a failed `import()` and goes on cannot hide a missing file. A name that loads modules at run
 // time without an import (`getBuiltinModule`, `createRequire`) fails too.
 //
+// One exception, build step C4 (issue #302; the plan's section 4, "the kit must load only the one path its config
+// names"): the kit's command, docs-kit.ts, holds exactly one `import(pluginUrl)`, which loads the repository's plugin
+// module after config.ts and docs-kit.ts have checked it is a regular file inside the repository (PLUGIN_IMPORT). Any
+// other non-literal import(), a second one in docs-kit.ts, or one in another kit file still fails.
+//
 // This is a syntax check of the kit's own source, not a runtime boundary: it reads the files and runs nothing, and
 // code that builds a loader some other way is not seen. Where JavaScript's grammar is ambiguous (a `/` after `)` or
 // `}`) it follows the usual rule: after the `)` of `if`, `for`, `while` or `with` a `/` starts a regular expression,
@@ -20,7 +25,10 @@ type Token = { kind: 'name' | 'string' | 'template' | 'punct'; text: string; lin
 
 /** One specifier: the literal text, or undefined when the specifier is not a string literal. A `loader` is a name that
  * loads modules without an import (its text is the name). */
-export type Specifier = { line: number; kind: 'static' | 'dynamic' | 'require' | 'loader'; value: string | undefined }
+export type Specifier = { line: number; kind: 'static' | 'dynamic' | 'require' | 'loader'; value: string | undefined; argument?: string }
+
+/** The one import() whose specifier is not a literal: in this kit file, with exactly this name as its argument. */
+export const PLUGIN_IMPORT = { file: 'docs-kit.ts', argument: 'pluginUrl' } as const
 
 const LOADERS = new Set(['getBuiltinModule', 'createRequire'])
 const CONTROL = new Set(['if', 'for', 'while', 'with'])
@@ -188,7 +196,8 @@ export function importSpecifiers(text: string, file = 'input'): Specifier[] {
       const argument = tokens[index + 2]
       const after = tokens[index + 3]
       const plain = argument?.kind === 'string' && after?.kind === 'punct' && (after.text === ')' || after.text === ',')
-      specifiers.push({ line: token.line, kind: token.text === 'import' ? 'dynamic' : 'require', value: plain ? argument.text : undefined })
+      const named = argument?.kind === 'name' && after?.kind === 'punct' && after.text === ')' ? { argument: argument.text } : {}
+      specifiers.push({ line: token.line, kind: token.text === 'import' ? 'dynamic' : 'require', value: plain ? argument.text : undefined, ...named })
     }
   }
   return specifiers
@@ -243,6 +252,7 @@ function kitFiles(kit: string, dir = ''): { files: string[]; problems: string[] 
 export function importProblems(kit: string): string[] {
   const { files, problems } = kitFiles(kit)
   for (const file of files.filter(name => name.endsWith('.ts')).sort()) {
+    let pluginImports = 0
     let specifiers: Specifier[]
     try {
       specifiers = importSpecifiers(readFileSync(path.join(kit, file), 'utf8'), file)
@@ -251,6 +261,8 @@ export function importProblems(kit: string): string[] {
       continue
     }
     for (const specifier of specifiers) {
+      if (file === PLUGIN_IMPORT.file && specifier.kind === 'dynamic' && specifier.value === undefined &&
+        specifier.argument === PLUGIN_IMPORT.argument && pluginImports++ === 0) continue
       const problem = specifierProblem(kit, file, specifier)
       if (problem) problems.push(`${file}:${specifier.line}: ${problem}`)
     }

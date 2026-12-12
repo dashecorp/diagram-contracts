@@ -1,0 +1,307 @@
+// Docs kit build step C4 (issue #302; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 and 3.2): the
+// kit's own tests of its command (docs-kit.ts) and its lock (lock.ts). The first copies the kit alone, as a consumer
+// vendors it, into a new folder with the fixture repository fixtures/kit-alone, and runs every command there: each
+// must print its version line and its count line, exit as expected and write nothing to stderr, so a module error or a
+// swallowed import() cannot pass (the plan's kit-alone test).
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { appendFileSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import { CONFIG_FILE } from './config.ts'
+import { loadPlugin, main, pluginProblem } from './docs-kit.ts'
+import { KIT_NAME, KIT_VERSION, LOCK_FILE, lockedFiles, lockReport, MANIFEST_FILE, manifestOf, readLock } from './lock.ts'
+
+const kit = import.meta.dirname
+const FIXTURE = path.join(kit, 'fixtures/kit-alone')
+const VENDORED = 'vendor/docs-kit'
+const VERSION = `${KIT_NAME} ${KIT_VERSION}`
+
+/** The guide runner a consumer writes (README, "The guide runner"), at the path the fixture's config names. */
+const RUNNER = [
+  "import path from 'node:path'",
+  "import test from 'node:test'",
+  '',
+  "import { loadPlugin } from '../vendor/docs-kit/docs-kit.ts'",
+  "import { guideTest } from '../vendor/docs-kit/guides.ts'",
+  "import { guideSteps } from '../vendor/docs-kit/standard.ts'",
+  '',
+  "const repo = path.resolve(import.meta.dirname, '..')",
+  'const plugin = await loadPlugin(repo)',
+  'for (const step of guideSteps(repo, plugin)) test(...guideTest(repo, plugin, step))',
+  '',
+].join('\n')
+
+/** A new folder that is removed afterwards. */
+function withFolder(use: (root: string) => void): void {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'docs-kit-alone-')))
+  try {
+    use(root)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+/** Copies the kit's shipped files (those its manifest lists) and its lock and manifest into `target`. */
+function vendorKit(target: string): void {
+  mkdirSync(target, { recursive: true })
+  for (const file of [...lockedFiles(kit).files, LOCK_FILE, MANIFEST_FILE]) {
+    mkdirSync(path.dirname(path.join(target, file)), { recursive: true })
+    copyFileSync(path.join(kit, file), path.join(target, file))
+  }
+}
+
+type Ran = { status: number | null; lines: string[]; stderr: string }
+
+/** Runs a program with PATH alone in its environment, so nothing of this test run (node:test's own variables) leaks in. */
+function spawn(cwd: string, args: string[]): Ran {
+  const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
+  return { status: result.status, lines: result.stdout.split('\n').filter(Boolean), stderr: result.stderr }
+}
+
+/** Runs the vendored kit's command in `root`. */
+const kitCommand = (root: string, ...args: string[]): Ran =>
+  spawn(root, ['--disallow-code-generation-from-strings', path.join(root, VENDORED, 'docs-kit.ts'), ...args])
+
+function git(root: string, ...args: string[]): string {
+  const result = spawnSync('git', ['-c', 'user.name=Docs Kit', '-c', 'user.email=docs-kit@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', HOME: root } })
+  assert.equal(result.status, 0, result.stderr)
+  return result.stdout.trim()
+}
+
+const SIX_CHECKS = (blocks: string[]) => [
+  'FRONTMATTER: reads 2 page(s); every Markdown page under docs/ (not the config page set)',
+  'FRONTMATTER: 0 page(s) without the agreed keys (report-only)',
+  'LINKS: reads 3 page(s); page set from docs-kit.config.json',
+  'LINKS: 0 broken link(s) (report-only)',
+  'DECISIONS: reads 0 page(s); the ADRs under docs/adr/ and docs/decisions-log.md (not the config page set)',
+  'DECISIONS: 0 problem(s) (report-only)',
+  'BLOCKS: reads 3 page(s); page set from docs-kit.config.json',
+  ...blocks,
+  'FRESHNESS: reads 3 page(s); page set from docs-kit.config.json',
+  'FRESHNESS: 0 problem(s), 0 overdue page(s) (report-only)',
+  'DIAGRAMS: reads 3 page(s); page set from docs-kit.config.json',
+  'DIAGRAMS: 0 problem(s), 0 overdue (report-only)',
+]
+
+test('issue #302: the kit alone, vendored into a repository of its own, runs every command: version line, count line, exit, no stderr', () => {
+  withFolder(root => {
+    cpSync(FIXTURE, root, { recursive: true })
+    vendorKit(path.join(root, VENDORED))
+    writeFileSync(path.join(root, 'checks/guides.test.ts'), RUNNER)
+    const files = lockedFiles(kit).files.length
+    const expect = (args: string[], status: number, lines: string[]) => {
+      const ran = kitCommand(root, ...args)
+      assert.deepEqual({ status: ran.status, lines: ran.lines, stderr: ran.stderr }, { status, lines, stderr: '' }, args.join(' '))
+    }
+
+    expect(['--version'], 0, [VERSION])
+    expect(['lock', 'check'], 0, [`${VERSION} lock check`, `DOCS-KIT lock: 0 problem(s) for ${files} file(s) of ${VERSION}`])
+    expect(['lock', 'print'], 0, [`${VERSION} lock print`, ...readFileSync(path.join(kit, LOCK_FILE), 'utf8').split('\n').filter(Boolean)])
+    // The fixture's block is stale: the check fails on it, and the report only reports it. The generator is the
+    // plugin's, so the plugin was loaded (without it the block's generator would be unknown).
+    expect(['check'], 1, [`${VERSION} check`,
+      'DOCS docs/facts.md:13: stale generated block "greeting"; run node vendor/docs-kit/docs-kit.ts write', 'DOCS: 1 violation(s) in 3 page(s)'])
+    expect(['report'], 0, [`${VERSION} report`, ...SIX_CHECKS([
+      'BLOCKS [DOCS-generated] docs/facts.md:13: stale generated block "greeting"; run with --write', 'BLOCKS: 1 problem(s) (report-only)'])])
+    expect(['write'], 0, [`${VERSION} write`, 'BLOCKS: reads 3 page(s); page set from docs-kit.config.json', 'BLOCKS: 0 problem(s)'])
+    assert.match(readFileSync(path.join(root, 'docs/facts.md'), 'utf8'), /<!-- generated:greeting -->\nHello from the plugin\.\n<!-- \/generated:greeting -->/)
+    expect(['check'], 0, [`${VERSION} check`, 'DOCS: 0 violation(s) in 3 page(s)'])
+    expect(['report'], 0, [`${VERSION} report`, ...SIX_CHECKS(['BLOCKS: 0 problem(s) (report-only)'])])
+
+    // A pull request: the base commit, then a change to the draft guide.
+    git(root, 'init', '-q')
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'base')
+    const base = git(root, 'rev-parse', 'HEAD')
+    appendFileSync(path.join(root, 'docs/guide.md'), '\nIt prints one line.\n')
+    git(root, 'commit', '-q', '-a', '-m', 'head')
+    const event = path.join(root, '..', `${path.basename(root)}-event.json`)
+    writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: git(root, 'rev-parse', 'HEAD') }, body: '' } }))
+    try {
+      expect(['scope', '--event', event], 0, [`${VERSION} scope`,
+        'DOCS guide steps this pull request runs (added or changed doc:run lines; the Tests step runs each as written): none',
+        'DOCS scope: 0 problem(s), 0 re-confirmed, 0 draft(s) not required, 1 changed path(s), 3 scoped doc(s)',
+        'DOCS decisions log: 0 problem(s); rows are only appended, and an existing row only gains a supersession marker'])
+    } finally {
+      rmSync(event, { force: true })
+    }
+
+    // The guide runner runs the guide's step in the repository's own tests; the evidence step reads their report.
+    const report = path.join(root, 'checks/junit.xml')
+    const tests = spawn(root, ['--disallow-code-generation-from-strings', '--test', '--test-reporter=junit', `--test-reporter-destination=${report}`,
+      'checks/guides.test.ts'])
+    assert.equal(tests.status, 0, tests.stderr + tests.lines.join('\n'))
+    assert.match(readFileSync(report, 'utf8'), /<testcase name="docs\/guide\.md step 1 \(run\)"[^>]*\/>/)
+    expect(['evidence', '--junit', report], 0, [`${VERSION} evidence`,
+      'DOCS evidence: 0 problem(s) for 0 named test(s), 1 guide step(s) and 0 verified-by marker(s) in 1 reported test case(s)'])
+    // Negative control: a report without the step fails it.
+    writeFileSync(report, '<testsuites>\n<testcase name="another" file="checks/other.test.ts"/>\n</testsuites>\n')
+    const missing = kitCommand(root, 'evidence', '--junit', report)
+    assert.equal(missing.status, 1)
+    assert.equal(missing.lines.at(-1), 'DOCS evidence: 1 problem(s) for 0 named test(s), 1 guide step(s) and 0 verified-by marker(s) in 1 reported test case(s)')
+
+    // The lock check of the copy still holds: no command wrote into the kit.
+    expect(['lock', 'check'], 0, [`${VERSION} lock check`, `DOCS-KIT lock: 0 problem(s) for ${files} file(s) of ${VERSION}`])
+  })
+})
+
+test('issue #302: misuse exits 2 before any config is read, and a repository without a config file is refused', () => {
+  withFolder(root => {
+    vendorKit(path.join(root, VENDORED))
+    for (const args of [[], ['bogus'], ['check', '--fail'], ['report', 'x'], ['scope'], ['scope', '--event'], ['evidence'],
+      ['evidence', '--junit', 'a.xml', 'b.xml'], ['lock'], ['lock', 'verify'], ['lock', 'check', 'x'], ['--version', 'x']]) {
+      const ran = kitCommand(root, ...args)
+      assert.equal(ran.status, 2, args.join(' '))
+      assert.ok(ran.lines.some(line => line.startsWith('Usage: node <kit>/docs-kit.ts <command>')), args.join(' '))
+    }
+    // No config: the kit never falls back to the pilot's paths (review L7 of PR #301). The lock needs none.
+    const refused = kitCommand(root, 'check')
+    assert.equal(refused.status, 2)
+    assert.equal(refused.stderr, `${VERSION}: no ${CONFIG_FILE} in ${root}; run the kit from the repository root\n`)
+    assert.equal(kitCommand(root, 'lock', 'check').status, 0)
+    // A config without a standard section runs the report but not the Docs Standard.
+    mkdirSync(path.join(root, 'docs'))
+    writeFileSync(path.join(root, 'docs/a.md'), '---\ntitle: A\nstatus: draft\n---\n\n# A\n')
+    writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, pages: { include: ['docs/**/*.md'] } }))
+    assert.equal(kitCommand(root, 'report').status, 0)
+    const noStandard = kitCommand(root, 'check')
+    assert.equal(noStandard.status, 2)
+    assert.match(noStandard.stderr, /docs-kit\.config\.json: the Docs Standard reads its "standard" section, which this file lacks/)
+  })
+})
+
+test('issue #302: the kit loads only the plugin module its config names: a regular file under real folders, outside node_modules, .git and .github', async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'docs-kit-plugin-')))
+  try {
+    const config = (plugin: unknown) => writeFileSync(path.join(root, CONFIG_FILE), JSON.stringify({ version: 1, plugin, pages: { include: ['*.md'] } }))
+    const refusal = async (): Promise<string> => {
+      try {
+        await loadPlugin(root)
+        return ''
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    }
+    mkdirSync(path.join(root, 'tools/real'), { recursive: true })
+    writeFileSync(path.join(root, 'tools/plugin.ts'), "export function docsPlugin() { return { ruleIds: ['MINE-1'] } }\n")
+    config('tools/plugin.ts')
+    const loaded = await loadPlugin(root)
+    assert.deepEqual(loaded.ruleIds, ['MINE-1'])
+    assert.deepEqual(loaded.checkers, {})
+    for (const [plugin, message] of [
+      ['node_modules/p/index.ts', 'docs-kit.config.json: plugin may not be under node_modules, .git, .github'],
+      ['.GitHub/plugin.ts', 'docs-kit.config.json: plugin may not be under node_modules, .git, .github'],
+      ['tools/plugin.json', 'docs-kit.config.json: plugin must be a relative path of a .ts or .mjs file'],
+      ['../plugin.ts', 'docs-kit.config.json: plugin must be a relative path of a .ts or .mjs file'],
+      ['tools/real', 'docs-kit.config.json: plugin must be a relative path of a .ts or .mjs file'],
+      ['tools/missing.ts', 'docs-kit.config.json: plugin tools/missing.ts is not a regular file under real folders'],
+    ] as const) {
+      config(plugin)
+      assert.equal(await refusal(), message, plugin)
+    }
+    // A link, at the end of the path or on the way, is refused when the config is read.
+    symlinkSync(path.join(root, 'tools/plugin.ts'), path.join(root, 'tools/linked.ts'))
+    symlinkSync(path.join(root, 'tools'), path.join(root, 'linked'), 'dir')
+    for (const plugin of ['tools/linked.ts', 'linked/plugin.ts']) {
+      config(plugin)
+      assert.equal(await refusal(), `docs-kit.config.json: plugin ${plugin} is not a regular file under real folders`, plugin)
+    }
+    // The module must export docsPlugin(), returning hooks the kit knows.
+    for (const [index, [source, message]] of ([
+      ['export const plugin = {}\n', 'tools/bad.ts must export a function docsPlugin()'],
+      ['export function docsPlugin() { return [] }\n', 'tools/bad.ts: docsPlugin() must return an object'],
+      ['export function docsPlugin() { return { rules: [] } }\n', 'tools/bad.ts: docsPlugin() returns unknown hook(s): rules'],
+      ['export function docsPlugin() { return { ruleIds: [1] } }\n', 'tools/bad.ts: docsPlugin() ruleIds must be a list of strings'],
+    ] as const).entries()) {
+      const file = `tools/bad-${index}.ts`
+      writeFileSync(path.join(root, file), source)
+      config(file)
+      assert.equal(await refusal(), message.replace('tools/bad.ts', file), source)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+  assert.equal(pluginProblem({ generated: { source: { generators: {}, projectSourceLink: /x/ }, write: 'w' } }),
+    'generated must be { source: { generators: Map, projectSourceLink: RegExp }, write: string }')
+  assert.equal(pluginProblem({ contractReader: 'x' }), 'contractReader must be a function')
+})
+
+test('issue #302: lock check fails on a changed, added or missing file, a link, a stale lock and another version', () => {
+  withFolder(root => {
+    const copy = path.join(root, 'kit')
+    const problems = () => lockReport(copy).lines.slice(0, -1)
+    vendorKit(copy)
+    assert.deepEqual(lockReport(copy), { exitCode: 0, lines: [`DOCS-KIT lock: 0 problem(s) for ${lockedFiles(kit).files.length} file(s) of ${VERSION}`] })
+    const lock = readLock(copy)
+    assert.ok(typeof lock !== 'string')
+    assert.equal(lock.version, KIT_VERSION)
+    assert.equal(lock.source, 'dashecorp/diagram-contracts')
+
+    // The kit's tests and their fixtures are not shipped and not locked; a copy may hold them or not.
+    writeFileSync(path.join(copy, 'extra.test.ts'), '')
+    assert.deepEqual(problems(), [])
+    appendFileSync(path.join(copy, 'links.ts'), '// changed\n')
+    writeFileSync(path.join(copy, 'added.ts'), '')
+    rmSync(path.join(copy, 'tables.ts'))
+    symlinkSync(path.join(copy, 'config.ts'), path.join(copy, 'linked.ts'))
+    assert.deepEqual(problems(), [
+      'DOCS-KIT lock linked.ts: not a regular file (a kit holds files and folders only)',
+      `DOCS-KIT lock added.ts: not in ${MANIFEST_FILE}`,
+      'DOCS-KIT lock links.ts: changed since docs-kit.sha256 was written',
+      `DOCS-KIT lock tables.ts: in ${MANIFEST_FILE} but not in the kit`,
+    ])
+    assert.equal(lockReport(copy).exitCode, 1)
+  })
+  withFolder(root => {
+    const copy = path.join(root, 'kit')
+    vendorKit(copy)
+    const lockFile = path.join(copy, LOCK_FILE)
+    const lock = JSON.parse(readFileSync(lockFile, 'utf8')) as Record<string, unknown>
+    const problems = (changed: Record<string, unknown>) => {
+      writeFileSync(lockFile, JSON.stringify({ ...lock, ...changed }))
+      return lockReport(copy).lines.slice(0, -1)
+    }
+    assert.deepEqual(problems({ commit: 'a'.repeat(40) }), [])
+    assert.deepEqual(problems({ version: '0.0.9' }), [`DOCS-KIT lock ${LOCK_FILE} names version 0.0.9; the kit's code is ${KIT_VERSION}`])
+    assert.deepEqual(problems({ kit: 'other-kit' }), [`DOCS-KIT lock ${LOCK_FILE} names the kit "other-kit", not ${KIT_NAME}`])
+    assert.deepEqual(problems({ sha256: '0'.repeat(64) }), [`DOCS-KIT lock ${LOCK_FILE}: sha256 is not the SHA-256 of ${MANIFEST_FILE}`])
+    assert.deepEqual(problems({ commit: 'main' }), [`DOCS-KIT lock ${LOCK_FILE}: commit is a full commit id, or null in the canonical copy`])
+    assert.deepEqual(problems({ extra: 1 }), [`DOCS-KIT lock ${LOCK_FILE} holds exactly the keys kit, version, sha256, source, commit`])
+    writeFileSync(lockFile, '{"kit": "docs-kit", "kit": "docs-kit"}')
+    assert.deepEqual(lockReport(copy).lines.slice(0, -1), [`DOCS-KIT lock ${LOCK_FILE} cannot be read: duplicate key: kit`])
+    // A manifest the lock matches but whose lines are out of order is refused too.
+    writeFileSync(lockFile, JSON.stringify(lock))
+    const manifest = path.join(copy, MANIFEST_FILE)
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').split('\n').filter(Boolean).reverse().join('\n') + '\n')
+    assert.ok(lockReport(copy).lines.includes(`DOCS-KIT lock ${MANIFEST_FILE} is not in the order and form lock write gives it`))
+  })
+})
+
+test('issue #302: the canonical copy matches its lock, which records version 0.1.0 and no commit', () => {
+  assert.equal(KIT_VERSION, '0.1.0')
+  assert.deepEqual(lockReport(kit).lines, [`DOCS-KIT lock: 0 problem(s) for ${lockedFiles(kit).files.length} file(s) of ${VERSION}`])
+  assert.equal(readFileSync(path.join(kit, MANIFEST_FILE), 'utf8'), manifestOf(kit))
+  assert.deepEqual(readLock(kit), { ...readLock(kit) as object, kit: KIT_NAME, version: KIT_VERSION, source: 'dashecorp/diagram-contracts', commit: null })
+  // The shipped files: the code, the README and the licence; never a test or a fixture.
+  const files = lockedFiles(kit).files
+  assert.ok(files.includes('docs-kit.ts') && files.includes('README.md') && files.includes('LICENSE'), files.join(', '))
+  assert.ok(files.every(file => !file.endsWith('.test.ts') && !file.startsWith('fixtures/')), files.join(', '))
+})
+
+test('issue #302: --version prints the name and version alone, and every other command prints them first', async () => {
+  const log = console.log
+  const printed: string[] = []
+  console.log = (line: string) => { printed.push(line) }
+  try {
+    assert.equal(await main(['--version']), 0)
+    assert.equal(await main(['lock', 'check']), 0)
+  } finally {
+    console.log = log
+  }
+  assert.equal(printed[0], VERSION)
+  assert.equal(printed[1], `${VERSION} lock check`)
+})

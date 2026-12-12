@@ -1,0 +1,14 @@
+name: docs
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts lock check
+      - run: node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts check
+      - run: node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts report

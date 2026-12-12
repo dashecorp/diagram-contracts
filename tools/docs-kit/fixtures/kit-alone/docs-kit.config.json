@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "plugin": "checks/plugin.ts",
+  "pages": {
+    "include": ["docs/**/*.md", "README.md"],
+    "exclude": []
+  },
+  "standard": {
+    "fields": "docs-fields.json",
+    "rootPages": ["README.md"],
+    "workflow": ".github/workflows/docs.yml",
+    "pathRoots": ["bin", "checks", "docs"],
+    "testRoots": ["checks"],
+    "run": [
+      { "program": "node", "script": "bin/hello.ts" }
+    ],
+    "guideRunner": "checks/guides.test.ts"
+  }
+}

@@ -38,7 +38,7 @@ import { standardSettingsOf, type StandardSettings } from './config.ts'
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
-import { guideSteps, packageScripts, readGuide, scopedDocs, type DocsViolation, type ScopedDoc } from './standard.ts'
+import { guideSteps, packageScripts, readGuide, scopedDocs, scriptOf, type DocsViolation, type ScopedDoc } from './standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/
 const CONFIRMATION_LINE = /^[ \t]*docs-confirmed:/
@@ -269,7 +269,7 @@ export function guideRunLines(repo: string, plugin: DocsPlugin, changed: readonl
         if (kept) old.set(text, kept - 1)
         const isNew = changed.includes(doc) && !kept
         if (!isNew && !(packageChanged && npm !== undefined)) continue
-        const script = npm === undefined ? undefined : scripts[npm]
+        const script = npm === undefined ? undefined : scriptOf(scripts, npm)
         lines.push(script === undefined ? { doc, line, text } : { doc, line, text, script })
       }
     }

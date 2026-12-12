@@ -8,7 +8,7 @@ import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { CONFIG_FILE, DEFAULT_PAGES, DEFAULT_STANDARD, kitConfig, pagesOf, pathMatches } from './config.ts'
-import { importProblems, importSpecifiers } from './import-guard.ts'
+import { importProblems, importSpecifiers, PLUGIN_IMPORT } from './import-guard.ts'
 
 const kit = import.meta.dirname
 
@@ -31,7 +31,7 @@ test('issue #296: no kit file imports anything outside the kit', () => {
 
 test('issue #296: every kit module loads in a fresh Node with nothing but the kit', () => {
   const modules = readdirSync(kit, { recursive: true }).map(file => file.split(path.sep).join('/'))
-    .filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts')).sort()
+    .filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith('fixtures/')).sort()
   assert.ok(modules.includes('docs-check.ts') && modules.includes('import-guard.ts'), modules.join(', '))
   withFolder({}, root => {
     // A copy of the kit alone: a module that reached outside its folder would fail to load here.
@@ -126,6 +126,32 @@ test('issue #296: the import guard fails an import that leaves the kit, a packag
     const loaded = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(root, 'kit/swallowed.ts')],
       { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
     assert.equal(loaded.status, 0, loaded.stderr)
+  })
+})
+
+test('issue #302: the one non-literal import() the guard allows is import(pluginUrl) in docs-kit.ts, once', () => {
+  assert.deepEqual(PLUGIN_IMPORT, { file: 'docs-kit.ts', argument: 'pluginUrl' })
+  const loader = 'export const load = async (pluginUrl: string) => await import(pluginUrl)\n'
+  withFolder({
+    'kit/docs-kit.ts': loader,
+    'kit/inner/docs-kit.ts': loader,
+    'kit/other.ts': loader,
+  }, root => {
+    assert.deepEqual(importProblems(path.join(root, 'kit')), [
+      'inner/docs-kit.ts:1: an import() whose specifier is not a string literal cannot be checked',
+      'other.ts:1: an import() whose specifier is not a string literal cannot be checked',
+    ])
+  })
+  withFolder({
+    'kit/docs-kit.ts': [loader + 'export const again = async (pluginUrl: string) => await import(pluginUrl)',
+      'export const other = async (url: string) => await import(url)',
+      'export const joined = async (pluginUrl: string) => await import(pluginUrl + "")', ''].join('\n'),
+  }, root => {
+    assert.deepEqual(importProblems(path.join(root, 'kit')), [
+      'docs-kit.ts:2: an import() whose specifier is not a string literal cannot be checked',
+      'docs-kit.ts:3: an import() whose specifier is not a string literal cannot be checked',
+      'docs-kit.ts:4: an import() whose specifier is not a string literal cannot be checked',
+    ])
   })
 })
 
