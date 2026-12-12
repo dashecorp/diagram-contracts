@@ -396,7 +396,8 @@ function codeSpans(text: string): { line: number; target: string }[] {
 }
 
 /** The top-level folders of the entries of a version 2 or 3 git index whose object ids are `hash` bytes long, or
- * undefined when the bytes are not one (a name length that disagrees with its flags, a short file). */
+ * undefined when the bytes are not one (a name length that disagrees with its flags, a short file, an extension that
+ * runs past the checksum) or the index is split: its `link` extension means most entries live in a shared index. */
 function indexEntries(bytes: Uint8Array, hash: number): string[] | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (bytes.length < 12 || view.getUint32(0) !== 0x44495243) return undefined
@@ -419,13 +420,28 @@ function indexEntries(bytes: Uint8Array, hash: number): string[] | undefined {
     // Each entry is padded with NULs to a multiple of eight bytes.
     offset += Math.ceil((end + 1 - offset) / 8) * 8
   }
-  return [...folders]
+  // Extensions follow the entries, each a 4-byte signature and a 4-byte size, then the trailing checksum.
+  while (offset < bytes.length - hash) {
+    if (offset + 8 > bytes.length - hash) return undefined
+    if (view.getUint32(offset) === 0x6c696e6b) return undefined
+    offset += 8 + view.getUint32(offset + 4)
+  }
+  return offset === bytes.length - hash ? [...folders] : undefined
 }
 
 /** The top-level folders git tracks in `repo`, read from its index (`.git/index`, or the index of the git directory
  * a `.git` file names) as bytes, since this module starts no process. Undefined when `repo` has no `.git` (a fixture
- * inside this repository, a temporary directory) or its index is not one this reader understands (version 4). */
+ * inside this repository, a temporary directory), when either cannot be read, or when its index is not one this
+ * reader understands (version 4, a split index, a corrupt file). */
 function gitFolders(repo: string): string[] | undefined {
+  try {
+    return indexFolders(repo)
+  } catch {
+    return undefined
+  }
+}
+
+function indexFolders(repo: string): string[] | undefined {
   const dotGit = path.join(repo, '.git')
   const entry = entryAt(dotGit)
   let gitDir = dotGit

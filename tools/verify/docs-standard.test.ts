@@ -285,21 +285,60 @@ test('issue #294 review M2: .git and node_modules are no root, after ./ too; a h
   ]), ['12 .github/gone.yml', '12 scripts/x'])
 })
 
+/** Git in `root`, without user or system config or hooks; fails the test on a non-zero exit. */
+function gitIn(root: string, ...args: string[]): void {
+  const env = { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
+  const run = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8', env })
+  assert.equal(run.status, 0, run.stderr)
+}
+
+/** The findings for tracked `demo/` and untracked `extra/` after `prepare`: only demo when the index is read, both when
+ * the directory is listed instead. */
+const fromIndex = ['11 demo/gone.ts']
+const fromDirectory = ['11 demo/gone.ts', '11 extra/gone.ts']
+function trackedAndUntracked(prepare: (root: string) => void): string[] {
+  return pathFindings(['demo', 'extra'], ['demo/here.md', 'extra/here.md'], ['Tracked `demo/gone.ts`; untracked `extra/gone.ts`.'], prepare)
+}
+
 test('issue #294 review: in a git work tree the top-level folders come from git\'s index, so an untracked folder is no root', () => {
-  const git = (root: string, ...args: string[]) => {
-    const run = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1' } })
-    assert.equal(run.status, 0, run.stderr)
-  }
-  assert.deepEqual(pathFindings(['demo', 'extra'], ['demo/here.md', 'extra/here.md'], [
-    'Tracked `demo/gone.ts`; untracked `extra/gone.ts`.',
-  ], root => {
-    git(root, 'init', '-q')
-    git(root, 'add', 'docs', 'demo')
-  }), ['11 demo/gone.ts'])
+  assert.deepEqual(trackedAndUntracked(root => {
+    gitIn(root, 'init', '-q')
+    gitIn(root, 'add', 'docs', 'demo')
+  }), fromIndex)
   // Without a git index the directory is listed, so the same untracked folder is a root.
-  assert.deepEqual(pathFindings(['demo', 'extra'], ['demo/here.md', 'extra/here.md'], [
-    'Tracked `demo/gone.ts`; untracked `extra/gone.ts`.',
-  ]), ['11 demo/gone.ts', '11 extra/gone.ts'])
+  assert.deepEqual(trackedAndUntracked(() => {}), fromDirectory)
+})
+
+test('issue #294 re-review: a v3 index and a .git file are read; a split, v4 or corrupt index falls back to the directory', () => {
+  // Intent-to-add sets an extended flag, so git writes version 3; the entry still names its folder.
+  assert.deepEqual(pathFindings(['demo', 'extra', 'other'], ['demo/here.md', 'extra/here.md'],
+    ['Tracked `demo/gone.ts`, intent-to-add `extra/gone.ts`, untracked `other/gone.ts`.'], root => {
+      gitIn(root, 'init', '-q')
+      gitIn(root, 'add', 'docs', 'demo')
+      gitIn(root, 'add', '-N', 'extra/here.md')
+      assert.equal(readFileSync(path.join(root, '.git/index'))[7], 3)
+    }), fromDirectory)
+  const elsewhere = mkdtempSync(path.join(tmpdir(), 'docs-gitdir-'))
+  try {
+    assert.deepEqual(trackedAndUntracked(root => {
+      gitIn(root, 'init', '-q', '--separate-git-dir', path.join(elsewhere, 'git'))
+      gitIn(root, 'add', 'docs', 'demo')
+    }), fromIndex)
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true })
+  }
+  for (const after of [['update-index', '--split-index'], ['update-index', '--index-version', '4']]) {
+    assert.deepEqual(trackedAndUntracked(root => {
+      gitIn(root, 'init', '-q')
+      gitIn(root, 'add', 'docs', 'demo')
+      gitIn(root, ...after)
+    }), fromDirectory, after.join(' '))
+  }
+  // A header that promises five entries and holds none.
+  assert.deepEqual(trackedAndUntracked(root => {
+    gitIn(root, 'init', '-q')
+    writeFileSync(path.join(root, '.git/index'), 'DIRC\0\0\0\x02\0\0\0\x05')
+  }), fromDirectory)
 })
 
 /** The findings for a current decision naming `titles` in a temporary tools/verify/x.test.ts holding `source`. */
