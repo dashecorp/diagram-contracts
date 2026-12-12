@@ -7,7 +7,7 @@ import test from 'node:test';
 import { runGate } from '../brain-site/lib/content-gate.mjs';
 import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
 import { cell, evidenceSection, interactionLines, parseVerify, statusBadge, VERIFY_JOB, VERIFY_STEP, withoutClicks, writePages } from './brain-site-pages.mjs';
-import { docsInventory, standardPages } from '../tools/verify/docs-standard.ts';
+import { decisionTests, docsInventory, standardPages } from '../tools/verify/docs-standard.ts';
 
 const relativePath = (from, to) => posix.relative(posix.dirname(from), to).split('/')
   .map((part) => encodeURIComponent(part).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
@@ -1071,7 +1071,12 @@ test('the Docs section has one page per page the Docs Standard covers, each badg
   assert.deepEqual(files.filter((file) => file.startsWith('docs/')).sort(), [...docs.map(({ file }) => docPageOf(file)), 'docs/index.md'].sort());
   for (const { file, title, status, kind } of docs) {
     const page = f.page(docPageOf(file));
-    assert.ok(page.startsWith(`${NAV}\n\n# ${title}\n\n${statusBadge(status)}\n`), file);
+    // The title is the doc's own first H1, or the front matter's title when it has none.
+    const lines = page.split('\n');
+    const text = readFileSync(join(f.root, file), 'utf8').replace(/\r\n/g, '\n');
+    const own = text.split('\n').find((line) => /^# /.test(line));
+    assert.equal(lines[2], own ?? `# ${title}`, file);
+    assert.equal(lines[4], statusBadge(status), file);
     assert.ok(page.includes(`| Kind | ${kind} |`), file);
     assert.ok(page.includes(`| Status | ${status} |`), file);
     assert.ok(page.includes(`| Source | [\`${file}\`](${BLOB}/${file}) at \`${COMMIT}\` |`), file);
@@ -1147,7 +1152,7 @@ test('a superseded page says so under its badge and links its successor', (t) =>
   const g = { ...f, out: join(f.root, 'pages-2') };
   writePages(f.root, g.out, COMMIT, f.options);
   const again = readFileSync(join(g.out, 'docs/adr/0007-apps-per-language.md'), 'utf8');
-  assert.match(again, /Its successor: ADR 0006, \[[^\]]+\]\(0006-[a-z0-9-]+\.md\), \[Event delivery and persistence\]\(\.\.\/runtime\.md\)\./);
+  assert.match(again, /Its successor: ADR 0006, \[[^\]]+\]\(0006-[a-z0-9-]+\.md\), \[Event delivery and persistence \(Node\)\]\(\.\.\/runtime\.md\)\./);
 });
 
 
@@ -1162,8 +1167,10 @@ test('a doc page drops front matter, its H1, HTML comments and empty anchors, an
   const verify = VERIFY.replace(/in [0-9]+ page\(s\)/, `in ${standardPages(f.root).length} page(s)`);
   writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify } });
   const page = f.page('docs/zz-test.md');
-  assert.ok(page.startsWith(`${NAV}\n\n# A test page\n\n${statusBadge('historical')}\n`));
-  assert.doesNotMatch(page, /# The page heading|verified-by|old-anchor|^title:/m);
+  // The doc's own H1 is the page's title, once; the front matter's title is not used when the doc has one.
+  assert.ok(page.startsWith(`${NAV}\n\n# The page heading\n\n${statusBadge('historical')}\n`));
+  assert.equal(page.split('\n').filter((line) => line === '# The page heading').length, 1);
+  assert.doesNotMatch(page, /A test page|verified-by|old-anchor|^title:/m);
   assert.ok(page.includes('Prose  with a marker.'));
   assert.ok(page.includes('Keep `<!-- in code -->` and [a doc](runtime.md).'));
   assert.ok(page.includes('```text\n<!-- in a fence -->\n```'));
@@ -1232,4 +1239,84 @@ test('site.yml writes the verify report the Docs Evidence names: all.ts in the n
   const step = stepOf(verify, VERIFY_STEP);
   assert.ok(step.includes('node --disallow-code-generation-from-strings tools/verify/all.ts | tee "$RUNNER_TEMP/verify/verify.txt"'));
   assert.ok(workflowJob('site.yml', 'gather').some((line) => line.includes('node scripts/brain-site-pages.mjs') && line.includes('--contracts --verify "$RUNNER_TEMP/verify/verify.txt"')));
+});
+
+// Review of PR #293: every "not recorded in this run" clause and every refusal of the Docs guard has a test.
+test('Evidence says the tests and rule ids enforced_by names, and a generator check other than the Docs Standard, are not recorded in this run', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  const tests = decisionTests(f.root).filter(({ doc }) => doc === 'docs/adr/0001-modular-monolith.md').length;
+  assert.ok(tests > 0);
+  const adr = evidenceRow(f.page('docs/adr/0001-modular-monolith.md'));
+  assert.ok(adr.includes(`its ${tests} tests named in \`enforced_by\`: not recorded in this run (ci.yml's Tests step runs these and \`tools/verify/docs-evidence.ts\` checks that they passed; this site run does neither)`), adr);
+  // Rule ids: ADR 0008 names only rules.
+  const rules = docsInventory(f.root).find(({ file }) => file === 'docs/adr/0008-dotnet-port-layout.md').enforcedBy;
+  assert.ok(rules.length > 0 && rules.every((rule) => !rule.includes(' > ')));
+  assert.ok(evidenceRow(f.page('docs/adr/0008-dotnet-port-layout.md')).includes(`its ${rules.length} rule ids named in \`enforced_by\`: checked by the gates in CI, not recorded in this run`));
+  assert.ok(adr.includes('rule ids named in `enforced_by`: checked by the gates in CI, not recorded in this run'));
+  // A generator whose check only ci.yml runs; the Docs Standard's own check is the count that passed above.
+  const config = JSON.parse(readFileSync(join(ROOT, 'tools/verify/config/docs-standard.json'), 'utf8'));
+  assert.ok(evidenceRow(f.page('docs/repo-map.md')).includes(`its generator's check (\`${config.generators['tools/verify/repo-map.ts'].check}\`): not recorded in this run (ci.yml runs it)`));
+  assert.doesNotMatch(evidenceRow(f.page('docs/code-standards.md')), /generator's check/);
+});
+
+const withCount = (f, delta = 0) => VERIFY.replace(/in [0-9]+ page\(s\)/, `in ${standardPages(f.root).length + delta} page(s)`);
+const rewriteDoc = (f, file, change) => {
+  const path = join(f.root, file);
+  writeFileSync(path, change(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')));
+};
+for (const [name, change, error] of [
+  ['an unknown kind', (f) => rewriteDoc(f, 'docs/brain-site.md', (text) => text.replace('\nkind: guide\n', '\nkind: manual\n')), /docs\/brain-site\.md: the Docs Standard reads the kind "manual"/],
+  ['an unknown status', (f) => rewriteDoc(f, 'docs/brain-site.md', (text) => text.replace('\nstatus: draft\n', '\nstatus: stale\n')), /docs\/brain-site\.md: the Docs Standard reads the status "stale"/],
+  ['a page without front matter', (f) => rewriteDoc(f, 'docs/brain-site.md', (text) => text.slice(text.indexOf('\n---\n', 4) + 5)), /the Docs Standard reads no front matter for docs\/brain-site\.md/],
+  ['two docs on one site page', (f) => writeFileSync(join(f.root, 'docs/README.md'), '---\ntitle: Docs readme\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [docs]\n---\n\n# Docs readme\n'), /README\.md: its Docs page docs\/README\.md is already taken/],
+]) {
+  test(`the Docs section with ${name} fails before any page is written`, (t) => {
+    const f = contractsFixture(t);
+    change(f);
+    assert.throws(() => writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify: withCount(f) } }), error);
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+for (const delta of [-1, 1]) {
+  test(`a verify report whose Docs Standard count is ${delta > 0 ? 'one more' : 'one fewer'} than the covered pages is refused`, (t) => {
+    const f = contractsFixture(t);
+    const n = standardPages(f.root).length;
+    assert.throws(() => writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify: withCount(f, delta) } }),
+      new RegExp(`its Docs Standard check covered ${n + delta} pages; the Docs Standard covers ${n} at this commit`));
+    assert.equal(existsSync(f.out), false);
+  });
+}
+
+test('a <br> and a <details> block become Markdown with the same content; in code they stay as written', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(join(f.root, 'docs/zz-html.md'), [
+    '---', 'title: HTML', 'kind: working-paper', 'status: historical', 'owner: lead', '---', '', '# HTML', '',
+    '| Id | Decision |', '|---|---|', '| D1 | One thing<br>**Superseded by D2** |', '', 'Keep `<br>` in code.', '',
+    '<details>', '<summary>.NET / Library</summary>', '', '- one file', '- another file', '', '</details>', '',
+    '```html', '<details><br></details>', '```', '',
+  ].join('\n'));
+  writePages(f.root, f.out, COMMIT, { contracts: { ...f.options.contracts, verify: withCount(f) } });
+  const page = f.page('docs/zz-html.md');
+  assert.ok(page.includes('| D1 | One thing · **Superseded by D2** |'));
+  assert.ok(page.includes('Keep `<br>` in code.'));
+  assert.ok(page.includes('**.NET / Library**\n\n- one file\n- another file'));
+  assert.ok(page.includes('```html\n<details><br></details>\n```'));
+  assert.doesNotMatch(page.replace(/```html\n[^`]*```/, '').replace(/`<br>`/, ''), /<\/?(?:details|summary|br)\b/);
+  // The real docs: the decisions log's superseded rows and the repository map's file lists.
+  const log = f.page('docs/decisions-log.md');
+  assert.match(log, /\| D23 \| Three ports under one set of diagrams · \*\*Superseded in part by D54 \(Java\)\*\* \|/);
+  assert.match(log, /\| D54 \| How a peer review's six points enter the plan · \*\*Supersedes D23, D26, 0007 \(Java\)\*\* \|/);
+  const map = f.page('docs/repo-map.md');
+  assert.ok(map.includes('**.NET / Library.Catalogue**'));
+  assert.doesNotMatch(map, /<\/?(?:details|summary)>/);
+});
+
+test('a page takes its title from the doc\'s own H1 where it says more than the front matter', (t) => {
+  const f = contractsFixture(t);
+  f.generate();
+  assert.equal(docsInventory(f.root).find(({ file }) => file === 'docs/runtime.md').title, 'Event delivery and persistence');
+  assert.ok(f.page('docs/runtime.md').startsWith(`${NAV}\n\n# Event delivery and persistence (Node)\n`));
+  assert.ok(f.page('docs/index.md').includes('[Event delivery and persistence (Node)](runtime.md)'));
 });

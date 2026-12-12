@@ -1094,14 +1094,20 @@ function statusNotice(status, successors) {
 // on GitHub, and the site kit would print them as text. Each is dropped with its line breaks kept, so every line keeps
 // its number; code spans and fenced blocks stay as written. A code span is read within its line here, so a stray
 // backtick in a table row cannot pair with one rows below and hide the comments between them.
-const proseComment = new RegExp(`(?<!\`)(\`+)(?!\`)[^\\n]*?(?<!\`)\\1(?!\`)|<!--[\\s\\S]*?-->|<a (?:name|id)="[^"<>]*"></a>`, 'g');
+const proseComment = new RegExp(`(?<!\`)(\`+)(?!\`)[^\\n]*?(?<!\`)\\1(?!\`)|<!--[\\s\\S]*?-->|<a (?:name|id)="[^"<>]*"></a>|<br ?/?>`, 'gi');
+// Two more HTML forms GitHub renders and the kit would print as text become Markdown with the same content: a `<br>`
+// (in a table cell, say) becomes " · ", and a `<details>` block's own lines are dropped, its `<summary>` line kept as a
+// bold line, so its body shows in full.
+const proseHtml = (text) => text.replace(proseComment, (match) => (/^<br/i.test(match) ? ' · ' : match.startsWith('<') ? match.replace(/[^\n]/g, '') : match))
+  .split('\n').map((line) => (/^ {0,3}<\/?details>\s*$/i.test(line) ? ''
+    : line.replace(/^ {0,3}<summary>(.*)<\/summary>\s*$/i, (_, summary) => `**${summary.trim()}**`))).join('\n');
 export function withoutComments(text) {
   const lines = text.split('\n');
   const fenced = new Set(fences(lines).flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, i) => start + i)));
   const out = [];
   let prose = [];
   const flush = () => {
-    if (prose.length) out.push(prose.join('\n').replace(proseComment, (match) => (match.startsWith('<') ? match.replace(/[^\n]/g, '') : match)));
+    if (prose.length) out.push(proseHtml(prose.join('\n')));
     prose = [];
   };
   lines.forEach((line, index) => {
@@ -1116,10 +1122,20 @@ export function withoutComments(text) {
   return out.join('\n');
 }
 
+// A doc's first H1 outside fences and front matter, without its `# `, or undefined.
+function docHeading(text) {
+  const lines = withoutComments(text).split('\n');
+  const from = lines[0] === '---' ? lines.indexOf('---', 1) + 1 : 0;
+  const fenced = new Set(fences(lines).flatMap(({ start, end }) => Array.from({ length: end - start + 1 }, (_, i) => start + i)));
+  const h1 = lines.findIndex((line, index) => index >= from && !fenced.has(index) && /^# /.test(line));
+  return h1 < 0 ? undefined : lines[h1].slice(2).replace(/\s+#+\s*$/, '').trim();
+}
+
 // A doc's text for its page: no front matter and no first H1 (the page writes its own), HTML comments dropped, and
 // each mermaid diagram either drawn with a diagram-source marker naming its line in the file, or, when the site kit
 // refuses it or it holds an interaction statement, replaced by a fixed line that links it on GitHub. Docs are not
 // contracts, so such a diagram is left undrawn rather than failing the build.
+
 function docBody(file, text, commit) {
   const lines = withoutComments(text).split('\n');
   let from = 0;
@@ -1177,7 +1193,12 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
     return undefined;
   };
   const fileLink = (file) => `[\`${file}\`](${REPO}/blob/${commit}/${encodePath(file)})`;
-  const docLink = (from, file) => `[${label(inventory.find((d) => d.file === file)?.title ?? file)}](${relativeLink(from, pages.get(file))})`;
+  // A page's title is the doc's own first H1 when it has one (GitHub's title, which may say more than the front
+  // matter's `title`, such as runtime.md's "(Node)"), else the front matter's title. Links in it are kept on the page
+  // and reduced to their text in the index and in links to the page.
+  const headings = new Map(inventory.map((doc) => [doc.file, docHeading(readPage(root, doc.file)) ?? doc.title]));
+  const plainTitle = (file) => (headings.get(file) ?? file).replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1').trim();
+  const docLink = (from, file) => `[${label(plainTitle(file))}](${relativeLink(from, pages.get(file))})`;
   // A successor in `superseded_by`: a covered doc (its page), a decision ID (D54: the decisions log; 0007: that ADR) or
   // any other path (the file at the build commit).
   const successor = (from, target) => {
@@ -1211,6 +1232,12 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
     ];
     if (pending.length) {
       parts.push(`its ${pending.join(', ')}: not recorded in this run (ci.yml's Tests step runs these and \`tools/verify/docs-evidence.ts\` checks that they passed; this site run does neither)`);
+    }
+    // The rule ids `enforced_by` names (anything but a `<file> > <title>` test): the gates check them in CI, and this
+    // row does not tell which of them this site run's verify report covers, so none is claimed.
+    const rules = doc.enforcedBy.filter((entry) => !/^\S+ > \S/.test(entry));
+    if (rules.length) {
+      parts.push(`its ${plural(rules.length, 'rule id')} named in \`enforced_by\`: checked by the gates in CI, not recorded in this run`);
     }
     const generator = doc.generatedBy ? docsConfig.generators?.[doc.generatedBy] : undefined;
     if (generator && doc.generatedBy !== 'tools/verify/docs-standard.ts') {
@@ -1246,7 +1273,7 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
     } catch (error) {
       throw new Error(`${doc.file}: ${error.message}`, { cause: error });
     }
-    out.set(page, [`# ${doc.title}`, '', statusBadge(doc.status), '', ...(notice ? [`> ${notice}`, ''] : []), ...facts, '', body].join('\n'));
+    out.set(page, [rewriteLinks(`# ${headings.get(doc.file)}`, rewrite), '', statusBadge(doc.status), '', ...(notice ? [`> ${notice}`, ''] : []), ...facts, '', body].join('\n'));
   }
 
   const counts = (list) => STATUS_ORDER.map((status) => `${list.filter((d) => d.status === status).length}\u00a0${status}`).join(' · ');
