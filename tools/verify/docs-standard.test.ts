@@ -10,11 +10,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { DEFAULT_STANDARD, kitConfig } from '../docs-kit/config.ts'
 import { markdownBody } from '../docs-kit/docs-check.ts'
+import { KIT_RULE_IDS } from '../docs-kit/standard.ts'
 import { CODE_STANDARDS, codeStandardsPage, generators, tableCell, tableUnder, workerPhases } from './docs-generators.ts'
-import { checkDocsStandard, docsReport, gatedContracts, guideSteps, liveCiCommands, liveRunSteps, packageScripts, referenceTests, runPlan, shellCommands,
+import { checkDocsStandard, docsReport, gatedContracts, GUIDE_CHECKS, guideSteps, liveCiCommands, liveRunSteps, packageScripts, referenceTests, runPlan, shellCommands,
   standardPages, WHOLE_PAGES, writeWholePages, type GatedContracts } from './docs-standard.ts'
+import { PILOT_CHECKS } from './docs-guide-checks.ts'
 import { readConfigFile } from './engine/config-data.ts'
+import { ruleIds } from './engine/rule-register.ts'
 import { repositoryPolicy } from './repository-config.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
@@ -762,7 +766,7 @@ const guideFindings = [
   'DOCS-guide docs/broken/tags.md:40: a doc:output block directly follows the doc:run block whose output it shows',
   'DOCS-guide docs/broken/tags.md:45: no live step of .github/workflows/ci.yml runs "npm ci" from the repository root',
   'DOCS-guide docs/broken/tags.md:48: no probe named "live-hold" is registered (probes come in slice 3e)',
-  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (docs-guide-checks.ts has contract-markers, decision-ledger, delivery-attempts, event-envelope, g3-manifest, gate-finding, scenario-table)',
+  'DOCS-guide docs/broken/tags.md:56: no checker named "nothing" is registered (the kit and the plugin have contract-markers, decision-ledger, delivery-attempts, event-envelope, g3-manifest, gate-finding, scenario-table)',
   'DOCS-guide docs/broken/tags.md:58: a doc: comment marker is <!-- doc:check=<name> --> on its own line',
   'DOCS-guide docs/broken/tags.md:60: doc:illustrative is only for a mermaid diagram with its %% illustrative: review marker',
   'DOCS-guide docs/broken/tags.md:68: doc:output takes match=lines or nothing (an exact comparison)',
@@ -881,9 +885,12 @@ test('slice 3a: all.ts reads a guide\'s blocks and never runs one', () => {
     assert.deepEqual(findings(root), guideFindings)
     // docs/runtime/write.md's step would write written.txt into the tree if anything ran it.
     assert.ok(!existsSync(path.join(root, 'written.txt')))
-    // The module all.ts and the site workflow load starts no process: the runner lives in docs-guides.ts.
-    const source = readFileSync(path.join(import.meta.dirname, 'docs-standard.ts'), 'utf8')
-    assert.ok(!/from '(?:node:child_process|\.\/docs-guides\.ts)'/.test(source))
+    // The module all.ts and the site workflow load starts no process: the runner lives in docs-guides.ts. Issue #298:
+    // nor do the docs kit's rules it binds, or this repository's plugin.
+    for (const file of ['docs-standard.ts', 'docs-plugin.ts', '../docs-kit/standard.ts']) {
+      const source = readFileSync(path.join(import.meta.dirname, file), 'utf8')
+      assert.ok(!/from '(?:node:child_process|\.\/docs-guides\.ts)'/.test(source), file)
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -1130,4 +1137,17 @@ test('slice 4a: flow-recordings.md is a current reference: its commands are the 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+// Issue #298 (docs kit build step C2): this repository's plugin hands the kit its six checkers, and every rule id the
+// kit reports under is one the register holds, so adding the kit's ids to the register's changes nothing here.
+test('issue #298: the plugin holds the six repository checkers, the kit the decision ledger, and the register every kit rule id', () => {
+  assert.deepEqual(Object.keys(PILOT_CHECKS).sort(), ['contract-markers', 'delivery-attempts', 'event-envelope', 'g3-manifest', 'gate-finding',
+    'scenario-table'])
+  assert.deepEqual(Object.keys(GUIDE_CHECKS), ['contract-markers', 'decision-ledger', 'delivery-attempts', 'event-envelope', 'g3-manifest',
+    'gate-finding', 'scenario-table'])
+  assert.deepEqual(KIT_RULE_IDS.filter(id => !ruleIds.includes(id)), [])
+  assert.deepEqual(ruleIds.filter(id => id.startsWith('DOCS-') && !KIT_RULE_IDS.includes(id)), [])
+  // The settings this repository's docs-kit.config.json gives are the kit's defaults, the values before the kit.
+  assert.deepEqual(kitConfig(repo).standard, DEFAULT_STANDARD)
 })

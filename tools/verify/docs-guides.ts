@@ -12,8 +12,8 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { TextDecoder } from 'node:util'
 
-import { GUIDE_CHECKS, type AppCode } from './docs-guide-checks.ts'
-import { packageScripts, runPlan, type GuideStep } from './docs-standard.ts'
+import type { AppCode } from './docs-guide-checks.ts'
+import { GUIDE_CHECKS, packageScripts, runPlan, type GuideStep } from './docs-standard.ts'
 
 /** Output beyond this, on stdout and stderr together, stops the step. */
 const OUTPUT_CAP = 1024 * 1024

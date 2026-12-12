@@ -3,7 +3,7 @@ title: Verification
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/verify/ci-workflow.ts, tools/verify/docs-standard.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 

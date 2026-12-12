@@ -45,7 +45,7 @@ function checkCli(root: string): void {
   const report = runCli(root)
   assert.equal(report.status, 0, report.stderr)
   assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
-    'DECISIONS: reads 5 page(s); page set from the default page set (no docs-kit.config.json)',
+    'DECISIONS: reads 5 page(s); the ADRs under docs/adr/ and docs/decisions-log.md (not the config page set)',
     ...expected.map(problem => `DECISIONS [DOCS-decisions] ${problem}`),
     `DECISIONS: ${expected.length} problem(s) (report-only)`,
   ])
@@ -73,7 +73,7 @@ function checkCli(root: string): void {
   ].join('\r\n'))
   const good = runCli(root, '--fail')
   assert.equal(good.status, 0, good.stderr)
-  assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), ['DECISIONS: reads 3 page(s); page set from the default page set (no docs-kit.config.json)', 'DECISIONS: 0 problem(s)'])
+  assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), ['DECISIONS: reads 3 page(s); the ADRs under docs/adr/ and docs/decisions-log.md (not the config page set)', 'DECISIONS: 0 problem(s)'])
 }
 
 test('DOCS-decisions reports by default, fails on request and rejects unknown arguments', () => {

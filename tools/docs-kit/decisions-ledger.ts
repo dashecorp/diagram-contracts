@@ -7,16 +7,19 @@
 //   gaining `<br>**Superseded by D2**` or `<br>**Superseded in part by D2 (scope)**` at the end of its Decision cell
 //   (a new row may also carry `<br>**Supersedes D1, 0001**`). A deleted, moved, inserted or edited row fails. Text
 //   outside the rows (front matter, intro, headings) may change: the Docs Standard holds it as on any current page.
-// - The ledger table (the `decision-ledger` checker, docs-guide-checks.ts), in the Tests step: the table after the
-//   page's `<!-- doc:check=decision-ledger -->` marker holds every decision row, numbered D1 to Dn in order, four
-//   cells each, every `<br>` part of a Decision cell a supersession marker; and decisions.ts's own check (what
-//   `decisions.ts --fail` fails on: unique ids, both ends of every supersession, superseded ADR statuses) finds nothing.
+// - The ledger table (the kit's own `decision-ledger` checker, DECISION_LEDGER below), in the Tests step: the table
+//   after the page's `<!-- doc:check=decision-ledger -->` marker holds every decision row, numbered D1 to Dn in
+//   order, four cells each, every `<br>` part of a Decision cell a supersession marker; and decisions.ts's own check
+//   (what `decisions.ts --fail` fails on: unique ids, both ends of every supersession, superseded ADR statuses) finds
+//   nothing.
+// Build step C2 (issue #298): moved into the docs kit from tools/verify, with the checker it backs.
 // Plain Node, no package (ADR 0002).
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { checkDecisions, LOG, logRows, markerClaims, type LogRow } from '../docs-kit/decisions.ts'
-import { emptyCell, tableCells } from './scenario-coverage.ts'
+import { checkDecisions, LOG, logRows, markerClaims, type LogRow } from './decisions.ts'
+import type { GuideChecker } from './plugin.ts'
+import { emptyCell, tableCells } from './tables.ts'
 
 /** A finding of the append-only check, as docs-scope.ts prints it. */
 export type LedgerProblem = { rule: 'DOCS-append-only'; file: string; line: number; message: string }
@@ -126,4 +129,12 @@ export function ledgerTableProblems(repo: string, doc: string, line: number, lin
   }
   for (const problem of checkDecisions(repo)) problems.push(`DOCS-decisions ${problem}`)
   return problems.length ? problems.map(logSafe).join('\n') : undefined
+}
+
+/** The kit's own named checker (issue #286): `<!-- doc:check=decision-ledger -->` before the decisions log's table. Its
+ * rows are a record of the owner's words, so it is a record checker, allowed only on the log. */
+export const DECISION_LEDGER: GuideChecker = {
+  takes: 'prose',
+  record: { onlyOn: LOG },
+  check: async ({ repo, doc, line, lines }) => ledgerTableProblems(repo, doc, line, lines),
 }

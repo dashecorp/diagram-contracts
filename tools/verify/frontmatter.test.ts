@@ -74,7 +74,7 @@ test('DOCS-frontmatter reports findings by default, fails on request and rejects
     const report = runCli(root)
     assert.equal(report.status, 0, report.stderr)
     assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
-      'FRONTMATTER: reads 6 page(s); page set from the default page set (no docs-kit.config.json)',
+      'FRONTMATTER: reads 6 page(s); every Markdown page under docs/ (not the config page set)',
       ...expected.map(problem => `FRONTMATTER [DOCS-frontmatter] ${problem}`),
       'FRONTMATTER: 4 page(s) without the agreed keys (report-only)',
     ])
@@ -93,7 +93,7 @@ test('DOCS-frontmatter reports findings by default, fails on request and rejects
     const good = runCli(root, '--fail')
     assert.equal(good.status, 0, good.stderr)
     assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/),
-      ['FRONTMATTER: reads 1 page(s); page set from the default page set (no docs-kit.config.json)', 'FRONTMATTER: 0 page(s) without the agreed keys'])
+      ['FRONTMATTER: reads 1 page(s); every Markdown page under docs/ (not the config page set)', 'FRONTMATTER: 0 page(s) without the agreed keys'])
   })
 })
 
