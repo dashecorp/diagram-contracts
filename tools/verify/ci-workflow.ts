@@ -4,8 +4,10 @@
 // reference's --check against these; docs-generators.ts lists the steps on the verification README.
 // Plain Node, no package (ADR 0002).
 
-/** Rules CI runs report-only (ci.yml, issues #195-#200): they cannot be what keeps a current decision true. */
-export const REPORT_ONLY_RULES = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-decisions', 'DOCS-generated', 'DOCS-line-numbers',
+/** Rules CI runs report-only (ci.yml, issues #195-#200): they cannot be what keeps a current decision true. Issue #286:
+ * DOCS-decisions is not one any more; its step still reports only, but the Tests step fails on its findings (the
+ * decisions log's decision-ledger check runs decisions.ts's check). */
+export const REPORT_ONLY_RULES = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-generated', 'DOCS-line-numbers',
   'DOCS-freshness', 'DOCS-diagrams']
 
 /** A step or job that may not run, or may fail without failing the run: any `if:` or `continue-on-error:` at all.

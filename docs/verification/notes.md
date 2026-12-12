@@ -27,7 +27,7 @@ from drifting; where the two differ, the README is right.
 | G8 · Code standards | The report gives the file, line and message. Match the message to a G8 row in the [standards table](../code-standards.md#what-the-gates-check) to find the rule ID and its classification. |
 | DOCS · Front matter | Every Markdown page under `docs/` needs non-empty, top-level `title` and `status` keys, the two keys the existing pages already use. Run `node tools/verify/frontmatter.ts` to list the pages without them. Report-only for now (issue #195): the CI step lists them and passes; after the first month it runs with `--fail`, which fails on any listed page. |
 | DOCS · Links and anchors | Run `node tools/verify/links.ts` to check relative links, images and reference definitions in `docs/` and the root README. The offline check verifies paths and Markdown anchors and skips external URLs. CI reports findings for the first month (issue #196). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. CI reports findings for the first month (issue #197). Switch to `--fail` after that to fail on any finding. |
+| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. Its own CI step only reports (issue #197), but the Tests step fails on the same findings: the decisions log's `decision-ledger` check runs this check (issue #286). |
 | DOCS · Generated blocks and line numbers | Run `node tools/verify/generated-blocks.ts --check` to compare generated blocks and find line numbers in prose. CI reports findings for the first month (issue #198). Switch to `--fail` after that to fail on any finding. |
 | DOCS · Review dates | Run `node tools/verify/freshness.ts` to list structural problems and overdue pages separately. CI runs in report mode for the first month. A separate pull request enables `--fail` for structural problems only (issue #199). |
 | DOCS diagrams | Run `node tools/verify/diagrams.ts` to check diagram markers, opening types and closing fences. CI reports findings for the first month. A separate pull request enables `--fail` for structural problems (issue #200). |
@@ -117,8 +117,8 @@ A page may say `current` only when CI keeps it from drifting (owner decision M16
   library policy (G1-G4 and the lending components), the containers chart, or a flow whose page says `pilot: yes`
   (G5 fails a run only for pilot flows, so the other flows stay `draft`);
 - a **decision** whose `enforced_by` names only what keeps each of its claims true: rule IDs that fail CI (not the
-  report-only `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`,
-  `DOCS-freshness` or `DOCS-diagrams`) and tests by file and title. A checker or workflow file only says where a check
+  report-only `DOCS-frontmatter`, `DOCS-links`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness` or
+  `DOCS-diagrams`) and tests by file and title. A checker or workflow file only says where a check
   lives, not that it covers the decision, so a current decision may not name one. A claim nothing enforces is said
   in the ADR's text (for example ADR 0002's Java rows), or the ADR stays `draft`;
 - a **reference** whose `generated_by` generator is listed in `docs-standard.json` with the exact pages its `--check`
@@ -399,11 +399,16 @@ to a record in either document.
   `superseded_by: D2` to name the decision that replaces this one. Start the old ADR's
   `status` with `superseded`, including for partial changes.
 - In the log, append `<br>**Supersedes D1, 0001**`, `<br>**Superseded by D2**` or
-  `<br>**Superseded in part by D2 (scope)**` to the **Decision** cell. Any marker can end
-  with a parenthesized scope before the closing bold delimiter. Separate IDs with a comma and space.
+  `<br>**Superseded in part by D2 (scope)**` to the **Decision** cell. A `Supersedes` or
+  `Superseded in part by` marker can end with a parenthesized scope before the closing bold delimiter; a full
+  `Superseded by` takes none. Separate IDs with a comma and space.
 
 Update both records together. The check reads these markers and front matter keys. Historical prose
 in the log can still explain which part changed.
+
+The log is append-only (issue #286): on a pull request a new row goes after the last one, and an existing row only
+gains a `Superseded by` marker. The rule and the checks that hold it are on the [decisions log](../decisions-log.md)
+itself.
 
 ## G5: how a flow is compared
 
