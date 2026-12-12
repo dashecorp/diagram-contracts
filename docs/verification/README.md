@@ -212,7 +212,10 @@ explanations, limits and history behind them are in the [verification notes](not
 - A marker may name a port contract test by the title an instance gives it; the evidence step requires that expanded
   title passed. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4d: a verified-by marker names a port contract test by its expanded title, and the evidence step requires that title passed -->
 - **Existence** (`DOCS-exists`): in a current page a relative link to a missing file or anchor, or a backticked
-  repository path that does not exist, fails, and so does a backticked rule id the register does not hold. <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: a backticked rule id on a current page must be in the rule register -->
+  repository path that does not exist, fails, and so does a backticked rule id the register does not hold. A
+  backticked span is a repository path when it holds only letters, digits, `.`, `_`, `-` and `/` and starts with `./`
+  or with `apps/`, `tools/`, `docs/`, `scripts/` or any other top-level folder the repository has at check time
+  (`demo/`, `starter/` ...); a span under a folder the repository lacks, such as `src/x.ts`, is not read as one. <!-- verified-by: tools/verify/docs-standard.test.ts > issue #294: DOCS-exists reads a ./ span and a span under any top-level folder there is; one under a missing folder is not a path --> <!-- verified-by: tools/verify/docs-standard.test.ts > M168: each broken fixture fails its rule; good pages of every kind, drafts and historical papers pass --> <!-- verified-by: tools/verify/source-rules.test.ts > slice 4f: a backticked rule id on a current page must be in the rule register -->
 
 ## The shared brain pin
 

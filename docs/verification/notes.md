@@ -316,8 +316,8 @@ were dropped or reworded; the J06 rulings and the limits recorded at J05 moved t
 
 An illustration is never current. A working paper (a plan, review, experiment or security
 review) is `draft` while open and `historical` once closed, and never current. In a current page, every relative link
-and every backticked path under `apps/`, `tools/`, `docs/` or `scripts/` must exist (`DOCS-exists`); code blocks are
-not read.
+and every backticked path that starts with `./` or with a top-level folder the repository has (`apps/`, `tools/`,
+`demo/` ...) must exist (`DOCS-exists`); code blocks are not read.
 
 ## Reading a CI log
 

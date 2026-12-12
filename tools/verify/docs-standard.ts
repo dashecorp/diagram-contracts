@@ -1,7 +1,7 @@
 // Docs Standard, slice 1 (issue #239; owner decisions M168 and M169): a doc may say it is current only when CI has
 // a mechanism that keeps it from drifting. The rules run in all.ts and fail it, unlike the report-only DOCS scripts.
 // Plain Node, no package (ADR 0002).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path, { posix } from 'node:path'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, type CiCommand } from './ci-workflow.ts'
@@ -31,8 +31,13 @@ const ALL_TS = 'node --disallow-code-generation-from-strings tools/verify/all.ts
 /** Root pages GitHub shows to every visitor: front matter there renders as a table, so their keys live in config. */
 export const ROOT_PAGES = ['README.md', 'PRINCIPLES.md']
 const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
-/** A path a doc names in backticks: under one of these roots, letters, digits, `.`, `_`, `-` and `/` only. */
-const REPO_PATH = /^(?:apps|tools|docs|scripts)\/[A-Za-z0-9._/-]*$/
+/** A span that may be a path a doc names in backticks: letters, digits, `.`, `_`, `-` and `/` only, so a command, a
+ * glob with `*`, a URL or a span with a space never is. */
+const PATH_SPAN = /^[A-Za-z0-9._/-]+$/
+/** The roots a backticked path is always read under, whether or not the folder exists (a missing root is missing). */
+const FIXED_ROOTS = ['apps', 'tools', 'docs', 'scripts']
+/** Top-level folders that are not the repository's content: git's own and the installed packages. */
+const NOT_CONTENT = new Set(['.git', 'node_modules'])
 const DECISION_ID = /^(?:D\d+|\d{4})$/
 /** A named test: `<test file> > <title>`, where the file calls test() or it() with exactly that title. */
 const TEST_REFERENCE = /^((?:apps|scripts|tools|demo)\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.test\.(?:ts|mjs)) > (\S.*)$/
@@ -389,10 +394,32 @@ function codeSpans(text: string): { line: number; target: string }[] {
     [...line.matchAll(/(?<!`)`([^`]+)`(?!`)/g)].map(span => ({ line: index + 1, target: (span[1] ?? '').trim() })))
 }
 
-/** Backticked repository paths in the prose of `text` that do not exist, with their lines. */
-function missingPaths(repo: string, text: string): { line: number; target: string }[] {
-  return codeSpans(text).map(({ line, target }) => ({ line, target: target.replace(/\/$/, '') }))
-    .filter(({ target }) => REPO_PATH.test(target) && !exists(repo, target))
+/** Issue #294: the first folders a backticked path is read under: the fixed roots and every top-level folder of the
+ * repository at check time (`demo`, `starter`, `.github` ...), except `.git` and `node_modules`. */
+function pathRoots(repo: string): ReadonlySet<string> {
+  const folders = readdirSync(repo, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && !NOT_CONTENT.has(entry.name)).map(entry => entry.name)
+  return new Set([...FIXED_ROOTS, ...folders])
+}
+
+/** The repository path a backticked span names, without a trailing `/`, or undefined when it names none: a span made
+ * only of path characters that starts with `./` (`./tools/x.ts`, the path after it), or that starts with a root
+ * folder and a `/` (`demo/x.ts`). A span under a folder the repository does not have (`src/x.ts`) is not read as a
+ * path, by design: it may name a path in another repository or a pattern. */
+function spanPath(span: string, roots: ReadonlySet<string>): string | undefined {
+  const target = span.replace(/\/$/, '')
+  if (!PATH_SPAN.test(target)) return undefined
+  if (target.startsWith('./')) return target.length > 2 ? target.slice(2) : undefined
+  const slash = target.indexOf('/')
+  return slash > 0 && roots.has(target.slice(0, slash)) ? target : undefined
+}
+
+/** Backticked repository paths in the prose of `text` that do not exist, with their lines and spans as written. */
+function missingPaths(repo: string, text: string, roots: ReadonlySet<string>): { line: number; target: string }[] {
+  return codeSpans(text).flatMap(({ line, target }) => {
+    const relative = spanPath(target, roots)
+    return relative !== undefined && !exists(repo, relative) ? [{ line, target: target.replace(/\/$/, '') }] : []
+  })
 }
 
 /** Slice 4f (issue #283): the gate prefixes the register spells its ids with (`G1`, `CS`, `DOCS` ...). */
@@ -1264,6 +1291,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
   const blocks = new Map<string, string>()
   const violations: DocsViolation[] = []
   const current: string[] = []
+  const pathRootSet = pathRoots(repo)
   const { roots, generators } = readDocsConfig(repo, message =>
     violations.push({ rule: 'DOCS-fields', file: DOCS_CONFIG, line: 1, message }))
   for (const file of files) {
@@ -1318,7 +1346,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
     const reason = (DOC_KINDS as readonly string[]).includes(kind)
       ? notCurrent(repo, page, kind, gated, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
-    for (const { line, target } of missingPaths(repo, text)) {
+    for (const { line, target } of missingPaths(repo, text, pathRootSet)) {
       if (!record.has(line)) report('DOCS-exists', line, `names a missing path: ${target}`)
     }
     for (const { line, target } of unknownRuleIds(text)) {

@@ -226,6 +226,34 @@ test('slice 2b review L2: describes and enforced_by paths are in normal form, or
   }
 })
 
+test('issue #294: DOCS-exists reads a ./ span and a span under any top-level folder there is; one under a missing folder is not a path', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-paths-'))
+  try {
+    mkdirSync(path.join(root, 'docs'))
+    mkdirSync(path.join(root, 'tools/verify'), { recursive: true })
+    mkdirSync(path.join(root, 'demo'))
+    writeFileSync(path.join(root, 'tools/verify/real.ts'), '')
+    writeFileSync(path.join(root, 'demo/here.md'), '')
+    writeFileSync(path.join(root, 'docs/page.md'), [
+      '---', 'title: P', 'kind: decision', 'status: current', 'owner: lead', 'enforced_by: [DOCS-current]', '---', '', '# P', '',
+      'A missing path after ./: `./tools/x.ts`.',
+      'A missing path under demo/, a folder no fixed root names: `demo/gone.ts`, and `demo/old/` with its slash.',
+      'Existing paths: `./tools/verify/real.ts`, `./demo/here.md`, `demo/here.md`, `demo/` and `./demo/`.',
+      'Under a folder this repository lacks, not read as a path: `src/x.ts`.',
+      'Not paths: `./run.sh --fast`, `demo/*.md`, `https://example.com/demo/x`, `npm run build`, `./`, `demo`.',
+      '',
+    ].join('\n'))
+    const missing = ['docs/page.md:11: names a missing path: ./tools/x.ts', 'docs/page.md:12: names a missing path: demo/gone.ts',
+      'docs/page.md:12: names a missing path: demo/old']
+    assert.deepEqual(findings(root), missing.map(finding => `DOCS-exists ${finding}`))
+    // The top-level folders are listed at check time: once src/ exists, a span under it is a path and must exist.
+    mkdirSync(path.join(root, 'src'))
+    assert.deepEqual(findings(root), [...missing, 'docs/page.md:14: names a missing path: src/x.ts'].map(finding => `DOCS-exists ${finding}`))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 /** The findings for a current decision naming `titles` in a temporary tools/verify/x.test.ts holding `source`. */
 function namedTests(source: string, titles: string[]): string[] {
   const root = mkdtempSync(path.join(tmpdir(), 'docs-named-'))
