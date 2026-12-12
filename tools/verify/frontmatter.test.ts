@@ -64,7 +64,9 @@ test('DOCS-frontmatter reports findings by default, fails on request and rejects
   withTempRepo(root => {
     const verifier = path.join(root, 'tools/verify')
     mkdirSync(verifier, { recursive: true })
-    for (const file of ['frontmatter.ts', 'docs-check.ts']) {
+    // The checks themselves are the docs kit's (issue #296).
+    cpSync(path.join(import.meta.dirname, '../docs-kit'), path.join(root, 'tools/docs-kit'), { recursive: true })
+    for (const file of ['frontmatter.ts']) {
       cpSync(path.join(import.meta.dirname, file), path.join(verifier, file), { recursive: false })
     }
     cpSync(path.join(fixture, 'docs'), path.join(root, 'docs'), { recursive: true })
@@ -72,6 +74,7 @@ test('DOCS-frontmatter reports findings by default, fails on request and rejects
     const report = runCli(root)
     assert.equal(report.status, 0, report.stderr)
     assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
+      'FRONTMATTER: reads 6 page(s); page set from the default page set (no docs-kit.config.json)',
       ...expected.map(problem => `FRONTMATTER [DOCS-frontmatter] ${problem}`),
       'FRONTMATTER: 4 page(s) without the agreed keys (report-only)',
     ])
@@ -89,7 +92,8 @@ test('DOCS-frontmatter reports findings by default, fails on request and rejects
     writeFileSync(path.join(docs, 'good.md'), '---\r\ntitle: Good\r\nstatus: reviewed\r\n---\r\n')
     const good = runCli(root, '--fail')
     assert.equal(good.status, 0, good.stderr)
-    assert.equal(good.stdout.trimEnd(), 'FRONTMATTER: 0 page(s) without the agreed keys')
+    assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/),
+      ['FRONTMATTER: reads 1 page(s); page set from the default page set (no docs-kit.config.json)', 'FRONTMATTER: 0 page(s) without the agreed keys'])
   })
 })
 

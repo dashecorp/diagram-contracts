@@ -9,7 +9,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { appendOnlyProblems, ledgerTableProblems } from './decisions-ledger.ts'
-import { LOG } from './decisions.ts'
+import { LOG } from '../docs-kit/decisions.ts'
 import { runGuideStep } from './docs-guides.ts'
 import { fileAt, pullRequestReport } from './docs-scope.ts'
 import { checkDocsStandard, DOCS_CONFIG, gatedContracts, guideSteps } from './docs-standard.ts'

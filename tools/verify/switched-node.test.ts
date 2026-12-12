@@ -24,6 +24,9 @@ test('the shipped Node readers, gates and commands follow a reviewed policy chan
   try {
     cpSync(import.meta.dirname, verifier, { recursive: true,
       filter: file => path.basename(file) !== 'fixtures' && !file.endsWith('.test.ts') })
+    // Issue #296: the docs checks the commands run are the docs kit's.
+    cpSync(path.join(import.meta.dirname, '../docs-kit'), path.join(root, 'tools/docs-kit'), { recursive: true,
+      filter: file => !file.endsWith('.test.ts') })
     for (const file of ['node_modules/typescript/lib/typescript.js', 'node_modules/typescript/package.json']) {
       cpSync(path.join(repo, file), path.join(root, file), { recursive: false })
     }

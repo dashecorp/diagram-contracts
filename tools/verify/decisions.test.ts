@@ -34,7 +34,9 @@ test('DOCS-decisions reports every fixture problem in path and source order and 
 function checkCli(root: string): void {
   const verifier = path.join(root, 'tools/verify')
   mkdirSync(verifier, { recursive: true })
-  for (const file of ['decisions.ts', 'docs-check.ts']) {
+  // The checks themselves are the docs kit's (issue #296).
+  cpSync(path.join(import.meta.dirname, '../docs-kit'), path.join(root, 'tools/docs-kit'), { recursive: true })
+  for (const file of ['decisions.ts']) {
     cpSync(path.join(import.meta.dirname, file), path.join(verifier, file), { recursive: false })
   }
   const docs = path.join(root, 'docs')
@@ -43,6 +45,7 @@ function checkCli(root: string): void {
   const report = runCli(root)
   assert.equal(report.status, 0, report.stderr)
   assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
+    'DECISIONS: reads 5 page(s); page set from the default page set (no docs-kit.config.json)',
     ...expected.map(problem => `DECISIONS [DOCS-decisions] ${problem}`),
     `DECISIONS: ${expected.length} problem(s) (report-only)`,
   ])
@@ -70,7 +73,7 @@ function checkCli(root: string): void {
   ].join('\r\n'))
   const good = runCli(root, '--fail')
   assert.equal(good.status, 0, good.stderr)
-  assert.equal(good.stdout.trimEnd(), 'DECISIONS: 0 problem(s)')
+  assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), ['DECISIONS: reads 3 page(s); page set from the default page set (no docs-kit.config.json)', 'DECISIONS: 0 problem(s)'])
 }
 
 test('DOCS-decisions reports by default, fails on request and rejects unknown arguments', () => {

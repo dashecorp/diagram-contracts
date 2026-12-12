@@ -12,6 +12,8 @@ const root = import.meta.dirname
 const parser = '../../node_modules/typescript/lib/typescript.js'
 const excludedDirectories = new Set(['fixtures', 'test-support', 'test', 'tests', '__tests__', 'types', 'node_modules'])
 const safeFacades = ['contracts.ts', 'flows.ts']
+// Issue #296: the docs commands import the docs kit, the verifier's one sibling (keyed from here as ../docs-kit/).
+const kit = '../docs-kit'
 
 function closure(entries: string[], children: (file: string) => string[]): Set<string> {
   const reached = new Set(entries)
@@ -75,8 +77,10 @@ function checkSafeModule(file: string, text: string): void {
 }
 
 test('production verifier modules exclude test code, standalone commands exclude the parser, and app test facades only read', () => {
-  const files = new Set(readdirSync(root, { recursive: true }).filter(file => file.endsWith('.ts') &&
-    !/\.(?:test|spec|d)\.ts$/.test(file) && !file.split(path.sep).some(part => excludedDirectories.has(part))))
+  const production = (file: string) => file.endsWith('.ts') &&
+    !/\.(?:test|spec|d)\.ts$/.test(file) && !file.split(path.sep).some(part => excludedDirectories.has(part))
+  const files = new Set([...readdirSync(root, { recursive: true }).filter(production),
+    ...readdirSync(path.join(root, kit), { recursive: true }).filter(production).map(file => path.join(kit, file))])
   const edges = new Map<string, string[]>()
   for (const file of files) {
     const absolute = path.join(root, file)
@@ -87,7 +91,7 @@ test('production verifier modules exclude test code, standalone commands exclude
         assert.equal(file, 'source.ts', 'only the reviewed module loads the parser')
         continue
       }
-      const target = resolveImport(absolute, ref.specifier, root, 'tools/verify')
+      const target = resolveImport(absolute, ref.specifier, path.dirname(root), 'tools/verify and tools/docs-kit')
       if (target.kind === 'builtin') {
         assert.ok(target.name !== 'test' && !target.name.startsWith('test/'), file + ': production import from node:test')
         continue
@@ -122,5 +126,38 @@ test('the dependency walk follows re-exports, literal dynamic imports and cycles
   for (const source of ["export * from 'node:fs'", "const load = () => import('node:fs')",
     "import { writeFileSync as emit } from 'node:fs'", "import { openSync } from 'node:fs'", "import 'node:child_process'"]) {
     assert.throws(() => checkSafeModule('bridge.ts', source))
+  }
+})
+
+// Issue #296, review of PR #297 (M1): the docs kit's own guard reads imports with a small tokenizer. The TypeScript-based
+// scanner cross-checks it here: every import of every tools/docs-kit file must resolve inside tools/docs-kit.
+const kitRoot = path.join(root, kit)
+
+function kitEscapes(file: string, text: string): string[] {
+  return scanTree(parse(text, file)).refs.flatMap(ref => {
+    try {
+      resolveImport(path.join(kitRoot, file), ref.specifier, kitRoot, 'tools/docs-kit')
+      return []
+    } catch (error) {
+      return [`${file}:${ref.line}: ${error instanceof Error ? error.message : String(error)}`]
+    }
+  })
+}
+
+test('issue #296: the TypeScript scanner finds no import of a docs kit file that leaves tools/docs-kit', () => {
+  const files = readdirSync(kitRoot, { recursive: true }).filter(file => file.endsWith('.ts')).sort()
+  assert.ok(files.includes('import-guard.ts'), files.join(', '))
+  assert.deepEqual(files.flatMap(file => kitEscapes(file, readFileSync(path.join(kitRoot, file), 'utf8'))), [])
+})
+
+test('issue #296: an import hidden from a tokenizer by a regular expression after a condition still fails the kit cross-check', () => {
+  // The two repros of the review: a `/'/` after `if (a)` that a tokenizer reading it as division takes for a string.
+  const hidden = [
+    ['h1.ts', "const a = 1\nconst s = 'x'\nif (a) /'/.test(s); import { x } from \"../outside.ts\"; if (a) /'/.test(s)\nexport { x }\n"],
+    ['h2.ts', "const a = 1\nconst s = 'x'\nexport const f = () => { if (a) /'/.test(s); return import(\"../outside.ts\") || /'/.test(s) }\n"],
+  ] as const
+  for (const [file, text] of hidden) {
+    const escapes = kitEscapes(file, text)
+    assert.ok(escapes.length > 0 && escapes.every(escape => escape.includes('import leaves tools/docs-kit: ../outside.ts')), escapes.join('\n'))
   }
 })

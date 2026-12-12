@@ -30,7 +30,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
-import { LOG } from './decisions.ts'
+import { LOG } from '../docs-kit/decisions.ts'
 import { DOCS_CONFIG, guideSteps, packageScripts, readGuide, ROOT_PAGES, scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/

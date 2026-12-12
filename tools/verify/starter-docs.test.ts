@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -64,4 +64,25 @@ test('starter workflows use the main action pins and least privilege for each jo
   assert.match(weekly, /env:\n          GITHUB_TOKEN: \$\{\{ github\.token \}\}\n        run: \|\n/)
   assert.deepEqual(weekly.match(/^        run:.*/gm), ['        run: |'])
   assert.match(weekly.trimEnd(), /node --disallow-code-generation-from-strings tools\/docs\/freshness\.ts --json \\\n +\| node --disallow-code-generation-from-strings scripts\/ci\/docs-freshness\.mjs$/)
+})
+
+test('issue #296: the starter check fails on a file in a generated folder that the generator no longer writes, and a run removes it', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'starter-extra-'))
+  try {
+    for (const dir of ['tools/verify', 'tools/docs-kit', 'starter', 'scripts/ci', '.github/workflows']) {
+      cpSync(path.join(repo, dir), path.join(root, dir), { recursive: true })
+    }
+    const extra = path.join(root, 'starter/tools/docs-kit/retired.ts')
+    writeFileSync(extra, 'export {}\n')
+    const check = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', 'tools/verify/starter-docs.ts', '--check'],
+      { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
+    assert.equal(check.status, 1)
+    assert.match(check.stderr, /Starter docs files are stale: tools\/docs-kit\/retired\.ts \(no longer generated\)\./)
+    assert.equal(node(root, 'tools/verify/starter-docs.ts'), 'Generated starter docs files.')
+    assert.equal(existsSync(extra), false)
+    assert.ok(existsSync(path.join(root, 'starter/tools/docs/selftest.ts')), 'the hand-written selftest stays')
+    assert.equal(node(root, 'tools/verify/starter-docs.ts', '--check'), 'Starter docs files are current.')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

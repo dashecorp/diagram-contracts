@@ -3,7 +3,7 @@ title: Decisions log
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/decisions.ts, tools/verify/decisions-ledger.ts]
+describes: [tools/docs-kit/decisions.ts, tools/verify/decisions.ts, tools/verify/decisions-ledger.ts]
 enforced_by: [DOCS-verified, DOCS-guide, DOCS-append-only, DOCS-decisions]
 updated: living document
 ---
@@ -99,3 +99,5 @@ must still resolve. <!-- verified-by: tools/verify/decisions-ledger.test.ts > is
 | D65 | Bring the recorded frontend forward (#176) | The owner asked whether the diagrams, two backends and frontend were getting enough attention, then approved the replay with **"ok. you drive this"**. Start with one duplicate-hold page using real recordings. J07-6 stays open for its SQLite acceptance decision (#175). | **Owner**, 2026-12-03 |
 | D66 | First live demo (#178) | The owner accepted the recommendation to check the replay and carry one hold from the page through Node and C# with **"ok. you drive"**. Start with the existing Node route. D44 governs the C# host. | **Owner**, 2026-12-03 |
 | D67 | Deliver the remaining demo and blueprint work | The owner selected **“Finish all the items listed”** and **“Merge reviewed green PRs”**. Each in-scope PR can merge after an independent reviewer approves its exact head and both required CI jobs pass. The owner retains infrastructure, credentials and spending decisions. D44 governs the [local C# host](security/aspnet-hold-host.md). | **Owner**, 2026-12-03 |
+| D68 | Build the Docs Standard kit here first (milestone C, step C1, #296) | The owner decided the eleven questions of the milestone C plan for an installable Docs Standard kit **"as recommended"**. Q1: the order of M170 holds; the kit is built and used here first, and moves to its own home and is released only when M170's three conditions hold. Q2: until then the canonical copy, where every kit fix is made and `tsc --strict` runs, is `tools/docs-kit/` in this repository. The kit imports nothing outside its folder, and each extraction step keeps the Tests count and the evidence line. | **Owner**, 2026-12-12 |
+| D69 | Correct the guard clause of D68 (#296) | D68's last clause misstates the plan's guard. It should read: each extraction step keeps every test, so nothing disappears from the Tests count (new kit tests may add to it), and the evidence numbers stay the same; only the number of reported test cases grows with the added tests. D68 stays as written, because rows are only appended. The independent review of PR #297 found the wording. | **Lead** (Claude), 2026-12-12, a correction of wording, not a new owner decision |

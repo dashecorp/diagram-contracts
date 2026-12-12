@@ -1,5 +1,9 @@
+// Docs kit (milestone C, build step C1, issue #296): the Markdown reading and the command runner the kit's checks
+// share. The page set comes from the repository's docs-kit.config.json (config.ts).
 import { lstatSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+
+import { CONFIG_FILE, kitConfig, pagesOf } from './config.ts'
 
 export function markdownPages(repo: string, dir: string): string[] {
   const pages: string[] = []
@@ -106,14 +110,11 @@ export function maskCodeSpans(text: string): string {
   })
 }
 
+/** The pages the checks read, sorted: the config's page set and, with `allRootPages`, every Markdown file at the
+ * repository root as well. */
 export function docsPages(repo: string, allRootPages = false): string[] {
-  const pages = entryAt(path.join(repo, 'docs'))?.isDirectory() ? markdownPages(repo, 'docs') : []
-  if (allRootPages) {
-    for (const entry of readdirSync(repo, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.md')) pages.push(entry.name)
-    }
-  } else if (entryAt(path.join(repo, 'README.md'))?.isFile()) pages.push('README.md')
-  return pages.sort()
+  const { pages } = kitConfig(repo)
+  return pagesOf(repo, allRootPages ? { include: [...pages.include, '*.md'], exclude: pages.exclude } : pages)
 }
 
 type DocsFindings = {
@@ -121,9 +122,11 @@ type DocsFindings = {
   reportOnly: { findings: string[]; summary: string }
 }
 
-type DocsCheck = {
-  file: string
+/** One check as a command: its label and rule on each finding line, the summary of its count line, its modes, and
+ * the pages it reads (counted on the command's first line). */
+export type DocsCheck = {
   label: string
+  pages: (repo: string) => string[]
   rule?: string
   summary: string
   writable?: true
@@ -131,9 +134,22 @@ type DocsCheck = {
   check: (repo: string, write: boolean) => string[] | DocsFindings
 }
 
-export function runDocsCheck({ file, label, rule, summary, writable, json, check }: DocsCheck): void {
+/** Where a command runs: the repository root, which the command (its entry) names itself, since only it knows where
+ * it lies in the repository; and the entry's own file (`import.meta.filename`) for its usage line. */
+export type DocsCommand = { repo: string; entry: string }
+
+/** Runs a check as a command. Before the check it fails (exit 1) when the repository's page set matches no page and the
+ * config does not allow that, so a missing config or a wrong root cannot pass by checking nothing. */
+export function runDocsCheck({ repo, entry }: DocsCommand, { label, rule, summary, writable, json, pages, check }: DocsCheck): void {
   const args = process.argv.slice(2)
-  const repo = path.resolve(import.meta.dirname, '../..')
+  const config = kitConfig(repo)
+  const source = config.source === 'config' ? CONFIG_FILE : `the default page set (no ${CONFIG_FILE})`
+  if (!config.pages.allowEmpty && docsPages(repo).length === 0) {
+    const message = `${label}: the page set from ${source} matches no page in ${repo}; set "allowEmpty": true in ${CONFIG_FILE} if that is meant`
+    console.log(message)
+    process.exitCode = 1
+    return
+  }
   if (json && args.length === 1 && args[0] === '--json') {
     console.log(JSON.stringify(json(repo)))
     return
@@ -145,11 +161,12 @@ export function runDocsCheck({ file, label, rule, summary, writable, json, check
     // Exit 2 distinguishes command misuse from findings.
     const options = writable ? ['--check', '--fail', '--write'] : ['--fail']
     if (json) options.push('--json')
-    console.log(`Usage: node tools/verify/${file} [${options.join(' | ')}]`)
+    console.log(`Usage: node ${path.relative(repo, entry).split(path.sep).join('/')} [${options.join(' | ')}]`)
     process.exitCode = 2
     return
   }
 
+  console.log(`${label}: reads ${pages(repo).length} page(s); page set from ${source}`)
   const result = check(repo, write)
   const { problems, reportOnly } = Array.isArray(result) ? { problems: result, reportOnly: undefined } : result
   const prefix = rule ? `${label} [${rule}]` : label

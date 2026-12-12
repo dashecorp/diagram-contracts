@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { checkDecisions, LOG, logRows, markerClaims, type LogRow } from './decisions.ts'
+import { checkDecisions, LOG, logRows, markerClaims, type LogRow } from '../docs-kit/decisions.ts'
 import { emptyCell, tableCells } from './scenario-coverage.ts'
 
 /** A finding of the append-only check, as docs-scope.ts prints it. */

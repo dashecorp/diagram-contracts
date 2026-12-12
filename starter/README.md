@@ -15,6 +15,11 @@ The workflow pins checkout and the scanner to the versions reviewed for this exa
 Use Node 24 (the workflow pins 24.22.3). Node strips the types directly, so the checks need no
 compiler, package manager or install. Run `node tools/docs/selftest.ts` to see each broken fixture
 detected. Run `node tools/docs/<check>.ts` with one of these names to check your own docs.
+The checks themselves are the Docs Standard kit in `tools/docs-kit/`, copied from the example repository with one
+setting changed: the decision log is `docs/decisions.md`. `tools/docs/` holds the commands and what they hand the kit
+(the repository root, the generators, the contract reader). Each command first prints how many pages it read, and
+fails when the page set matches no page. To read other pages than `docs/` and the
+root README, add a `docs-kit.config.json` at the root (see `tools/docs-kit/config.ts`).
 
 | Check | What it reads |
 |---|---|

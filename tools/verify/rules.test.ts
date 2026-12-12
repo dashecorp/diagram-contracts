@@ -15,12 +15,14 @@ const RULE_LITERAL = /'((?:G[1-8]|CS|NET|PARITY|DOCS)-[a-z][a-z0-9-]*)'/g
 /** A rule id as the docs write it: in backticks. */
 const RULE_IN_DOCS = /`((?:G[1-8]|CS|NET|PARITY|DOCS)-[a-z][a-z0-9-]*)`/g
 
-/** Every rule id the gates' source emits, read from tools/verify/*.ts (not the tests, not the register). */
+/** Every rule id the gates' source emits, read from tools/verify/*.ts and the docs kit's tools/docs-kit/*.ts (issue
+ * #296), not the tests, not the register. */
 function emittedIds(): Set<string> {
   const ids = new Set<string>()
   const gates = [
     ...readdirSync(verifyDir),
     ...readdirSync(path.join(verifyDir, 'engine'), { recursive: true }).map((name) => path.join('engine', name)),
+    ...readdirSync(path.join(verifyDir, '../docs-kit'), { recursive: true }).map((name) => path.join('../docs-kit', name)),
   ].filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'rules.ts' && name !== path.join('engine', 'rule-register.ts'))
   for (const name of gates) {
     for (const match of readFileSync(path.join(verifyDir, name), 'utf8').matchAll(RULE_LITERAL)) ids.add(match[1] ?? '')
