@@ -7,8 +7,8 @@ owner: lead
 
 # Decisions log: the mandate and the first review round, 2026-11-26
 
-Moved from the [decisions log](../decisions-log.md) when it became a current reference (issue #286); the text is as
-it stood there.
+Moved from the [decisions log](../decisions-log.md) when it became a current reference (issue #286), unchanged
+except for the heading added above the mandate.
 
 ## The mandate
 
@@ -17,7 +17,7 @@ owner**. Claude takes review, design and fix-or-keep decisions; **spending, cred
 infrastructure changes and approving third-party code stay with the owner**. Every row can be
 overruled.
 
-## Review round
+## Review round, 2026-11-26
 
 Four independent reviewers read the drafts: an engineering-leader reviewer, a fact checker against
 the Java source, a brevity reviewer, and Codex (twice). What changed as a result:

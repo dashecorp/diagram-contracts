@@ -29,7 +29,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { appendOnlyProblems } from './decisions-ledger.ts'
+import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import { DOCS_CONFIG, guideSteps, packageScripts, readGuide, ROOT_PAGES, scopedDocs, singleOption, type DocsViolation, type ScopedDoc } from './docs-standard.ts'
 
@@ -164,7 +164,7 @@ export function scopeProblems(changed: readonly string[], docs: readonly ScopedD
     }
     // A path is the pull request author's text: control characters are shown as `?`, so a name cannot start a new
     // log line (and with it a workflow command).
-    const shown = touched.slice(0, 3).map(file => file.replace(/[\u0000-\u001f\u007f]/g, '?')).join(', ') +(touched.length > 3 ? ` and ${touched.length - 3} more` : '')
+    const shown = touched.slice(0, 3).map(logSafe).join(', ') +(touched.length > 3 ? ` and ${touched.length - 3} more` : '')
     if (edited) cosmetic.push(doc)
     const not = edited ? `the doc has ${COSMETIC}, which does not count` : 'not the doc'
     problems.push({ rule: 'DOCS-scope', file: doc, line,
@@ -220,12 +220,19 @@ export function mergeBase(repo: string, base: string, head: string): string {
   return found
 }
 
-/** The text of `file` at commit `at`, or '' when the file does not exist there (an added page). */
+/** The text of `file` at commit `at`, or '' when the file does not exist there (an added page). Any other git failure
+ * (an unknown commit, a broken repository) throws: it must not read as a missing file. */
 export function fileAt(repo: string, at: string, file: string): string {
   if (!COMMIT.test(at)) throw new Error('expected a 40-digit commit id')
-  const run = spawnSync('git', [...GIT, 'show', '--no-textconv', `${at}:${file}`], { cwd: repo, encoding: 'utf8', env: gitEnv() })
-  if (run.error) throw run.error
-  return run.status === 0 ? run.stdout : ''
+  const git = (args: string[]) => {
+    const run = spawnSync('git', [...GIT, ...args], { cwd: repo, encoding: 'utf8', env: gitEnv() })
+    if (run.error) throw run.error
+    if (run.status !== 0) throw new Error(`git ${args[0] ?? ''} at ${at} failed: ${run.stderr.trim()}`)
+    return run.stdout
+  }
+  // ls-tree lists nothing for a path the commit does not hold, and fails only on a bad commit or repository.
+  if (!git(['ls-tree', '-z', '--full-tree', at, '--', file])) return ''
+  return git(['show', '--no-textconv', `${at}:${file}`])
 }
 
 /** A run line the pull request adds or changes, and for `npm run` the package script it expands to. */
@@ -265,7 +272,7 @@ export function guideRunLines(repo: string, changed: readonly string[], before: 
 /** The log lines for `guideRunLines`: a heading, then one line per run line, with control characters shown as `?`
  * so a command written in Markdown cannot start a new log line (and with it a workflow command). */
 export function runLinesReport(lines: readonly RunLine[]): string[] {
-  const safe = (text: string) => text.replace(/[\u0000-\u001f\u007f]/g, '?')
+  const safe = logSafe
   const heading = 'DOCS guide steps this pull request runs (added or changed doc:run lines; the Tests step runs each as written):'
   if (!lines.length) return [heading + ' none']
   return [heading, ...lines.map(({ doc, line, text, script }) =>

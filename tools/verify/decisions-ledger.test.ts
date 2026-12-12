@@ -11,7 +11,7 @@ import test from 'node:test'
 import { appendOnlyProblems, ledgerTableProblems } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import { runGuideStep } from './docs-guides.ts'
-import { pullRequestReport } from './docs-scope.ts'
+import { fileAt, pullRequestReport } from './docs-scope.ts'
 import { checkDocsStandard, DOCS_CONFIG, gatedContracts, guideSteps } from './docs-standard.ts'
 import { repositoryPolicy } from './repository-config.ts'
 
@@ -29,6 +29,9 @@ test('issue #286: an appended row and an appended Superseded by marker pass the 
   // appended-row also rewrites the intro; appended-marker also respaces D1's pipes, which changes no cell.
   assert.deepEqual(against('appended-row'), [])
   assert.deepEqual(against('appended-marker'), [])
+  // Review L2: a partial supersession may name its scope in parentheses.
+  const partial = history('base').replace('| D2 | Old rule |', '| D2 | Old rule<br>**Superseded in part by D4 (Java)** |')
+  assert.deepEqual(appendOnlyProblems(history('base'), partial), [])
   // A log with no rows at the merge base (a new log) holds nothing to keep; CRLF and a byte order mark change nothing.
   assert.deepEqual(appendOnlyProblems('', history('base')), [])
   assert.deepEqual(appendOnlyProblems(history('base'), '\uFEFF' + history('appended-marker').replace(/\n/g, '\r\n')), [])
@@ -68,6 +71,27 @@ test('issue #286: an appended marker in the wrong form fails the append-only che
     `DOCS-append-only ${LOG}:16: D2's Decision cell gains "Superseded by D4", which is not a marker an existing row may gain: ${MAY_GAIN}`,
     `DOCS-append-only ${LOG}:17: D3's Decision cell gains "**Supersedes D1**", which is not a marker an existing row may gain: ${MAY_GAIN}`,
   ])
+  // Review L2: a full supersession takes no scope; only a partial one does.
+  const scoped = history('base').replace('| D2 | Old rule |', '| D2 | Old rule<br>**Superseded by D4 (Java)** |')
+  assert.deepEqual(appendOnlyProblems(history('base'), scoped).map(({ message }) => message),
+    [`D2's Decision cell gains "**Superseded by D4 (Java)**", which is not a marker an existing row may gain: ${MAY_GAIN}`])
+})
+
+test('issue #286 review L1: row text in a finding cannot start a log line, so it cannot forge a workflow command', async () => {
+  const forged = history('base').replace('| D2 | Old rule |', '| D2 | Old rule<br>x\r::error file=a::forged |')
+  const [problem] = appendOnlyProblems(history('base'), forged)
+  assert.equal(problem?.message, `D2's Decision cell gains "x?::error file=a::forged", which is not a marker an existing row may gain: ${MAY_GAIN}`)
+  // The checker's findings, which the Tests step prints, are made safe the same way.
+  const root = fixtureCopy()
+  try {
+    const file = path.join(root, LOG)
+    writeFileSync(file, readFileSync(file, 'utf8').replace('| D4 | Pinned compiler |', '| D4 | Pinned compiler<br>y\r::error::forged |'))
+    const found = await ledgerCheck(root) ?? ''
+    assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f]/.test(found), JSON.stringify(found))
+    assert.match(found, /"y\?::error::forged" in D4's Decision cell is not a supersession marker/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('issue #286: a row inserted before the last row fails the append-only check', () => {
@@ -110,6 +134,10 @@ test('issue #286: the declared-scope step compares the log at the merge base and
       `DOCS ${LOG}:15: D1's text changed: ${MAY_GAIN}`,
       'DOCS decisions log: 1 problem(s); rows are only appended, and an existing row only gains a supersession marker',
     ])
+    // Review L6: a path the commit does not hold reads as empty; an unknown commit is an error, not an empty file.
+    assert.equal(fileAt(root, base, 'docs/none.md'), '')
+    assert.equal(fileAt(root, base, LOG), history('base'))
+    assert.throws(() => fileAt(root, 'f'.repeat(40), LOG), /git ls-tree at f{40} failed/)
     const appended = report(base, 'appended-marker')
     assert.equal(appended.exitCode, 0, appended.lines.join('\n'))
     assert.equal(appended.lines.at(-1), 'DOCS decisions log: 0 problem(s); rows are only appended, and an existing row only gains a supersession marker')

@@ -46,11 +46,13 @@ export function logRows(lines: readonly string[]): LogRow[] {
   })
 }
 
-/** The claims of one supersession marker (`**Supersedes D1, 0001**`, `**Superseded by D2**`, `**Superseded in part by
- * D2 (scope)**`), or none when the text is not exactly one. */
+/** The claims of one supersession marker (`**Supersedes D1, 0001 (scope)**`, `**Superseded by D2**`, `**Superseded in
+ * part by D2 (scope)**`), or none when the text is not exactly one. */
 export function markerClaims(marker: string, line: number): Claim[] {
   const forward = /^\*\*Supersedes ((?:D\d+|\d{4})(?:, (?:D\d+|\d{4}))*)(?: \([^()]+\))?\*\*$/.exec(marker)?.[1]
-  const reverse = /^\*\*Superseded (?:in part )?by (D\d+|\d{4})(?: \([^()]+\))?\*\*$/.exec(marker)?.[1]
+  // A scope in parentheses only on a partial supersession: a full one takes none.
+  const [, whole, part] = /^\*\*Superseded (?:by (D\d+|\d{4})|in part by (D\d+|\d{4})(?: \([^()]+\))?)\*\*$/.exec(marker) ?? []
+  const reverse = whole ?? part
   const claims: Claim[] = (forward?.split(', ') ?? []).map(target => ({ relation: 'supersedes', target, line }))
   if (reverse) claims.push({ relation: 'superseded_by', target: reverse, line })
   return claims

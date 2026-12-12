@@ -183,7 +183,7 @@
     },
     {
       "id": "CS-module-edge",
-      "summary": "A C# reference between modules follows the modules diagram. Only the application entry may name a foreign module’s database factory",
+      "summary": "A C# reference between modules follows the modules diagram. Only the application entry may name a foreign module\u2019s database factory",
       "motivatedBy": "modules.md contract (D39)"
     },
     {

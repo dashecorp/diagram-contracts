@@ -26,6 +26,13 @@ const MAY_GAIN = 'an existing row changes only by appending <br>**Superseded by 
 /** The header of the log's table, cell by cell. */
 const HEADER = ['#', 'Decision', 'Decided', 'By']
 
+/** Text shown in a CI log: each control character (a lone carriage return included) as `?`, so text from a page or a
+ * pull request cannot start a new log line, and with it a workflow command. docs-scope.ts shows paths and run lines
+ * through it too. */
+export function logSafe(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f]/g, '?')
+}
+
 const rowsOf = (text: string): LogRow[] => logRows(text.replace(/^\uFEFF/, '').split(/\r?\n/))
 
 /** Why `after`, an existing row as the head has it, is not `before` with only reverse supersession markers appended to
@@ -56,7 +63,7 @@ export function appendOnlyProblems(before: string, after: string): LedgerProblem
   const base = rowsOf(before)
   const head = rowsOf(after)
   const problems: LedgerProblem[] = []
-  const report = (line: number, message: string) => problems.push({ rule: 'DOCS-append-only', file: LOG, line, message })
+  const report = (line: number, message: string) => problems.push({ rule: 'DOCS-append-only', file: LOG, line, message: logSafe(message) })
   const headIds = new Set(head.map(row => row.id))
   const baseIds = new Set(base.map(row => row.id))
   for (const row of base.filter(row => !headIds.has(row.id))) {
@@ -118,5 +125,5 @@ export function ledgerTableProblems(repo: string, doc: string, line: number, lin
     problems.push(`line ${row.line}: ${row.id} is a decision row outside the checked table; every decision is a row of it`)
   }
   for (const problem of checkDecisions(repo)) problems.push(`DOCS-decisions ${problem}`)
-  return problems.length ? problems.join('\n') : undefined
+  return problems.length ? problems.map(logSafe).join('\n') : undefined
 }
