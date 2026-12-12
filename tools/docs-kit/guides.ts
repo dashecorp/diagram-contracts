@@ -17,7 +17,7 @@ import path from 'node:path'
 import { TextDecoder } from 'node:util'
 
 import type { DocsPlugin } from './plugin.ts'
-import { guideCheckers, packageScripts, runPlan, standardOf, type GuideStep } from './standard.ts'
+import { guideCheckers, MAX_PAGE_SECONDS, packageScripts, runPlan, standardOf, type GuideStep } from './standard.ts'
 
 /** Output beyond this, on stdout and stderr together, stops the step. */
 export const OUTPUT_CAP = 1024 * 1024
@@ -154,7 +154,9 @@ export async function runGuideStep(repo: string, plugin: DocsPlugin, step: Guide
  * (StandardSettings.guideRunner) there. */
 export function guideTest(repo: string, plugin: DocsPlugin, step: GuideStep, code?: unknown):
   [string, { timeout: number }, (t: { readonly signal: AbortSignal }) => Promise<void>] {
-  return [step.title, { timeout: (step.timeout * Math.max(step.commands.length, 1) + 30) * 1000 }, async t => {
+  // Security review S1 (finding L3): never more than a page's whole budget, whatever the block holds.
+  const seconds = Math.min(step.timeout * Math.max(step.commands.length, 1), MAX_PAGE_SECONDS) + 30
+  return [step.title, { timeout: seconds * 1000 }, async t => {
     const problem = await runGuideStep(repo, plugin, step, t.signal, code)
     if (problem !== undefined) throw new Error(`${step.doc}:${step.line}: ${problem}`)
   }]

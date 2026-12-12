@@ -90,14 +90,17 @@ test('the standard covers docs/, the root README and PRINCIPLES, and nothing els
   assert.deepEqual(pages.filter(page => !page.startsWith('docs/') && page !== 'README.md' && page !== 'PRINCIPLES.md'), [])
 })
 
-test('all.ts prints one line per finding and a count, and nothing for a tree without docs', () => {
+test('all.ts prints one line per finding and a count, and fails a tree without docs', () => {
   const report = docsReport(fixture, FIXTURE)
   assert.equal(report.exitCode, 1)
   assert.equal(report.lines.at(-1), `DOCS: ${expected.length} violation(s) in 39 page(s)`)
   assert.equal(report.lines[0], 'DOCS PRINCIPLES.md:1: GitHub renders front matter here as a table: move its keys to tools/verify/config/docs-standard.json')
   const root = mkdtempSync(path.join(tmpdir(), 'docs-standard-'))
   try {
-    assert.deepEqual(docsReport(root, FIXTURE), { lines: [], exitCode: 0 })
+    // Security review S1 (issue #304, finding M2): a page set that matches no page fails, and the count line is printed.
+    assert.deepEqual(docsReport(root, FIXTURE), { exitCode: 1, lines: [
+      'DOCS: the page set from the default page set (no docs-kit.config.json) matches no page; set "allowEmpty": true in docs-kit.config.json if that is meant',
+      'DOCS: 0 violation(s) in 0 page(s)'] })
     mkdirSync(path.join(root, 'docs'))
     writeFileSync(path.join(root, 'docs/page.md'), '---\ntitle: Page\nkind: guide\nstatus: draft\nowner: lead\ndescribes: [docs]\n---\n\n# Page\n')
     assert.deepEqual(docsReport(root, FIXTURE), { lines: ['DOCS: 0 violation(s) in 1 page(s)'], exitCode: 0 })
@@ -760,6 +763,9 @@ const guides = path.join(import.meta.dirname, 'fixtures/docs-standard-guides')
 const guideFindings = [
   'DOCS-current docs/broken/no-step.md:4: a current guide has at least one step CI runs (a doc:run, doc:server or doc:check= block); this one has none',
   'DOCS-guide docs/broken/not-a-guide.md:11: a reference\'s blocks take doc:ci or doc:check=<name>; doc:run is for guides',
+  // Security review S1 (issue #304, finding L3): the fixture's block is also over both bounds.
+  'DOCS-guide docs/broken/refused.md:11: a doc:run block holds at most 20 commands; this one holds 24',
+  'DOCS-guide docs/broken/refused.md:11: the doc:run blocks of a page may take at most 600 s together (timeout times commands); up to here they take 1440 s',
   'DOCS-guide docs/broken/refused.md:12: "|" is read by a shell; a run line is one program and its arguments, with no shell',
   'DOCS-guide docs/broken/refused.md:13: ">" is read by a shell; a run line is one program and its arguments, with no shell',
   'DOCS-guide docs/broken/refused.md:14: "$" is read by a shell; a run line is one program and its arguments, with no shell',

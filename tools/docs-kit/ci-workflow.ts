@@ -19,6 +19,45 @@ function inactive(keys: Map<string, string>): boolean {
   return keys.has('if') || keys.has('continue-on-error')
 }
 
+/** The keys of one block level, and whether a line at that level is not a plain `key:` the reader reads (security
+ * review S1, issue #304, finding M1(a)): a quoted key (`"if": false`), a complex key (`? if`), a flow mapping, an alias,
+ * a `key:value` scalar or a line less deep than the level. Such a level is not read, so what it holds counts as not
+ * running: a step or job with one is not live. */
+type Keys = { keys: Map<string, string>; unread: boolean }
+
+/** A plain key and its value, as the reader reads a key. */
+const PLAIN_KEY = /^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/
+
+const indentOf = (line: string) => line.length - line.trimStart().length
+const meaningfulLine = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
+
+/** The end of the block that starts at `start`: the next meaningful line at `depth` or less. Read from `start` on, so
+ * the reader stays linear in the workflow's length (security review S1, finding L3). */
+function blockEndIn(lines: readonly string[], start: number, depth: number): number {
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index] ?? ''
+    if (meaningfulLine(line) && indentOf(line) <= depth) return index
+  }
+  return lines.length
+}
+
+/** The first line in [from, to) that `test` accepts, or -1. */
+function lineIn(lines: readonly string[], from: number, to: number, test: (line: string) => boolean): number {
+  for (let index = Math.max(from, 0); index < Math.min(to, lines.length); index++) if (test(lines[index] ?? '')) return index
+  return -1
+}
+
+/** The indentation of the first meaningful line in [from, to), or 0. */
+function firstDepthIn(lines: readonly string[], from: number, to: number): number {
+  const at = lineIn(lines, from, to, meaningfulLine)
+  return at < 0 ? 0 : indentOf(lines[at] ?? '')
+}
+
+/** The shell GitHub runs a step's `run:` with is read only when it is absent or exactly `bash` (security review S1,
+ * finding M1(b)): both run the script with `-e`, so a failing command fails the step. Any other `shell:` is not read
+ * (`cat {0}` prints the script, `bash {0}` ignores a failure, `python` runs another language, `true` runs nothing). */
+const READ_SHELL = 'bash'
+
 /** A live step's `run:`: its job, its script (a one-line value, or the body of a `run: |` block with the block's
  * indentation removed), the line the script starts on, the working directory it starts in (`.` for the repository
  * root) and the environment the workflow, the job and the step set. */
@@ -78,13 +117,10 @@ function flowList(value: string): string[] | undefined {
  * the reader fails closed. Read only, never evaluated. */
 export function triggerGap(text: string): string | undefined {
   const lines = text.split(/\r?\n/)
-  const indent = (line: string) => line.length - line.trimStart().length
-  const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
-  const blockEnd = (start: number, depth: number) => {
-    const next = lines.findIndex((line, index) => index > start && meaningful(line) && indent(line) <= depth)
-    return next < 0 ? lines.length : next
-  }
-  const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
+  const indent = indentOf
+  const meaningful = meaningfulLine
+  const blockEnd = (start: number, depth: number) => blockEndIn(lines, start, depth)
+  const firstDepth = (from: number, to: number) => firstDepthIn(lines, from, to)
   const found = lines.flatMap((line, index) => ON_KEY.test(line) ? [index] : [])
   if (found.length !== 1) return found.length ? 'it has more than one on: key' : 'it has no on: block'
   const at = found[0] ?? 0
@@ -160,46 +196,56 @@ export function liveSteps(text: string): LiveStep[] {
 /** Every step of the workflow, live or not. Reads the block structure by indentation. Read only, never written. */
 export function workflowSteps(text: string): WorkflowStep[] {
   const lines = text.split(/\r?\n/)
-  const indent = (line: string) => line.length - line.trimStart().length
-  const meaningful = (line: string) => line.trim() !== '' && !line.trimStart().startsWith('#')
-  /** The `key: value` pairs at exactly `depth` in lines [from, to), skipping deeper (nested or block) lines. */
-  function keysAt(from: number, to: number, depth: number, first?: string): Map<string, string> {
+  const indent = indentOf
+  const meaningful = meaningfulLine
+  /** The `key: value` pairs at exactly `depth` in lines [from, to), skipping deeper (nested or block) lines; unread
+   * when a line at `depth` is not a plain key, or a meaningful line is less deep than `depth` (finding M1(a)). */
+  function keysAt(from: number, to: number, depth: number, first?: string): Keys {
     const keys = new Map<string, string>()
+    let unread = false
     const add = (entry: string) => {
-      const [, key, value = ''] = /^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(entry) ?? []
-      if (key && !keys.has(key)) keys.set(key, value.trim())
+      const [, key, value = ''] = PLAIN_KEY.exec(entry) ?? []
+      if (!key) unread = true
+      else if (!keys.has(key)) keys.set(key, value.trim())
     }
-    if (first !== undefined) add(first)
+    if (first) add(first)
     for (let index = from; index < to; index++) {
       const line = lines[index] ?? ''
-      if (meaningful(line) && indent(line) === depth) add(line.trim())
+      if (!meaningful(line)) continue
+      if (indent(line) === depth) add(line.trim())
+      else if (indent(line) < depth) unread = true
     }
-    return keys
+    return { keys, unread }
   }
-  /** The end of the block that starts at `start`: the next meaningful line at `depth` or less. */
-  function blockEnd(start: number, depth: number): number {
-    const next = lines.findIndex((line, index) => index > start && meaningful(line) && indent(line) <= depth)
-    return next < 0 ? lines.length : next
-  }
-  const firstDepth = (from: number, to: number) => indent(lines.slice(from, to).find(meaningful) ?? '')
-  /** The pairs nested under `key:` at `depth` in lines [from, to) (`env:`, `defaults:`), or an empty map. */
-  function nested(from: number, to: number, depth: number, key: string): { pairs: Map<string, string>; from: number; to: number; depth: number } {
-    const at = lines.findIndex((line, index) => index >= from && index < to && meaningful(line) && indent(line) === depth &&
-      new RegExp(`^\\s*${key}:\\s*(?:#.*)?$`).test(line))
-    if (at < 0) return { pairs: new Map(), from: 0, to: 0, depth: 0 }
+  const blockEnd = (start: number, depth: number) => blockEndIn(lines, start, depth)
+  const firstDepth = (from: number, to: number) => firstDepthIn(lines, from, to)
+  /** The pairs nested under `key:` at `depth` in lines [from, to) (`env:`, `defaults:`), or none. */
+  function nested(from: number, to: number, depth: number, key: string): { pairs: Keys; from: number; to: number; depth: number } {
+    const pattern = new RegExp(`^\\s*${key}:\\s*(?:#.*)?$`)
+    const at = lineIn(lines, from, to, line => meaningful(line) && indent(line) === depth && pattern.test(line))
+    if (at < 0) return { pairs: { keys: new Map(), unread: false }, from: 0, to: 0, depth: 0 }
     const end = blockEnd(at, depth)
     const inner = firstDepth(at + 1, end)
     return { pairs: keysAt(at + 1, end, inner), from: at + 1, to: end, depth: inner }
   }
-  /** The working directory `defaults: run: working-directory:` sets in lines [from, to), if any. */
-  function defaultCwd(from: number, to: number, depth: number): string | undefined {
+  /** What `defaults: run:` sets at one level whose keys are `level` (lines [from, to) at `depth`): its shell and working
+   * directory, or unread when it is written in a form the reader does not read, such as a flow mapping or a quoted key
+   * (finding M1(b)). */
+  function runDefaults(level: Keys, from: number, to: number, depth: number): { shell: string | undefined; cwd: string | undefined; unread: boolean } {
+    const none = { shell: undefined, cwd: undefined, unread: false }
+    if (!level.keys.has('defaults')) return none
+    if (withoutComment(level.keys.get('defaults') ?? '')) return { ...none, unread: true }
     const defaults = nested(from, to, depth, 'defaults')
-    return defaults.to ? nested(defaults.from, defaults.to, defaults.depth, 'run').pairs.get('working-directory') : undefined
+    if (defaults.pairs.unread) return { ...none, unread: true }
+    if (!defaults.pairs.keys.has('run')) return none
+    if (withoutComment(defaults.pairs.keys.get('run') ?? '')) return { ...none, unread: true }
+    const run = nested(defaults.from, defaults.to, defaults.depth, 'run').pairs
+    const shell = run.keys.get('shell')
+    return { shell: shell === undefined ? undefined : withoutComment(shell), cwd: run.keys.get('working-directory'), unread: run.unread }
   }
   /** The jobs `needs:` names at `depth` in lines [from, to): one name, a flow list `[a, b]` or a block list. */
   function needsOf(from: number, to: number, depth: number): string[] {
-    const at = lines.findIndex((line, index) => index >= from && index < to && meaningful(line) && indent(line) === depth &&
-      line.trimStart().startsWith('needs:'))
+    const at = lineIn(lines, from, to, line => meaningful(line) && indent(line) === depth && line.trimStart().startsWith('needs:'))
     if (at < 0) return []
     const value = withoutComment((lines[at] ?? '').trimStart().slice('needs:'.length))
     if (value) return value.replace(/^\[/, '').replace(/\]$/, '').split(',').map(unquote).filter(Boolean)
@@ -209,10 +255,14 @@ export function workflowSteps(text: string): WorkflowStep[] {
   /** Each job's own liveness (no `if:` or `continue-on-error:`) and the jobs it needs. */
   const jobs = new Map<string, { live: boolean; needs: string[] }>()
   const steps: WorkflowStep[] = []
-  const jobsAt = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line))
+  const jobsAt = lineIn(lines, 0, lines.length, line => /^jobs:\s*(?:#.*)?$/.test(line))
   if (jobsAt < 0) return steps
-  const workflowEnv = nested(0, lines.length, 0, 'env').pairs
-  const workflowCwd = defaultCwd(0, lines.length, 0)
+  // Finding M1(a): a top-level line that is not a plain key (the `on:` key may be quoted, as triggerGap reads it) is not
+  // read, so no step of the workflow is live.
+  const topUnread = lines.some(line => meaningful(line) && indent(line) === 0 && !PLAIN_KEY.test(line.trim()) && !ON_KEY.test(line))
+  const top = keysAt(0, lines.length, 0)
+  const workflowEnv = nested(0, lines.length, 0, 'env').pairs.keys
+  const workflowRun = runDefaults(top, 0, lines.length, 0)
   const jobsEnd = blockEnd(jobsAt, 0)
   const jobDepth = firstDepth(jobsAt + 1, jobsEnd)
   for (let job = jobsAt + 1; job < jobsEnd; job++) {
@@ -222,13 +272,15 @@ export function workflowSteps(text: string): WorkflowStep[] {
     const jobEnd = blockEnd(job, jobDepth)
     const bodyDepth = firstDepth(job + 1, jobEnd)
     const jobKeys = keysAt(job + 1, jobEnd, bodyDepth)
-    const jobLive = !inactive(jobKeys)
+    const jobRun = runDefaults(jobKeys, job + 1, jobEnd, bodyDepth)
+    // A job header that is not a plain `id:` alone (a quoted id, a flow mapping) is not read either.
+    const headerRead = /^[A-Za-z_][A-Za-z0-9_-]*:\s*(?:#.*)?$/.test(header.trim())
+    const jobLive = headerRead && !topUnread && !jobKeys.unread && !inactive(jobKeys.keys) && !workflowRun.unread && !jobRun.unread
     jobs.set(jobId, { live: jobLive, needs: needsOf(job + 1, jobEnd, bodyDepth) })
-    const jobName = jobKeys.has('name') ? withoutComment(jobKeys.get('name') ?? '') : undefined
-    const jobEnv = nested(job + 1, jobEnd, bodyDepth, 'env').pairs
-    const jobCwd = defaultCwd(job + 1, jobEnd, bodyDepth) ?? workflowCwd
-    const stepsAt = lines.findIndex((line, index) =>
-      index > job && index < jobEnd && indent(line) === bodyDepth && /^\s*steps:\s*$/.test(line))
+    const jobName = jobKeys.keys.has('name') ? withoutComment(jobKeys.keys.get('name') ?? '') : undefined
+    const jobEnv = nested(job + 1, jobEnd, bodyDepth, 'env').pairs.keys
+    const jobCwd = jobRun.cwd ?? workflowRun.cwd
+    const stepsAt = lineIn(lines, job + 1, jobEnd, line => indent(line) === bodyDepth && /^\s*steps:\s*$/.test(line))
     if (stepsAt < 0) continue
     const stepsEnd = blockEnd(stepsAt, bodyDepth)
     const itemDepth = firstDepth(stepsAt + 1, stepsEnd)
@@ -236,24 +288,31 @@ export function workflowSteps(text: string): WorkflowStep[] {
       const item = lines[step] ?? ''
       if (!meaningful(item) || indent(item) !== itemDepth || !/^\s*-(?:\s|$)/.test(item)) continue
       const stepEnd = blockEnd(step, itemDepth)
-      const keyDepth = itemDepth + 2
-      const keys = keysAt(step + 1, stepEnd, keyDepth, item.trim().replace(/^-\s*/, ''))
-      const run = keys.get('run')
-      const entry: WorkflowStep = { job: jobId, jobName, live: jobLive && !inactive(keys), run: undefined,
-        name: keys.has('name') ? withoutComment(keys.get('name') ?? '') : undefined,
-        uses: keys.has('uses') ? withoutComment(keys.get('uses') ?? '') : undefined }
+      // The step's keys start where the text after `- ` starts (`-   run:` puts them deeper), or on the next line.
+      const after = item.trimStart().replace(/^-\s*/, '')
+      const first = after.startsWith('#') ? '' : after.trimEnd()
+      const keyDepth = first ? item.length - after.length : firstDepth(step + 1, stepEnd)
+      const keys = keysAt(step + 1, stepEnd, keyDepth, first)
+      const run = keys.keys.get('run')
+      // Finding M1(b): a run step is live only when every shell: that applies to it, the step's, the job's and the
+      // workflow's defaults, is absent or exactly bash.
+      const stepShell = keys.keys.has('shell') ? withoutComment(keys.keys.get('shell') ?? '') : undefined
+      const shellRead = [stepShell, jobRun.shell, workflowRun.shell].every(shell => shell === undefined || shell === READ_SHELL)
+      const entry: WorkflowStep = { job: jobId, jobName, live: jobLive && !keys.unread && !inactive(keys.keys) && (run === undefined || shellRead),
+        run: undefined, name: keys.keys.has('name') ? withoutComment(keys.keys.get('name') ?? '') : undefined,
+        uses: keys.keys.has('uses') ? withoutComment(keys.keys.get('uses') ?? '') : undefined }
       steps.push(entry)
       if (!run || run.startsWith('>')) continue
-      const env = new Map([...workflowEnv, ...jobEnv, ...nested(step + 1, stepEnd, keyDepth, 'env').pairs]
+      const env = new Map([...workflowEnv, ...jobEnv, ...nested(step + 1, stepEnd, keyDepth, 'env').pairs.keys]
         .map(([key, value]) => [key, unquote(value)]))
-      const cwd = normalCwd(keys.get('working-directory') ?? jobCwd ?? '.')
+      const cwd = normalCwd(keys.keys.get('working-directory') ?? jobCwd ?? '.')
       if (!/^\|[-+]?\s*(?:#.*)?$/.test(run)) {
         entry.run = { job: jobId, script: unquote(run), block: false, line: step + 1, cwd, env }
         continue
       }
       // A literal block: the lines after `run: |` that are deeper than its key, blank lines included.
       const runAt = /^\s*-\s+run:/.test(item) ? step
-        : lines.findIndex((line, index) => index > step && index < stepEnd && indent(line) === keyDepth && /^\s*run:/.test(line))
+        : lineIn(lines, step + 1, stepEnd, line => indent(line) === keyDepth && /^\s*run:/.test(line))
       let end = runAt + 1
       while (end < lines.length && ((lines[end] ?? '').trim() === '' || indent(lines[end] ?? '') > keyDepth)) end++
       const body = lines.slice(runAt + 1, end)
@@ -412,6 +471,8 @@ export function shellCommands(script: string): ShellCommand[] {
   let keywords = 0
   let braces = 0
   let subshells = 0
+  let stopped = false
+  const functions = new Set<string>()
   for (const [at, command] of commands.entries()) {
     const [first = '', ...rest] = command.words
     const last = command.words.at(-1) ?? ''
@@ -430,9 +491,52 @@ export function shellCommands(script: string): ShellCommand[] {
       else if (word === '}') braces = Math.max(0, braces - 1)
     }
     subshells = Math.max(0, subshells + opens - closes)
-    command.guarded = conditional || compound || after[at] === '&'
+    command.guarded = conditional || compound || after[at] === '&' || stopped
+    // Security review S1 (issue #304, finding M1(c)): after a command that may end the script, stop it failing on
+    // error, or run code the reader does not see (`exit` but with a literal non-zero status, `exec`, `return`, `trap`,
+    // `eval`, `source`, `.`, and `set` with anything but -e, -u, -x, -v or -o errexit/nounset/pipefail/xtrace/verbose),
+    // every later command of the step is guarded. So is a command that calls a shell function the step defined (`node() { :; }`).
+    // The program: the first word that is no assignment and no keyword or prefix before one (`then exit 0`, `(exit`).
+    const at0 = command.words.findIndex(word => !ASSIGNMENT.test(word) && !PREFIX_WORDS.has(word))
+    const program = (command.words[at0] ?? '').replace(/^\(+/, '')
+    if (functions.has(program)) command.guarded = true
+    const args = command.words.slice(at0 + 1)
+    if ((STOPPING.has(program) && !failingExit(program, args)) || (program === 'set' && !harmlessSet(args))) stopped = true
+    for (const [index, word] of command.words.entries()) {
+      const name = word === '()' ? command.words[index - 1] : word.endsWith('()') ? word.slice(0, -2) : undefined
+      if (name) functions.add(name.replace(/^\(+/, ''))
+    }
+    if (first === 'function' && rest[0]) functions.add(rest[0].replace(/\(\)$/, ''))
   }
   return commands
+}
+
+/** First words after which the reader does not trust the rest of a step (finding M1(c)). */
+const STOPPING = new Set(['exit', 'exec', 'return', 'trap', 'eval', 'source', '.'])
+/** Words that may stand before a command's program: compound keywords, negation and the builtins that run one. */
+const PREFIX_WORDS = new Set(['then', 'do', 'else', 'elif', '!', '{', 'command', 'builtin', 'time'])
+/** The `set -o` options that leave a step failing on error and running every command as written. */
+const SAFE_SET_OPTIONS = new Set(['errexit', 'nounset', 'pipefail', 'xtrace', 'verbose'])
+
+/** Whether a command is `exit` with one literal status that is not 0 (mod 256): it fails the step, so the commands
+ * after it not running cannot let the step pass (`[[ ... ]] || { echo "..."; exit 2; }`). `exit 0`, a bare `exit` (the
+ * last command's status) or `exit "$status"` may end the step as passed. */
+function failingExit(program: string, args: readonly string[]): boolean {
+  return program === 'exit' && args.length === 1 && /^[1-9][0-9]{0,2}$/.test(args[0] ?? '') && Number(args[0]) % 256 !== 0
+}
+
+/** Whether `set` with these arguments only turns on -e, -u, -x, -v or a safe -o option (`set -euo pipefail`). */
+function harmlessSet(args: readonly string[]): boolean {
+  if (!args.length) return false
+  for (let index = 0; index < args.length; index++) {
+    const [, letters = '', option = ''] = /^-([euxv]*)(o?)$/.exec(args[index] ?? '') ?? []
+    if (!/^-[euxv]*o?$/.test(args[index] ?? '') || (!letters && !option)) return false
+    if (option) {
+      index += 1
+      if (!SAFE_SET_OPTIONS.has(args[index] ?? '')) return false
+    }
+  }
+  return true
 }
 
 const COMPOUND_OPEN = new Set(['if', 'while', 'until', 'for', 'select', 'case'])

@@ -34,8 +34,9 @@ function decode(value: string): string {
  * `<skipped>` for a skipped one and `<failure>` for a failure, and any other content is not counted as a pass. A test
  * with subtests is written as a `<testsuite>`, not a test case, so it is never found here. Attribute values are in
  * double quotes with `"` escaped, so a title holding `>` does not end the tag early. */
-export function junitOutcomes(xml: string, repo: string): Map<string, Outcome[]> {
+export function junitOutcomes(report: string, repo: string): Map<string, Outcome[]> {
   const outcomes = new Map<string, Outcome[]>()
+  const xml = withoutMarkup(report)
   const tag = /<testcase((?:\s+[A-Za-z_:][-\w:.]*="[^"]*")*)\s*(\/?)>/g
   for (const match of xml.matchAll(tag)) {
     const attributes = new Map<string, string>()
@@ -53,9 +54,33 @@ export function junitOutcomes(xml: string, repo: string): Map<string, Outcome[]>
     const file = attributes.get('file') ?? ''
     const relative = path.isAbsolute(file) ? path.relative(repo, file).split(path.sep).join('/') : file
     const key = `${relative} > ${attributes.get('name') ?? ''}`
-    outcomes.set(key, [...outcomes.get(key) ?? [], outcome])
+    // Security review S1 (finding L2): one list per test, appended to, so many runs of one title stay linear.
+    const runs = outcomes.get(key)
+    if (runs) runs.push(outcome)
+    else outcomes.set(key, [outcome])
   }
   return outcomes
+}
+
+/** Security review S1 (issue #304, finding L2): the report with every XML comment (`<!-- ... -->`) and CDATA section
+ * (`<![CDATA[ ... ]]>`) blanked to spaces, so a test case tag written inside one is not read as an outcome. An unclosed
+ * one blanks the rest of the report. Read with indexOf, one pass, so it cannot backtrack. */
+export function withoutMarkup(xml: string): string {
+  const parts: string[] = []
+  let at = 0
+  for (;;) {
+    const comment = xml.indexOf('<!--', at)
+    const cdata = xml.indexOf('<![CDATA[', at)
+    const start = comment < 0 ? cdata : cdata < 0 ? comment : Math.min(comment, cdata)
+    if (start < 0) break
+    const close = start === comment ? '-->' : ']]>'
+    const found = xml.indexOf(close, start + (start === comment ? 4 : 9))
+    const end = found < 0 ? xml.length : found + close.length
+    parts.push(xml.slice(at, start), ' '.repeat(end - start))
+    at = end
+  }
+  parts.push(xml.slice(at))
+  return parts.join('')
 }
 
 /** The outcomes of several reports together: a test reported in two of them has every run of it, so it counts as
@@ -63,7 +88,11 @@ export function junitOutcomes(xml: string, repo: string): Map<string, Outcome[]>
 export function mergedOutcomes(xmls: readonly string[], repo: string): Map<string, Outcome[]> {
   const merged = new Map<string, Outcome[]>()
   for (const xml of xmls) {
-    for (const [key, runs] of junitOutcomes(xml, repo)) merged.set(key, [...merged.get(key) ?? [], ...runs])
+    for (const [key, runs] of junitOutcomes(xml, repo)) {
+      const known = merged.get(key)
+      if (known) known.push(...runs)
+      else merged.set(key, runs)
+    }
   }
   return merged
 }

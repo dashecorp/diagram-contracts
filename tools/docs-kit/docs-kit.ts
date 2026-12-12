@@ -10,6 +10,7 @@
 //   evidence --junit <file>...   every test the docs name passed in node:test JUnit reports
 //   write                        pages the plugin writes whole, then stale generated blocks, written again
 //   lock print|check|write       the kit's lock and manifest (lock.ts); reads no config and loads no plugin
+//   lock check --vendored        the same check for a vendored copy, which also fails a lock without a commit
 //
 // Every command first prints the kit's name, version and the command. Exit 2 means misuse: unknown arguments, no
 // config file, or a config or plugin the kit refuses. What a repository owns comes from its config file (config.ts)
@@ -39,7 +40,7 @@ import { docsReport, singleOption, writeWholePages } from './standard.ts'
 const KIT = import.meta.dirname
 const USAGE = [
   'Usage: node <kit>/docs-kit.ts <command>, from the repository root',
-  '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> ...] | lock print|check|write',
+  '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> ...] | lock print|check [--vendored]|write',
 ].join('\n')
 
 /** What a command prints and its exit code. */
@@ -84,6 +85,14 @@ export function pluginProblem(value: unknown): string | undefined {
   }
   for (const [name, hook] of [['contract', contract], ['contractReader', contractReader]] as const) {
     if (hook !== undefined && typeof hook !== 'function') return `${name} must be a function`
+  }
+  // Security review S1 (finding L8): the two pattern hooks are regular expressions, checked here rather than thrown on.
+  const { checkerFiles, extraTests } = value
+  if (checkerFiles !== undefined && (!Array.isArray(checkerFiles) || !checkerFiles.every(pattern => pattern instanceof RegExp))) {
+    return 'checkerFiles must be a list of RegExp'
+  }
+  if (extraTests !== undefined && (!isObject(extraTests) || !(extraTests.reference instanceof RegExp) || typeof extraTests.runs !== 'function')) {
+    return 'extraTests must be { reference: RegExp, runs: function }'
   }
   return undefined
 }
@@ -143,7 +152,9 @@ export async function main(args: readonly string[]): Promise<number> {
   console.log(`${KIT_NAME} ${KIT_VERSION} ${[command, ...rest.slice(0, command === 'lock' ? 1 : 0)].join(' ')}`)
   if (command === 'lock') {
     const [mode, ...extra] = rest
-    if (extra.length || !['print', 'check', 'write'].includes(mode ?? '')) {
+    // Security review S1 (finding M3): `lock check --vendored` also fails a copy whose lock records no commit.
+    const vendored = mode === 'check' && extra.length === 1 && extra[0] === '--vendored'
+    if ((extra.length && !vendored) || !['print', 'check', 'write'].includes(mode ?? '')) {
       console.log(USAGE)
       return 2
     }
@@ -155,7 +166,7 @@ export async function main(args: readonly string[]): Promise<number> {
       for (const file of lockWrite(KIT)) console.log(`Wrote ${file}.`)
       return 0
     }
-    return print(lockReport(KIT))
+    return print(lockReport(KIT, vendored))
   }
   if ((command === 'check' || command === 'report' || command === 'write') && rest.length) {
     console.log(USAGE)

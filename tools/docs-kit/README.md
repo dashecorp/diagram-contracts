@@ -23,9 +23,10 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 |---|---|---|
 | `--version` | prints `docs-kit 0.1.0` | 0 |
 | `lock check` | holds the kit folder to its manifest and lock (below); reads no config, loads no plugin | 1 on any problem |
+| `lock check --vendored` | the same, for a vendored copy: also fails a lock whose `commit` is `null` | 1 on any problem |
 | `lock print` | prints the lock the kit's files give now | 0 |
 | `lock write` | writes the manifest and the lock again, in the canonical copy after a change; refused in a copy whose lock names a commit | 1 when refused |
-| `check` | the Docs Standard rules on every page the config covers | 1 on any finding |
+| `check` | the Docs Standard rules on every page the config covers; always ends with `DOCS: <n> violation(s) in <m> page(s)` | 1 on any finding, or when the page set matches no page (unless `allowEmpty`) |
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
 | `write` | the pages the plugin writes whole, then every stale generated block, written again | 1 when a block problem is left |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
@@ -57,18 +58,30 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
 ```
 
 - `pages`: the Markdown pages the checks read: `include` and `exclude` patterns, where `*` is any characters of one
-  segment and `**` any number of folders. An empty set fails unless `"allowEmpty": true`.
+  segment and `**` any number of folders. An empty set fails `check` and `report` unless `"allowEmpty": true`, which a
+  consumer never sets (condition C4 below).
 - `plugin` (optional): the repository's plugin module (below).
 - `standard`: needed by `check`, `scope`, `evidence` and `write`; a config that has it gives every key.
   - `fields`: a JSON file with the root pages' fields (`pages`) and the generators whose `--check` keeps a generated
     page current (`generators`).
   - `rootPages`: pages GitHub shows every visitor, whose fields live in `fields` instead of front matter.
-  - `workflow`: the workflow whose live steps keep generated pages and `doc:ci` lines true. It counts only when it runs
-    on every pull request: a `pull_request` trigger without `paths`, `paths-ignore`, `branches` or `branches-ignore`.
+  - `workflow`: the workflow whose live steps keep generated pages and `doc:ci` lines true: a `.yml` or `.yaml` file
+    directly under `.github/workflows/`, the only place GitHub runs one, and a regular file, never a folder or a link.
+    It counts only when it runs on every pull request: a `pull_request` trigger without `paths`, `paths-ignore`,
+    `branches` or `branches-ignore`. A step counts as live only when the reader reads all of it: no `if:` or
+    `continue-on-error:` on it or its job (or a job it needs), every key a plain `key:` (a quoted key, a complex key or
+    a flow mapping is not read), and every `shell:` that applies to it (the step's, the job's or the workflow's
+    `defaults: run:`) absent or exactly `bash`. In a `run:` script, a command after `exit` (unless with a literal
+    non-zero status, which fails the step), `exec`, `return`, `trap`, `eval`, `source`, `.`, or a `set` other than
+    `-e`, `-u`, `-x`, `-v` and `-o errexit|nounset|pipefail|xtrace|verbose` does not count, nor does one that calls a
+    shell function the step defined.
   - `pathRoots`, `testRoots`: the first folders a backticked path and a named test file may start with.
   - `run`: the run allowlist. A guide's `doc:run` line runs only `node <script>` (this Node, never a program found on
     `PATH`) for a script listed here exactly, a regular file and never a folder or a link. No other program is allowed
-    in this version.
+    in this version. An entry may pin `args`, the exact arguments a line passes (`[]` for none), and `cwd`, the one
+    directory a block runs it from (`.` for the root); a line with other arguments or a block elsewhere is refused.
+    Pin both whenever the script does more than check: `{ "program": "node", "script": "pipeline/brain-check.mjs",
+    "args": [] }`.
   - `guideRunner`: the test file that runs the guide steps (below); the evidence step looks for each step there.
 
 ## The plugin
@@ -102,16 +115,21 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { loadPlugin } from '../vendor/docs-kit/docs-kit.ts'
-import { guideTest } from '../vendor/docs-kit/guides.ts'
+import { guideTest, isGuideRunner } from '../vendor/docs-kit/guides.ts'
 import { guideSteps } from '../vendor/docs-kit/standard.ts'
 
 const repo = path.resolve(import.meta.dirname, '..')
+test('this file is the guide runner the config names', () => {
+  if (!isGuideRunner(repo, import.meta.filename)) throw new Error('standard.guideRunner names another file')
+})
 const plugin = await loadPlugin(repo)
 for (const step of guideSteps(repo, plugin)) test(...guideTest(repo, plugin, step))
 ```
 
 Each step runs with `PATH` as its only environment variable, no shell, a timeout and a 1 MiB output cap; a timeout
-kills its whole process group.
+kills its whole process group. A `doc:run` block holds at most 20 lines, and the blocks of one page take at most
+600 s together (each block's `timeout` times its lines). A step that writes into the checkout is caught only by the
+clean-checkout proof after the tests (Vendor it, step 6), so that proof is required.
 
 ## Lock and manifest
 
@@ -136,50 +154,140 @@ The files of the kit are every file of its folder except these two, its own test
 `fixtures/` folder, which stay in the canonical copy. `lock check` fails on a file that is changed, added or missing,
 a symbolic link, a manifest out of order, a lock whose `sha256` is not the manifest's, or a version that is not the
 code's; in a copy whose lock names a commit, also on any test or fixture file, which a vendored copy does not ship.
-`lock write` runs only where `commit` is `null`: a vendored copy that changed can rewrite its own manifest only by
-pretending to be the canonical copy, which the upstream comparison below catches.
+`lock check --vendored`, the form a consumer runs, also fails a lock whose `commit` is `null`: without it a copy that
+skipped step 2 below would carry an unhashed test file unnoticed. `lock write` runs only where `commit` is `null`: a
+vendored copy that changed can rewrite its own manifest only by pretending to be the canonical copy, which the
+upstream comparison below catches.
 
 A copy cannot vouch for itself: anyone who can edit its files can edit its manifest and lock to match. What holds a
-vendored copy is its manifest compared with the canonical one at the pinned commit (Vendor it, step 3).
+vendored copy is its whole lock compared with the canonical one at the pinned commit (Vendor it, step 3), and in CI
+the SHA-256 of that lock and of the manifest pinned in the workflow, which a pull request cannot change without a
+gated workflow edit.
 
 ## Vendor it into another project
 
-1. **Pin.** Pick a commit of dashecorp/diagram-contracts (later a release tag of dashecorp/brain-standard, with its
-   commit). Copy the kit's files at that commit, as listed in `docs-kit.sha256`, plus `docs-kit.sha256` and
-   `docs-kit.lock`, into one folder, for example `vendor/docs-kit/`. Leave out the tests and `fixtures/`.
+1. **Pin.** Pick a commit of dashecorp/diagram-contracts at or after the one that fixed the S1 security review
+   (`docs/security/docs-kit-review.md`; later a release tag of dashecorp/brain-standard, with its commit). Copy the
+   kit's files at that commit, as listed in `docs-kit.sha256`, plus `docs-kit.sha256` and `docs-kit.lock`, into one
+   folder, for example `vendor/docs-kit/`. Leave out the tests and `fixtures/`.
 2. **Record the pin.** In the copy's `docs-kit.lock`, set `source` to the repository and `commit` to the full commit
-   id. The lock is not part of the manifest, so this changes no hash.
-3. **Verify against upstream.** The copy's manifest must be the canonical manifest at the pinned commit, byte for
-   byte, and every file must match it. With `COMMIT` the pinned commit and a clone of the canonical repository at
-   `$UPSTREAM`:
+   id. The lock is not part of the manifest, so this changes no file hash, but it changes the lock's own hash, which
+   step 3 pins.
+3. **Verify against upstream.** The copy's lock must be the canonical lock at the pinned commit with that commit
+   filled in, its manifest the canonical manifest byte for byte, and every file must match it. With `COMMIT` the
+   pinned commit and a clone of the canonical repository at `$UPSTREAM`:
 
    ```sh
    git -C "$UPSTREAM" cat-file -e "$COMMIT^{commit}"
    git -C "$UPSTREAM" show "$COMMIT:tools/docs-kit/docs-kit.sha256" | cmp - vendor/docs-kit/docs-kit.sha256
-   git -C "$UPSTREAM" show "$COMMIT:tools/docs-kit/docs-kit.lock" | grep '"sha256"' > /tmp/upstream-sha256
-   grep '"sha256"' vendor/docs-kit/docs-kit.lock | cmp - /tmp/upstream-sha256
+   git -C "$UPSTREAM" show "$COMMIT:tools/docs-kit/docs-kit.lock" \
+     | sed "s/\"commit\": null/\"commit\": \"$COMMIT\"/" | cmp - vendor/docs-kit/docs-kit.lock
    (cd vendor/docs-kit && sha256sum --check --strict docs-kit.sha256)
-   node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts lock check
+   node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts lock check --vendored
+   sha256sum vendor/docs-kit/docs-kit.lock vendor/docs-kit/docs-kit.sha256
    ```
 
-   Do this when vendoring and in review of every pull request that touches the folder. In CI, without fetching
-   upstream, pin the manifest's SHA-256 (the upstream lock's `sha256` at `COMMIT`) in the workflow itself and check it
-   before `lock check`, so a pull request that edits the copy must also edit the workflow:
+   The last line prints the two hashes to pin in the workflow. Do this when vendoring and in review of every pull
+   request that touches the folder. In CI, without fetching upstream, the workflow itself pins the SHA-256 of the
+   copy's `docs-kit.lock` (which binds `source`, `commit` and the manifest's hash together) and of its manifest, and
+   checks both before any kit code runs, so a pull request that edits the copy must also edit the workflow:
 
    ```sh
-   echo "<upstream lock sha256>  vendor/docs-kit/docs-kit.sha256" | sha256sum --check --strict
+   printf '%s  %s\n' \
+     <SHA-256 of the copy's docs-kit.lock> vendor/docs-kit/docs-kit.lock \
+     <SHA-256 of docs-kit.sha256, the lock's "sha256"> vendor/docs-kit/docs-kit.sha256 \
+     | sha256sum --check --strict
    (cd vendor/docs-kit && sha256sum --check --strict docs-kit.sha256)
+   node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts lock check --vendored
    ```
 
-   Never edit the copy and never run `lock write` in it (it is refused once `commit` is set): a fix goes to the
-   canonical copy and comes back as a new pin.
+   `lock check` runs the code it checks, so it counts only after the two pinned `sha256sum` checks; it then adds what
+   `sha256sum` cannot see, a file added to the folder. Never edit the copy and never run `lock write` in it (it is
+   refused once `commit` is set): a fix goes to the canonical copy and comes back as a new pin.
 4. **Configure.** Add `docs-kit.config.json` and, if the repository has code for the kit, the plugin module.
-5. **Run the guide steps.** Add the guide runner file (above) to the test glob.
-6. **Wire CI.** Pin Node to a patch release of 24. Before any other kit command, run `lock check`; then `check`,
-   `report`, `scope --event "$GITHUB_EVENT_PATH"` on pull requests, the tests with
-   `--test-reporter=junit --test-reporter-destination=<file>`, and after them `evidence --junit <file>` (once per
-   report). Give the job `contents: read` and check out with `persist-credentials: false`.
+5. **Run the guide steps.** Add the guide runner file (above) to the test glob. The test glob must not reach the
+   vendor folder: a test file planted there would run in the Tests step, and the lock does not hash tests.
+6. **Wire CI.** The order is a requirement, not a suggestion: the kit judges the working tree, and only this order
+   keeps the tree the commit.
+   1. Check out with `fetch-depth: 0` (`scope` needs the merge base) and `persist-credentials: false`; give the job
+      `permissions: contents: read`; pin Node to a patch release of 24 (24.22.3 today). The kit's steps set no `env:`.
+   2. The pinned `sha256sum` checks and `lock check --vendored` (step 3), before any other kit command.
+   3. `check`, `report` and, on pull requests, `scope --event "$GITHUB_EVENT_PATH"`, before any step that runs the
+      repository's code (tests, a build, a generator, `npm run`): such a step could rewrite a page, the config or the
+      kit in the working tree before the kit reads it, while the commit still says otherwise.
+   4. The tests, with `--test-reporter=junit --test-reporter-destination=<file>`.
+   5. The clean-checkout proof, copied from the pilot's `ci.yml` (the Flows (G5) step): git without user or system
+      config, `HEAD` still the checked-out commit, no change and no untracked file. The tests ran repository code;
+      this proves they changed nothing `evidence` reads.
+
+      ```sh
+      export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+      git_clean() { /usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+      test "$(git_clean rev-parse HEAD)" = "$GITHUB_SHA"
+      git_clean diff --exit-code
+      status="$(git_clean status --porcelain)"
+      test -z "$status"
+      ```
+
+   6. `evidence --junit <file>`, once per report.
 7. **Keep the licence.** The copy keeps `LICENSE`.
+
+## Consumer conditions
+
+The S1 security review (`docs/security/docs-kit-review.md` in dashecorp/diagram-contracts) approved the kit with
+these conditions for every repository that vendors it. The owner checks them in the vendoring pull request.
+
+- **C1. Pin.** The copy is vendored at a diagram-contracts commit at or after the one that fixed the review's H1, M1,
+  M2, M3 and M5. Its `docs-kit.lock` names that commit. The workflow pins the SHA-256 of the copy's `docs-kit.lock`,
+  runs `sha256sum --check --strict docs-kit.sha256` inside the folder, then `lock check --vendored`, before any other
+  kit command (Vendor it, step 3).
+- **C2. Order.** `lock check`, then `check`, `report`, `scope --event "$GITHUB_EVENT_PATH"` before any step that runs
+  repository code, then the tests with `--test-reporter=junit`, then the clean-checkout proof, then `evidence --junit <file>` once
+  per report. Checkout with `fetch-depth: 0` and `persist-credentials: false`; job `permissions: contents: read`; no
+  `env:` on the kit's steps; Node pinned to a patch release of 24 (Vendor it, step 6).
+- **C3. The workflow.** `standard.workflow` names the workflow whose job is the branch's required check (set in
+  dashecorp/infra through OpenTofu), and nothing else; the kit holds it to `.github/workflows/` but cannot read branch
+  protection. The pull request that changes that workflow, `docs-kit.config.json`, the fields file, the guide runner
+  file or the vendored folder is a draft until the owner's yes (CODEOWNERS).
+- **C4. Pages.** `pages.include` covers every page the repository publishes or shows; `allowEmpty` is never set;
+  `report` runs beside `check`.
+- **C5. Tests.** The test glob includes the guide runner file and excludes the vendor folder. The guide runner file
+  asserts `isGuideRunner(repo, import.meta.filename)`, as the file above does.
+- **C6. The allowlisted script.** Each `standard.run` script is harmless under the arguments and directory it may run
+  with, writes nothing into the checkout and reads no secret. Pin `args` (and `cwd` where it matters) on every entry;
+  an entry left unpinned must be harmless under any arguments and any directory inside the repository, which the owner
+  confirms in the vendoring pull request. Every `scope` log's "guide steps this pull request runs" line is read in
+  review.
+- **C7. `python3`.** Not available in this kit version (`standard.run` allows `node` only). It is enabled only through
+  the design below, which is due before C6 of the plan.
+- **C8. Re-review** when the kit adds a program to the run allowlist, a server runner (slice 3e), a network call or an
+  import outside its built-in allowlist, and before the kit's release, on the tree that is exported.
+
+### A program other than `node`: the `python3` design (condition C7)
+
+The review's recommendation, not built in this version. A `PATH` lookup makes what runs depend on the runner image and
+on earlier steps, which no reviewer reads from the repository, so the interpreter is an absolute path in the config,
+checked by the kit:
+
+```json
+{ "program": "python3", "interpreter": "/usr/bin/python3", "script": "kit/brain.py", "args": ["check", "brain"] }
+```
+
+1. `interpreter` is absolute, and its real path (`realpathSync`; `/usr/bin/python3` is a link to `python3.12` on the
+   runner) is a regular file.
+2. That real path is outside the repository's real path, outside `os.tmpdir()` and `RUNNER_TEMP`, and on POSIX owned
+   by root with no group or world write bit: a file the job cannot have written.
+3. The runner spawns the real path, never the name, with `-I` added by the kit as it adds
+   `--disallow-code-generation-from-strings` for `node`; a line may write `-I` or omit it, and any other option before
+   the script is refused.
+4. The environment stays `PATH` alone.
+5. The step's failure text and the `scope` log name the real path and `python3 --version`'s output.
+6. The consumer's workflow pins the interpreter once, before the tests: `test "$(readlink -f /usr/bin/python3)" =
+   /usr/bin/python3.12 && /usr/bin/python3 --version | grep -Fx 'Python 3.12.3'` (the values of `ubuntu-24.04`).
+
+The allowed programs become a table, `node` with `--disallow-code-generation-from-strings` and `python3` with `-I`;
+any other program is still refused. Until this lands and is re-reviewed (C8), no consumer runs a Python script from a
+guide.
 
 ## Licence
 

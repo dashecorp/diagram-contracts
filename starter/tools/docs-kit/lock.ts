@@ -99,8 +99,10 @@ export function readLock(kit: string): KitLock | string {
 }
 
 /** `lock check`: every problem of the kit folder against its manifest, its lock and this code's version, and the
- * count line. Exit 1 on any problem. */
-export function lockReport(kit: string): { lines: string[]; exitCode: number } {
+ * count line. Exit 1 on any problem. Security review S1 (issue #304, finding M3): `lock check --vendored`, which a
+ * consumer's workflow runs, also fails a lock whose `commit` is null, since only a copy that records its pin is held to
+ * ship no test or fixture, and only a recorded pin can be compared with upstream. */
+export function lockReport(kit: string, vendored = false): { lines: string[]; exitCode: number } {
   const { files, problems, unshipped } = lockedFiles(kit)
   let listed = ''
   try {
@@ -131,6 +133,9 @@ export function lockReport(kit: string): { lines: string[]; exitCode: number } {
     if (lock.sha256 !== sha256(listed)) problems.push(`${LOCK_FILE}: sha256 is not the SHA-256 of ${MANIFEST_FILE}`)
     // Review L2 of PR #303: a vendored copy (a commit pinned) ships no test or fixture, which the lock does not cover.
     if (lock.commit !== null) for (const file of unshipped) problems.push(`${file}: not shipped (a test or fixture) in a copy pinned at a commit`)
+    if (vendored && lock.commit === null) {
+      problems.push(`${LOCK_FILE}: commit is null, but --vendored checks a copy, whose lock records the commit it was copied at (README, Vendor it, step 2)`)
+    }
   }
   const lines = problems.map(problem => `DOCS-KIT lock ${problem}`)
   lines.push(`DOCS-KIT lock: ${problems.length} problem(s) for ${files.length} file(s) of ${KIT_NAME} ${KIT_VERSION}`)
