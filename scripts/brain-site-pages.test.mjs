@@ -1248,7 +1248,7 @@ test('Evidence says the tests and rule ids enforced_by names, and a generator ch
   const tests = decisionTests(f.root).filter(({ doc }) => doc === 'docs/adr/0001-modular-monolith.md').length;
   assert.ok(tests > 0);
   const adr = evidenceRow(f.page('docs/adr/0001-modular-monolith.md'));
-  assert.ok(adr.includes(`its ${tests} tests named in \`enforced_by\`: not recorded in this run (ci.yml's Tests step runs these and \`tools/verify/docs-evidence.ts\` checks that they passed; this site run does neither)`), adr);
+  assert.ok(adr.includes(`its ${tests} tests named in \`enforced_by\`: not recorded in this run (ci.yml's Tests step runs these and \`tools/docs-kit/docs-kit.ts evidence\` checks that they passed; this site run does neither)`), adr);
   // Rule ids: ADR 0008 names only rules.
   const rules = docsInventory(f.root).find(({ file }) => file === 'docs/adr/0008-dotnet-port-layout.md').enforcedBy;
   assert.ok(rules.length > 0 && rules.every((rule) => !rule.includes(' > ')));
