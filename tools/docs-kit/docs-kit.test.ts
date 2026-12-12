@@ -12,7 +12,7 @@ import test from 'node:test'
 
 import { CONFIG_FILE } from './config.ts'
 import { loadPlugin, main, pluginProblem } from './docs-kit.ts'
-import { KIT_NAME, KIT_VERSION, LOCK_FILE, lockedFiles, lockReport, MANIFEST_FILE, manifestOf, readLock } from './lock.ts'
+import { KIT_NAME, KIT_VERSION, LOCK_FILE, lockedFiles, lockReport, lockWrite, MANIFEST_FILE, manifestOf, readLock } from './lock.ts'
 
 const kit = import.meta.dirname
 const FIXTURE = path.join(kit, 'fixtures/kit-alone')
@@ -91,6 +91,9 @@ test('issue #302: the kit alone, vendored into a repository of its own, runs eve
   withFolder(root => {
     cpSync(FIXTURE, root, { recursive: true })
     vendorKit(path.join(root, VENDORED))
+    // Vendoring step 2 of the README: the copy's lock records the commit it was copied at.
+    const lockFile = path.join(root, VENDORED, LOCK_FILE)
+    writeFileSync(lockFile, readFileSync(lockFile, 'utf8').replace('"commit": null', `"commit": "${'c'.repeat(40)}"`))
     writeFileSync(path.join(root, 'checks/guides.test.ts'), RUNNER)
     const files = lockedFiles(kit).files.length
     const expect = (args: string[], status: number, lines: string[]) => {
@@ -100,7 +103,13 @@ test('issue #302: the kit alone, vendored into a repository of its own, runs eve
 
     expect(['--version'], 0, [VERSION])
     expect(['lock', 'check'], 0, [`${VERSION} lock check`, `DOCS-KIT lock: 0 problem(s) for ${files} file(s) of ${VERSION}`])
-    expect(['lock', 'print'], 0, [`${VERSION} lock print`, ...readFileSync(path.join(kit, LOCK_FILE), 'utf8').split('\n').filter(Boolean)])
+    expect(['lock', 'print'], 0, [`${VERSION} lock print`, ...readFileSync(lockFile, 'utf8').split('\n').filter(Boolean)])
+    // Review M1 of PR #303: a copy pinned at a commit never rewrites its own lock.
+    const written = kitCommand(root, 'lock', 'write')
+    assert.equal(written.status, 1)
+    assert.equal(written.stderr, `${VERSION}: lock write refused: this copy is vendored from dashecorp/diagram-contracts at ${'c'.repeat(40)}; ` +
+      'only the canonical copy (commit null) rewrites its lock\n')
+    expect(['lock', 'check'], 0, [`${VERSION} lock check`, `DOCS-KIT lock: 0 problem(s) for ${files} file(s) of ${VERSION}`])
     // The fixture's block is stale: the check fails on it, and the report only reports it. The generator is the
     // plugin's, so the plugin was loaded (without it the block's generator would be unknown).
     expect(['check'], 1, [`${VERSION} check`,
@@ -278,6 +287,43 @@ test('issue #302: lock check fails on a changed, added or missing file, a link, 
     const manifest = path.join(copy, MANIFEST_FILE)
     writeFileSync(manifest, readFileSync(manifest, 'utf8').split('\n').filter(Boolean).reverse().join('\n') + '\n')
     assert.ok(lockReport(copy).lines.includes(`DOCS-KIT lock ${MANIFEST_FILE} is not in the order and form lock write gives it`))
+  })
+})
+
+test('issue #302 (review M1 and L2 of PR #303): only the canonical copy rewrites its lock, and a pinned copy ships no test or fixture', () => {
+  withFolder(root => {
+    const copy = path.join(root, 'kit')
+    vendorKit(copy)
+    const lockFile = path.join(copy, LOCK_FILE)
+    // The canonical copy (commit null) may rewrite both files after a change, and its lock then holds again.
+    appendFileSync(path.join(copy, 'links.ts'), '// changed\n')
+    assert.equal(lockReport(copy).exitCode, 1)
+    assert.deepEqual(lockWrite(copy), [MANIFEST_FILE, LOCK_FILE])
+    assert.equal(lockReport(copy).exitCode, 0)
+    // A copy pinned at a commit refuses: an edit followed by lock write would otherwise pass as the pinned commit.
+    const pinned = readFileSync(lockFile, 'utf8').replace('"commit": null', `"commit": "${'a'.repeat(40)}"`)
+    writeFileSync(lockFile, pinned)
+    const manifest = readFileSync(path.join(copy, MANIFEST_FILE), 'utf8')
+    appendFileSync(path.join(copy, 'links.ts'), '// changed again\n')
+    assert.throws(() => lockWrite(copy), /^Error: lock write refused: this copy is vendored from dashecorp\/diagram-contracts at a{40}; only the canonical copy \(commit null\) rewrites its lock$/)
+    assert.equal(readFileSync(lockFile, 'utf8'), pinned)
+    assert.equal(readFileSync(path.join(copy, MANIFEST_FILE), 'utf8'), manifest)
+    assert.deepEqual(lockReport(copy).lines.slice(0, -1), ['DOCS-KIT lock links.ts: changed since docs-kit.sha256 was written'])
+  })
+  withFolder(root => {
+    const copy = path.join(root, 'kit')
+    vendorKit(copy)
+    const lockFile = path.join(copy, LOCK_FILE)
+    writeFileSync(path.join(copy, 'extra.test.ts'), '')
+    mkdirSync(path.join(copy, 'fixtures/x'), { recursive: true })
+    writeFileSync(path.join(copy, 'fixtures/x/page.md'), '')
+    // Unshipped files are the canonical copy's own; in a pinned copy each one is a problem.
+    assert.equal(lockReport(copy).exitCode, 0)
+    writeFileSync(lockFile, readFileSync(lockFile, 'utf8').replace('"commit": null', `"commit": "${'b'.repeat(40)}"`))
+    assert.deepEqual(lockReport(copy).lines.slice(0, -1), [
+      'DOCS-KIT lock extra.test.ts: not shipped (a test or fixture) in a copy pinned at a commit',
+      'DOCS-KIT lock fixtures/x/page.md: not shipped (a test or fixture) in a copy pinned at a commit',
+    ])
   })
 })
 

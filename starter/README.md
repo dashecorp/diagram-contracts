@@ -17,7 +17,10 @@ compiler, package manager or install. Run `node tools/docs/selftest.ts` to see e
 detected. Run `node tools/docs/<check>.ts` with one of these names to check your own docs.
 The checks themselves are the Docs Standard kit in `tools/docs-kit/` (version 0.1.0), copied byte for byte from the
 example repository with its manifest and lock: `node tools/docs-kit/docs-kit.ts lock check` checks the copy, and the
-kit's [README](tools/docs-kit/README.md) says how to update it. The decision log is `docs/decisions-log.md`, where the
+kit's [README](tools/docs-kit/README.md) says how to update it. Its lock keeps `"commit": null` because the starter
+copy is written from the canonical copy in the same commit of the example repository, so there is no other commit to
+pin; when you copy the starter into a new repository, set `commit` to the example repository's commit you copied it
+from, as the kit's README says. The decision log is `docs/decisions-log.md`, where the
 kit reads it. `tools/docs/` holds the commands and what they hand the kit (the repository root, the generators, the
 contract reader). Each command first prints how many pages it read, and
 fails when the page set matches no page. To read other pages than `docs/` and the

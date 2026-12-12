@@ -46,9 +46,10 @@ export function unlocked(file: string): boolean {
 }
 
 /** The kit's locked files, relative and sorted by path (code unit order), and the entries that may not be in a kit. */
-export function lockedFiles(kit: string): { files: string[]; problems: string[] } {
+export function lockedFiles(kit: string): { files: string[]; problems: string[]; unshipped: string[] } {
   const files: string[] = []
   const problems: string[] = []
+  const unshipped: string[] = []
   const walk = (dir: string): void => {
     for (const name of readdirSync(path.join(kit, dir))) {
       const relative = dir ? `${dir}/${name}` : name
@@ -56,10 +57,12 @@ export function lockedFiles(kit: string): { files: string[]; problems: string[] 
       if (entry.isDirectory()) walk(relative)
       else if (!entry.isFile()) problems.push(`${relative}: not a regular file (a kit holds files and folders only)`)
       else if (!unlocked(relative)) files.push(relative)
+      else if (relative !== LOCK_FILE && relative !== MANIFEST_FILE) unshipped.push(relative)
     }
   }
   walk('')
-  return { files: files.sort((a, b) => a < b ? -1 : a > b ? 1 : 0), problems }
+  const byPath = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+  return { files: files.sort(byPath), problems, unshipped: unshipped.sort(byPath) }
 }
 
 /** The manifest of the kit's files as they are now. */
@@ -98,7 +101,7 @@ export function readLock(kit: string): KitLock | string {
 /** `lock check`: every problem of the kit folder against its manifest, its lock and this code's version, and the
  * count line. Exit 1 on any problem. */
 export function lockReport(kit: string): { lines: string[]; exitCode: number } {
-  const { files, problems } = lockedFiles(kit)
+  const { files, problems, unshipped } = lockedFiles(kit)
   let listed = ''
   try {
     listed = readFileSync(path.join(kit, MANIFEST_FILE), 'utf8')
@@ -126,6 +129,8 @@ export function lockReport(kit: string): { lines: string[]; exitCode: number } {
     if (lock.kit !== KIT_NAME) problems.push(`${LOCK_FILE} names the kit ${JSON.stringify(lock.kit)}, not ${KIT_NAME}`)
     if (lock.version !== KIT_VERSION) problems.push(`${LOCK_FILE} names version ${lock.version}; the kit's code is ${KIT_VERSION}`)
     if (lock.sha256 !== sha256(listed)) problems.push(`${LOCK_FILE}: sha256 is not the SHA-256 of ${MANIFEST_FILE}`)
+    // Review L2 of PR #303: a vendored copy (a commit pinned) ships no test or fixture, which the lock does not cover.
+    if (lock.commit !== null) for (const file of unshipped) problems.push(`${file}: not shipped (a test or fixture) in a copy pinned at a commit`)
   }
   const lines = problems.map(problem => `DOCS-KIT lock ${problem}`)
   lines.push(`DOCS-KIT lock: ${problems.length} problem(s) for ${files.length} file(s) of ${KIT_NAME} ${KIT_VERSION}`)
@@ -139,8 +144,14 @@ export function lockPrint(kit: string): string {
   return lockText(manifestOf(kit), typeof old === 'string' ? CANONICAL_SOURCE : old.source, typeof old === 'string' ? null : old.commit)
 }
 
-/** `lock write`: writes the manifest and the lock again from the kit's files (in the canonical copy, after a change). */
+/** `lock write`: writes the manifest and the lock again from the kit's files, in the canonical copy only (review M1 of
+ * PR #303): a copy whose lock names a commit is vendored, and rewriting its lock would make an edited copy claim the
+ * pinned commit. Such a copy is fixed upstream and vendored again. */
 export function lockWrite(kit: string): string[] {
+  const old = readLock(kit)
+  if (typeof old !== 'string' && old.commit !== null) {
+    throw new Error(`lock write refused: this copy is vendored from ${old.source} at ${old.commit}; only the canonical copy (commit null) rewrites its lock`)
+  }
   const { files, problems } = lockedFiles(kit)
   if (problems.length) throw new Error(problems.join('; '))
   const text = lockPrint(kit)

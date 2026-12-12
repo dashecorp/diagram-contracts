@@ -24,7 +24,7 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `--version` | prints `docs-kit 0.1.0` | 0 |
 | `lock check` | holds the kit folder to its manifest and lock (below); reads no config, loads no plugin | 1 on any problem |
 | `lock print` | prints the lock the kit's files give now | 0 |
-| `lock write` | writes the manifest and the lock again, in the canonical copy after a change | 0 |
+| `lock write` | writes the manifest and the lock again, in the canonical copy after a change; refused in a copy whose lock names a commit | 1 when refused |
 | `check` | the Docs Standard rules on every page the config covers | 1 on any finding |
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
 | `write` | the pages the plugin writes whole, then every stale generated block, written again | 1 when a block problem is left |
@@ -135,13 +135,12 @@ The kit folder holds two files of its own:
 The files of the kit are every file of its folder except these two, its own tests (`*.test.ts`) and their
 `fixtures/` folder, which stay in the canonical copy. `lock check` fails on a file that is changed, added or missing,
 a symbolic link, a manifest out of order, a lock whose `sha256` is not the manifest's, or a version that is not the
-code's. A copy cannot vouch for itself, so check it from outside as well, with tools that are not the kit's:
+code's; in a copy whose lock names a commit, also on any test or fixture file, which a vendored copy does not ship.
+`lock write` runs only where `commit` is `null`: a vendored copy that changed can rewrite its own manifest only by
+pretending to be the canonical copy, which the upstream comparison below catches.
 
-```sh
-cd <kit> && sha256sum --check --strict docs-kit.sha256 && sha256sum docs-kit.sha256
-```
-
-The second line prints the SHA-256 the lock must hold.
+A copy cannot vouch for itself: anyone who can edit its files can edit its manifest and lock to match. What holds a
+vendored copy is its manifest compared with the canonical one at the pinned commit (Vendor it, step 3).
 
 ## Vendor it into another project
 
@@ -150,9 +149,30 @@ The second line prints the SHA-256 the lock must hold.
    `docs-kit.lock`, into one folder, for example `vendor/docs-kit/`. Leave out the tests and `fixtures/`.
 2. **Record the pin.** In the copy's `docs-kit.lock`, set `source` to the repository and `commit` to the full commit
    id. The lock is not part of the manifest, so this changes no hash.
-3. **Verify.** Run `sha256sum --check --strict docs-kit.sha256` in the folder and compare the manifest's SHA-256 with
-   the lock, then `node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts lock check`. Never edit the
-   copy: a fix goes to the canonical copy and comes back as a new pin.
+3. **Verify against upstream.** The copy's manifest must be the canonical manifest at the pinned commit, byte for
+   byte, and every file must match it. With `COMMIT` the pinned commit and a clone of the canonical repository at
+   `$UPSTREAM`:
+
+   ```sh
+   git -C "$UPSTREAM" cat-file -e "$COMMIT^{commit}"
+   git -C "$UPSTREAM" show "$COMMIT:tools/docs-kit/docs-kit.sha256" | cmp - vendor/docs-kit/docs-kit.sha256
+   git -C "$UPSTREAM" show "$COMMIT:tools/docs-kit/docs-kit.lock" | grep '"sha256"' > /tmp/upstream-sha256
+   grep '"sha256"' vendor/docs-kit/docs-kit.lock | cmp - /tmp/upstream-sha256
+   (cd vendor/docs-kit && sha256sum --check --strict docs-kit.sha256)
+   node --disallow-code-generation-from-strings vendor/docs-kit/docs-kit.ts lock check
+   ```
+
+   Do this when vendoring and in review of every pull request that touches the folder. In CI, without fetching
+   upstream, pin the manifest's SHA-256 (the upstream lock's `sha256` at `COMMIT`) in the workflow itself and check it
+   before `lock check`, so a pull request that edits the copy must also edit the workflow:
+
+   ```sh
+   echo "<upstream lock sha256>  vendor/docs-kit/docs-kit.sha256" | sha256sum --check --strict
+   (cd vendor/docs-kit && sha256sum --check --strict docs-kit.sha256)
+   ```
+
+   Never edit the copy and never run `lock write` in it (it is refused once `commit` is set): a fix goes to the
+   canonical copy and comes back as a new pin.
 4. **Configure.** Add `docs-kit.config.json` and, if the repository has code for the kit, the plugin module.
 5. **Run the guide steps.** Add the guide runner file (above) to the test glob.
 6. **Wire CI.** Pin Node to a patch release of 24. Before any other kit command, run `lock check`; then `check`,
