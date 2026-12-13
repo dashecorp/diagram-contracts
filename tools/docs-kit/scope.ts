@@ -1,4 +1,4 @@
-// Docs Standard slice 2b (issue #250, owner decision M168), declared scope: a pull request that changes a path a
+// Docs Standard slice 2b (issue #250, an owner decision), declared scope: a pull request that changes a path a
 // current doc names in `describes` must change that doc too, or re-confirm it with a line
 // `docs-confirmed: <doc path>` in the pull request body (the plan's open question, answered: a body line, recorded by
 // this check, so no churn commits). A draft doc claims nothing CI keeps true, so it is only listed in the log as
@@ -26,7 +26,7 @@
 // changed run line (and, when package.json changes, every `npm run` line with its script) under one heading in the
 // log, so a reviewer sees what the pull request runs without reading each guide.
 //
-// Docs kit build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, section 2): moved into the
+// Docs kit build step C3 (issue #300; the owner's milestone C plan, section 2): moved into the
 // kit from the pilot's tools/verify/docs-scope.ts. The fields file and the root pages come from docs-kit.config.json
 // (StandardSettings), the guides' steps from the Docs Standard with the repository's plugin; the command that runs it
 // stays the repository's.

@@ -253,7 +253,7 @@ these conditions for every repository that vendors it. The owner checks them in 
   per report. Checkout with `fetch-depth: 0` and `persist-credentials: false`; job `permissions: contents: read`; no
   `env:` on the kit's steps; Node pinned to a patch release of 24 (Vendor it, step 6).
 - **C3. The workflow.** `standard.workflow` names the workflow whose job is the branch's required check (set in
-  dashecorp/infra through OpenTofu), and nothing else; the kit holds it to `.github/workflows/` but cannot read branch
+  the infrastructure repository through OpenTofu), and nothing else; the kit holds it to `.github/workflows/` but cannot read branch
   protection. The pull request that changes that workflow, `docs-kit.config.json`, the fields file, the guide runner
   file or the vendored folder is a draft until the owner's yes (CODEOWNERS).
 - **C4. Pages.** `pages.include` covers every page the repository publishes or shows; `allowEmpty` is never set;

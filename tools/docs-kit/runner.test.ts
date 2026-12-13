@@ -1,4 +1,4 @@
-// Docs kit build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 to 4): the kit's
+// Docs kit build step C3 (issue #300; the owner's milestone C plan, sections 2 to 4): the kit's
 // own tests of what moved in with this step, on small repositories of their own: the run allowlist of (program,
 // script) pairs and the folders no list may name (review L1 of PR #299), the guide runner, the record exemption kept
 // to the kit's own checkers (review L3), the workflow's `on:` block, and the evidence step's repeated reports and

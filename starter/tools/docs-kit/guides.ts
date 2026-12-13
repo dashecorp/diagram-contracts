@@ -1,4 +1,4 @@
-// Docs Standard slice 3b (issue #252, owner decision M168; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md):
+// Docs Standard slice 3b (issue #252, an owner decision; the owner's slice 3 plan):
 // the runner for guide steps. Only the Tests step reaches it, through the repository's guide runner test file
 // (StandardSettings.guideRunner): the judging check and the site workflow load standard.ts, which reads the roles and
 // never runs a block. No shell: each run line is planned by runPlan() (node on a script the run allowlist names, or
@@ -8,7 +8,7 @@
 // signal (node:test's own timeout or a cancelled run) kills the process group too (review L3). A grandchild that
 // leaves the group (setsid) is out of reach of these kills and can outlive its step until the CI job ends; that is no
 // wider than what any test file may already start.
-// Docs kit build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 and 4): moved
+// Docs kit build step C3 (issue #300; the owner's milestone C plan, sections 2 and 4): moved
 // into the kit from the pilot's tools/verify/docs-guides.ts. The named checkers come from the plugin the runner file
 // hands in, and whatever the repository's checkers need from its own code (`code`) is handed through untouched; the
 // kit never reads it. Plain Node, no package (ADR 0002).

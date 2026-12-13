@@ -1,4 +1,4 @@
-// Docs Standard, slice 1 (issue #239; owner decisions M168 and M169): a doc may say it is current only when CI has
+// Docs Standard, slice 1 (issue #239; two owner decisions): a doc may say it is current only when CI has
 // a mechanism that keeps it from drifting. The rules run in the repository's gates and fail them, unlike the
 // report-only DOCS checks.
 // Docs kit (milestone C, build step C2, issue #298): the core of the pilot's tools/verify/docs-standard.ts, moved into
@@ -669,9 +669,9 @@ export function singleOption(flag: string, usage: string, args: readonly string[
   return undefined
 }
 
-// Slice 3a (issue #252; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, owner answers Q1-Q12 as recommended):
+// Slice 3a (issue #252; the owner's slice 3 plan, the owner's answers as recommended):
 // a guide's fences say what CI does with them through the second word of the info string, `<lang> doc:<role>
-// [key=value ...]` (Q1). GitHub reads only the first word as the language, so the page renders unchanged. This file
+// [key=value ...]`. GitHub reads only the first word as the language, so the page renders unchanged. This file
 // only reads the roles; it never runs a block (the judging check and the site workflow stay static). The runner is
 // the pilot's docs-guides.ts, called from the Tests step through the guide runner test file (slice 3b).
 
@@ -783,7 +783,7 @@ export function packageScripts(repo: string): Record<string, string> {
 }
 
 /** The arguments the runner gives this Node (process.execPath, never a PATH lookup) for one run line, or why the line
- * may not run. The allowlist (Q3, Q8 and the design's section 4; build step C3, the milestone C plan's Q6): `node
+ * may not run. The allowlist (the slice 3 plan and the design's section 4; build step C3, the milestone C plan): `node
  * <script> [args]`, the script a file inside the repository that the run allowlist names exactly (StandardSettings.run,
  * a script, never a folder; never under node_modules, .git or .github), and `npm run <script>` expanded from
  * package.json to such a line (run from the repository root; no npm binary).
@@ -839,7 +839,7 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
   return { problem: `${program} may appear only in a doc:ci block, which CI matches and never runs; a run line is node <script> or npm run <script>` }
 }
 
-// Slice 3d (issue #258; Q3 and Q11 as recommended): a doc:ci line says "CI runs this command". all.ts matches it
+// Slice 3d (issue #258; the owner's answers as recommended): a doc:ci line says "CI runs this command". all.ts matches it
 // against the commands of ci.yml's live steps and never runs it.
 
 /** What a `<name>` placeholder in a doc:ci word matches: a CI variable or expression (`$RUNNER_TEMP`, `${HOME}`,
@@ -876,7 +876,7 @@ function wordMatches(guide: string, ci: string, first: boolean): boolean {
   return new RegExp(`^${guide.split(new RegExp(PLACEHOLDER.source)).map(literal).join(VARIABLE_PATH)}$`).test(ci)
 }
 
-/** Exact: the same words. Subset (Q3): the same program, then every other word of the guide's line in CI's, in order. */
+/** Exact: the same words. Subset: the same program, then every other word of the guide's line in CI's, in order. */
 function wordsMatch(guide: string[], ci: string[], subset: boolean): boolean {
   const [program = '', ...rest] = guide
   if (!ci.length || !wordMatches(program, ci[0] ?? '', true)) return false
@@ -935,7 +935,7 @@ function ciMismatch(text: string, { commands: ci, gap }: { commands: CiCommand[]
 const REFERENCE_ROLES = ['ci', 'check']
 
 /** A guide's steps and the DOCS-guide findings on its tagged blocks (rules 1-4 of the design). A draft guide's tagged
- * blocks are read and run as a current guide's are (Q2), but only a current guide must tag every fence and keep
+ * blocks are read and run as a current guide's are, but only a current guide must tag every fence and keep
  * commands out of inline code. A reference (slice 4a) is read the same way, but takes only doc:ci and doc:check=. */
 export function readGuide(repo: string, plugin: DocsPlugin, file: string, text: string, status: string,
   kind: 'guide' | 'reference' = 'guide'): { steps: GuideStep[]; findings: GuideFinding[] } {
@@ -1126,7 +1126,7 @@ function recordLines(file: string, steps: readonly GuideStep[]): Set<number> {
   }))
 }
 
-/** Every step of the draft and current guides (Q2), and the doc:check= steps of draft and current references (slice
+/** Every step of the draft and current guides, and the doc:check= steps of draft and current references (slice
  * 4a), in page order: the tests the guide runner defines, and the titles the evidence step requires passed in the
  * run's report. */
 export function guideSteps(repo: string, plugin: DocsPlugin): GuideStep[] {
@@ -1146,7 +1146,7 @@ function livePages(std: Standard, kinds: readonly string[]) {
   })
 }
 
-// Slice 4a (issue #271; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5): a hand-written reference
+// Slice 4a (issue #271; the owner's slice 3 plan, section 5): a hand-written reference
 // is current when each of its prose blocks is generated or ends with `<!-- verified-by: <test file> > <title> -->`,
 // naming a test that asserts the block's statement. all.ts checks the test is defined (definesTest); in CI,
 // docs-evidence.ts requires it passed in the Tests step's JUnit report, as for a current decision's enforced_by.
@@ -1317,7 +1317,7 @@ function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, local
 /** A reference's verified-by markers and the DOCS-verified findings: a malformed or misplaced marker, a marker naming
  * no test that runs, and, on a current page (`current`), a prose block that is neither generated nor verified.
  * `attempted` counts every marker, well-formed or not. Markers in a draft are checked and proven too (as a draft
- * guide's tagged blocks are, Q2), but a draft need not mark every block. */
+ * guide's tagged blocks are), but a draft need not mark every block. */
 export function readReference(repo: string, plugin: DocsPlugin, file: string, text: string, current: boolean):
   { markers: VerifiedTest[]; attempted: number; findings: GuideFinding[] } {
   return readReferenceWith(standardOf(repo, plugin), file, text, current)

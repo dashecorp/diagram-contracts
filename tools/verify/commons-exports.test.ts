@@ -1,4 +1,4 @@
-// Issue #278 (Docs Standard slice 4d; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5): docs/runtime.md's
+// Issue #278 (Docs Standard slice 4d; the owner's slice 3 plan, section 5): docs/runtime.md's
 // generated export table and the retry numbers it states. The fixture's source and test files are stored as *.txt so CI
 // never runs, builds or type-checks them in place; each test renames them in a copy.
 import assert from 'node:assert/strict'

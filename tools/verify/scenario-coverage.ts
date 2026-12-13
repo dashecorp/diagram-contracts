@@ -1,4 +1,4 @@
-// Docs Standard slice 4b (issue #273; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5, the
+// Docs Standard slice 4b (issue #273; the owner's slice 3 plan, section 5, the
 // docs/java-reference/README.md row): the scenarios of the Java reference and the tests that cite them.
 //
 // A test cites a scenario when its title starts with the scenario's id, alone or among other ids before the first

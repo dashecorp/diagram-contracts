@@ -1,4 +1,4 @@
-// Docs Standard slice 2b (issue #250, owner decision M168): a test that a current decision names in `enforced_by`
+// Docs Standard slice 2b (issue #250, an owner decision): a test that a current decision names in `enforced_by`
 // counts only if the CI run's own test report shows it passed. Reading the test file (standard.ts) stays as a fast
 // pre-check; this reads the JUnit report node:test's built-in reporter writes in the Tests step, so a test that
 // skipped itself, was marked todo, failed or did not run at all is caught whatever its source looks like.
@@ -7,7 +7,7 @@
 // failed, fails here too.
 // Slice 4a (issue #271): each verified-by marker of a draft or current hand-written reference names a test that must
 // be passed in the same report, so a reference's statement is held by a test that ran.
-// Docs kit build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 and 3.4): moved
+// Docs kit build step C3 (issue #300; the owner's milestone C plan, sections 2 and 3.4): moved
 // into the kit from the pilot's tools/verify/docs-evidence.ts. It reads one or more reports (a repository may write
 // one per test runner, each in node:test's dialect), and the tests a repository's own generated blocks list come in
 // through the plugin's `provenTests` hook (the pilot's scenario coverage, slice 4b).

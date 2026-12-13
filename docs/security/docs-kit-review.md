@@ -4,7 +4,7 @@ kind: working-paper
 status: draft
 owner: lead
 date: 2026-12-12
-purpose: "Milestone C step S1 (issue #304, owner decision Q5): the kit before any consumer vendors it"
+purpose: "Milestone C step S1 (issue #304, an owner decision): the kit before any consumer vendors it"
 ---
 
 # Security review: the Docs Standard kit (`tools/docs-kit` 0.1.0) and its pilot plugin
@@ -18,12 +18,12 @@ workflow YAML, fixtures and tests) the kit gives the author little beyond what t
 run. Where it falls short is the **integrity of the judgement**: five places let a bad doc pass as
 current without touching a gated file, and the vendoring recipe does not bind the pin it describes.
 One is high (H1: the config may point the workflow reader at a file GitHub never runs). The high
-and the mediums land in the canonical copy before C5 (brain-standard-source vendors the kit); the
+and the mediums land in the canonical copy before C5 (the standard's source repository vendors the kit); the
 `python3` design in section 3 lands before C6. The lows may follow. The owner decides; this is a
 recommendation.
 
 Written 2026-12-12 by a reviewer that did not write the kit (Claude Fable 5.1, `claude-fable-5-1`,
-chosen under Q5 as a model other than the author's). Repository read at `main` =
+chosen under the owner's plan as a model other than the author's). Repository read at `main` =
 `5157fd2`, PR #303. Probes ran in Docker `node:24.22.3` (the Node CI pins) with no network, on a
 read-only mount of the clone; the kit's own 36 tests pass there, `lock check` reports 0 problems
 and the import guard is clean.
@@ -54,7 +54,7 @@ issue gives them:
 Every finding is judged as "does the kit give more than the pull request already has", with the
 weight on consumers whose required job runs a vendored copy. A pull request can edit any code CI
 runs; what it cannot do without a visible, gated diff is edit the workflow (owner's yes in
-diagram-contracts; CODEOWNERS and M130/M131 in shared-engineering-brain-source). A finding that
+diagram-contracts; CODEOWNERS and the owner's draft rule in the engineering brain's source repository). A finding that
 lets a config or Markdown edit do what only a workflow edit should do is therefore rated above one
 that needs a workflow edit.
 
@@ -143,7 +143,7 @@ before `sha256sum` only when the manifest hash is pinned in the workflow.
 Markdown-only pull request runs `node <allowlisted script>` with any arguments and from any
 directory of the repository (probe P8a/P8c: `--write --force "a b" ../../etc/passwd` reach the
 script's `argv` unchanged; `cwd` is the block's). This is the one capability the runner adds over
-the test files, and it is the plan's design (Q6 names `python3 -I kit/brain.py <args>`). The
+the test files, and it is the plan's design (it names `python3 -I kit/brain.py <args>`). The
 `scope` step lists every added or changed run line, which is the mitigation. Still, in a consumer
 the allowlisted script's own flags decide what a doc can do: `pipeline/brain-check.mjs` is named
 because `publish.mjs` and `site-release.mjs` are not, and the kit cannot tell `--check` from
@@ -247,7 +247,7 @@ already refuses for a current decision. `pluginProblem` does not check that they
 wrong type throws, exit 1. **Fix (optional):** check the types in `pluginProblem`; a plugin stays
 reviewed code (C3).
 
-## 3. `python3 -I kit/brain.py`: how to enable a non-Node program (Q6, C6)
+## 3. `python3 -I kit/brain.py`: how to enable a non-Node program (C6)
 
 Today `RUN_PROGRAMS` is `['node']` (`config.ts:56`) and `runNode` spawns `process.execPath`
 (`guides.ts:43`). The plan offers two designs. Probe P8e settles the first question: `spawn('python3')`
@@ -282,20 +282,20 @@ the kit after this (L5 brings `git` under the same rule).
 
 ## 4. Threat model per consumer
 
-| | diagram-contracts (pilot, public) | brain-standard-source (private) | shared-engineering-brain-source (private) |
+| | diagram-contracts (pilot, public) | the standard's source (private) | the engineering brain's source (private) |
 |---|---|---|---|
 | Who writes docs | the owner, agents, outside forks (no secrets) | the owner, the orchestrator | the owner, agents; Review-E and CODEOWNERS |
-| Job's reach | `contents: read`, no secrets, `persist-credentials: false` (`ci.yml`) | to be written in C5: the same | to be written in C9: the same, Node 24.22.3 (Q11) |
+| Job's reach | `contents: read`, no secrets, `persist-credentials: false` (`ci.yml`) | to be written in C5: the same | to be written in C9: the same, Node 24.22.3 |
 | Run allowlist | `node tools/verify/dotnet-build-files.ts` | `python3 -I kit/brain.py` only, after section 3 lands | `node pipeline/brain-check.mjs` only; `args: []` (M4) |
 | Plugin | `tools/verify/docs-kit-plugin.ts`: loads the reviewed TypeScript compiler through the generators, as `all.ts` does (typescript-review 6.11-6.13); it is gate code and changes under that review | none expected; if one is added, it is reviewed as code | none expected; a plugin, if any, is under CODEOWNERS |
 | What a Markdown-only PR can do | run the one script with any arguments (M4); make the Tests step long (L3) | run `brain.py` with any arguments until M4's `args` pin | run `brain-check.mjs` with any arguments until M4 |
 | What a config edit can do | H1 (point `workflow` at a dead file), M2 (empty the page set), move `guideRunner`, exclude a page | the same; `docs-kit.config.json` must be in CODEOWNERS | the same; CODEOWNERS |
-| What a workflow edit can do | M1 forms; gated by the owner's yes | M1; a workflow PR is a draft until the owner's yes | M1; M130/M131 draft rule, CODEOWNERS |
+| What a workflow edit can do | M1 forms; gated by the owner's yes | M1; a workflow PR is a draft until the owner's yes | M1; the owner's draft rule, CODEOWNERS |
 | Guard that must exist | present: order, clean-checkout proof before `evidence`, `fetch-depth: 0` | M5's order and proof; `lock check --vendored`; the lock hash pinned in `docs.yml` | the same, under `pipeline/vendor/docs-kit/`; the test glob excludes `pipeline/vendor/` |
 
 ## 5. Consumer conditions
 
-Each holds for brain-standard-source (C5, C6) and shared-engineering-brain-source (C9); the owner
+Each holds for the standard's source repository (C5, C6) and the engineering brain's source repository (C9); the owner
 checks them in the vendoring PR.
 
 - **C1. Pin.** The copy is vendored at a diagram-contracts commit at or after the one that lands
@@ -309,11 +309,11 @@ checks them in the vendoring PR.
   Checkout with `fetch-depth: 0` and `persist-credentials: false`; job `permissions: contents:
   read`; no `env:` on the kit's steps; Node pinned to a patch release of 24 (24.22.3 today).
 - **C3. The workflow.** `standard.workflow` names the workflow whose job is the branch's required
-  check (dashecorp/infra sets it through OpenTofu, Q8), and nothing else. The pull request that
+  check (the infrastructure repository sets it through OpenTofu), and nothing else. The pull request that
   changes that workflow, `docs-kit.config.json`, the fields file, the guide runner file or the
   vendored folder is a draft until the owner's yes (CODEOWNERS in both repositories).
 - **C4. Pages.** `pages.include` covers every page the repository publishes or shows (for
-  shared-engineering-brain-source, `public/**` with the fields in the config, Q10); `allowEmpty` is
+  the engineering brain's source repository, `public/**` with the fields in the config); `allowEmpty` is
   never set; `report` runs beside `check`.
 - **C5. Tests.** The test glob includes the guide runner file and excludes the vendor folder. The
   guide runner file asserts `isGuideRunner(repo, import.meta.filename)` as the pilot's does
@@ -414,7 +414,7 @@ check --vendored` fails `commit: null`), P7 (a tag in a comment is not an outcom
 - GitHub's exact command lines for `shell:` forms and for the default shell come from the Actions
   documentation ("Jobs > Setting default values" and "Workflow syntax > `jobs.<job_id>.steps[*].shell`"),
   not from a run; the reader's fail-open on them is shown by the kit's output alone (P4).
-- `kit/brain.py`'s argument surface (C6): brain-standard-source was not read for this review, as the
+- `kit/brain.py`'s argument surface (C6): the standard's source repository was not read for this review, as the
   task names only diagram-contracts.
 - The two consumer workflows (`docs.yml`, `brain-check`) do not exist yet; the table in section 4
   states what they must hold, not what they do.
@@ -427,8 +427,8 @@ check --vendored` fails `commit: null`), P7 (a tag in a comment is not an outcom
   `docs-kit.lock`, `docs-kit.sha256`), `tools/verify/docs-kit-plugin.ts`,
   `tools/verify/docs-guides.test.ts`, `.github/workflows/ci.yml`, `docs-kit.config.json`,
   `docs/security/ws-override-review.md` and `typescript-review-addendum-v6.md` (format).
-- **The plan:** claude-3 `docs/plans/2026-12-12-docs-standard-kit.md`, sections 4, 9, 10, 11 and the
-  decisions Q1-Q11 (owner, 2026-12-12).
+- **The plan:** the owner's milestone C plan (not public), sections 4, 9, 10, 11 and the owner's
+  decisions on it (2026-12-12); the published standard is https://www.dashecorp.com/rig/docs-standard/.
 - **Issue #304** (the carried inputs C1 L2, C2 L4, C3, C4 L1, L3, L4, L7).
 - **Node 24.22.3:** the Docker image `node:24.22.3`; the documented scope of
   `--disallow-code-generation-from-strings` (`eval` and `Function`), node:test's junit reporter

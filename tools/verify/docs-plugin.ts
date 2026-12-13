@@ -1,4 +1,4 @@
-// Docs kit build step C2 (issue #298; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, section 2): this
+// Docs kit build step C2 (issue #298; the owner's milestone C plan, section 2): this
 // repository's plugin for the docs kit's Docs Standard (../docs-kit/standard.ts). The kit loads nothing outside its
 // folder; everything that reads this repository's own sources comes in here, through the hooks of
 // ../docs-kit/plugin.ts: the rule register's ids, the six named checkers (docs-guide-checks.ts), the generators of
