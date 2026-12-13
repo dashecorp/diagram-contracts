@@ -201,6 +201,9 @@ explanations, limits and history behind them are in the [verification notes](not
 - A generated block may take its text from an allowlisted command (`generatedCommands`). The judging check only plans
   the command and fails one the runner refuses. The Tests step runs it with a guide step's limits and fails a stale
   block, a non-zero exit, a timeout and an output overrun. <!-- verified-by: tools/docs-kit/interpreter.test.ts > issue #315: the judging check plans the command of a command block and refuses one the run allowlist does not allow, without running it --> <!-- verified-by: tools/docs-kit/interpreter.test.ts > issue #315: the Tests step runs the command of a command block with the runner and its limits, and fails a stale block, an exit, a timeout and an overrun -->
+- Each JUnit report the evidence step reads vouches only for its own runner's tests: a node:test report (`--junit`)
+  never for a Python test, a Python runner's report (`--junit-python`) only for a Python test the config allows. A case
+  on the wrong side fails the run. <!-- verified-by: tools/docs-kit/interpreter.test.ts > issue #315 (re-review H1): a Python report cannot vouch for a Node test, nor a node:test report for a Python test -->
 - The declared-scope step lists every `doc:run` line a pull request adds or changes, and the lines that run a package
   script through npm when `package.json` changes. <!-- verified-by: tools/verify/docs-scope.test.ts > slice 3b review L1: the log lists every doc:run line the pull request adds or changes, and npm run lines when package.json changes -->
 - **`doc:ci` lines** match a command a live step of `ci.yml` runs, one-line and multi-line scripts alike, in the same

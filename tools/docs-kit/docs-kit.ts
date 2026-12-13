@@ -7,7 +7,8 @@
 //   check                        the Docs Standard rules; exit 1 on any finding
 //   report                       the six always-on checks, report-only
 //   scope --event <file>         a pull request's declared scope and the decisions log's append-only check
-//   evidence --junit <file>...   every test the docs name passed in node:test JUnit reports
+//   evidence --junit <file>...   every test the docs name passed in node:test JUnit reports; --junit-python <file> gives
+//                                the Python runner's report, which vouches only for Python tests (and --junit only for Node's)
 //   write                        pages the plugin writes whole, then stale generated blocks, written again (a block of
 //                                standard.generatedCommands from its command, run by the guide runner's runCommand)
 //   lock print|check|write       the kit's lock and manifest (lock.ts); reads no config and loads no plugin
@@ -28,7 +29,7 @@ import { CONFIG_FILE, entryKind, kitConfig, standardSettingsOf } from './config.
 import { decisionsCheck } from './decisions.ts'
 import { diagramsCheck, UNRECOGNIZED_CONTRACT, type ContractReader } from './diagrams.ts'
 import { runDocsCheck, type DocsCheck } from './docs-check.ts'
-import { evidenceReport, repeatedOption } from './evidence.ts'
+import { evidenceReport, reportOptions } from './evidence.ts'
 import { freshnessCheck } from './freshness.ts'
 import { frontmatterCheck } from './frontmatter.ts'
 import { generatedBlocksCheck } from './generated-blocks.ts'
@@ -42,7 +43,7 @@ import { docsReport, packageScripts, runPlan, singleOption, writeWholePages } fr
 const KIT = import.meta.dirname
 const USAGE = [
   'Usage: node <kit>/docs-kit.ts <command>, from the repository root',
-  '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> ...] | lock print|check [--vendored]|write',
+  '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> | --junit-python <file> ...] | lock print|check [--vendored]|write',
 ].join('\n')
 
 /** What a command prints and its exit code. */
@@ -192,7 +193,7 @@ export async function main(args: readonly string[]): Promise<number> {
   }
   // Misuse is found before the config is read or the plugin loaded.
   const option = command === 'scope' ? singleOption('--event', USAGE, rest) : undefined
-  const reports = command === 'evidence' ? repeatedOption('--junit', USAGE, rest) : undefined
+  const reports = command === 'evidence' ? reportOptions(USAGE, rest) : undefined
   if ((command === 'scope' && option === undefined) || (command === 'evidence' && reports === undefined)) return 2
   const repo = repository()
   const plugin = await loadPlugin(repo)
@@ -203,7 +204,8 @@ export async function main(args: readonly string[]): Promise<number> {
   if (command === 'report') return report(repo, plugin)
   if (command === 'write') return await write(repo, plugin)
   if (command === 'scope' && option !== undefined) return print(eventReport(repo, plugin, option))
-  return print(evidenceReport(repo, plugin, (reports ?? []).map(file => readFileSync(file, 'utf8'))))
+  const read = (files: readonly string[]) => files.map(file => readFileSync(file, 'utf8'))
+  return print(evidenceReport(repo, plugin, read(reports?.node ?? []), read(reports?.python ?? [])))
 }
 
 if (import.meta.main) {
