@@ -132,7 +132,9 @@ an edge that is designed but not built yet is counted, not failed.
 - A gate or rule change shows it can fail: a broken fixture, and a negative control (break the code,
   see the gate fail, restore). Security-relevant code gets a fresh, independent review until it
   approves; low-severity findings go to [review follow-ups](docs/reviews/follow-ups.md).
-- The owner merges, or gives the word to merge that exact head. Each decision goes into the
+- Review-E reviews every pull request (label `needs-review`); the merge gate merges when Review-E
+  approved the exact head and every required check passed (D85). A draft from the first rule above
+  still waits for the owner's yes. Each decision goes into the
   [decisions log](docs/decisions-log.md) with the owner's words; docs change in the same pull
   request or in the batch that closes the plan step.
 - Third-party code (a package, an action, a tool) is reviewed in [`docs/security`](docs/security)
