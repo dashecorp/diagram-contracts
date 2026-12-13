@@ -1,7 +1,10 @@
 ---
 title: Notes for AI agents
-status: updated by hand 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
+kind: guide
+status: draft
 owner: lead
+describes: [apps, docs/architecture, tools/verify, brain/references.json]
+updated: by hand 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
 checked_on: 2026-12-02
 review_by: 2027-01-01
 ---

@@ -3,6 +3,7 @@ title: "Contract: event flow (G3)"
 kind: contract
 status: current
 owner: lead
+describes: [apps/node/src/catalogue/module.ts, apps/node/src/lending/module.ts, apps/dotnet/src/Library.Catalogue/CatalogueModule.cs, apps/dotnet/src/Library.Lending/LendingModule.cs, tools/verify/config/library.json]
 updated: reviewed 2026-11-26
 ---
 

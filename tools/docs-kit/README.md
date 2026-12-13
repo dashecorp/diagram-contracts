@@ -1,3 +1,11 @@
+---
+title: Docs kit
+kind: reference
+status: draft
+owner: lead
+describes: [tools/docs-kit]
+---
+
 # Docs kit
 
 The Docs Standard as one folder of code: the checks that hold a repository's docs to the

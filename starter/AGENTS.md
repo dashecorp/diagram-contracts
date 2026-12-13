@@ -1,3 +1,11 @@
+---
+title: "Working on <project>"
+kind: guide
+status: draft
+owner: lead
+describes: [contracts, tools/docs, tools/docs-kit]
+---
+
 # Working on <project>
 
 - Purpose and first user journey: <what the user does, with a link to the contract>.

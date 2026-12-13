@@ -1,3 +1,11 @@
+---
+title: Start a repository
+kind: guide
+status: draft
+owner: lead
+describes: [tools/docs, tools/docs-kit, scripts/ci, .github/workflows/ci.yml]
+---
+
 # Start a repository
 
 Copy the contents of this directory, including `.github`, into the new repository. Adapt the owner, commands and first contract before opening the first pull request.

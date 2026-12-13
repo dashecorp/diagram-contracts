@@ -3,6 +3,7 @@ title: "Flow: Duplicate hold detected and compensated"
 kind: contract
 status: current
 owner: lead
+describes: [apps/node/src/lending/patron/application/place-on-hold.ts, apps/node/src/lending/patron/application/handlers.ts, apps/node/src/lending/book/application/handlers.ts, apps/node/src/lending/dailysheet/application/handlers.ts, apps/dotnet/src/Library.Lending/Patron/Application/PlaceOnHold.cs, apps/dotnet/src/Library.Lending/Patron/Application/Handlers.cs, apps/dotnet/src/Library.Lending/Book/Application/Handlers.cs, apps/dotnet/src/Library.Lending/DailySheet/Application/Handlers.cs, apps/node/test/flows/duplicate-hold.test.ts, apps/dotnet/tests/Library.Tests/Flows/DuplicateHoldTests.cs]
 updated: reviewed 2026-11-26
 pilot: yes
 ---

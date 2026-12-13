@@ -3,6 +3,7 @@ title: Architecture
 kind: contract
 status: current
 owner: lead
+describes: [apps/node/src/main.ts, apps/dotnet/src/Library/Main.cs, apps/dotnet/src/Library/Library.csproj]
 updated: reviewed 2026-11-26
 ---
 

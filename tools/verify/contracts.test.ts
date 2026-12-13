@@ -67,11 +67,11 @@ test('A: real contracts have the documented shapes', async (t) => {
   await t.test('layers.md: layers has the documented edges and lines', () => {
     const layers = requireContract(contracts, 'flowchart', 'layers') as FlowchartContract
     assert.deepEqual(layers.edges, [
-      { from: 'application', to: 'domain', line: 16 },
-      { from: 'infrastructure', to: 'application', line: 17 },
-      { from: 'infrastructure', to: 'domain', line: 18 },
-      { from: 'web', to: 'application', line: 19 },
-      { from: 'web', to: 'domain', line: 20 },
+      { from: 'application', to: 'domain', line: 17 },
+      { from: 'infrastructure', to: 'application', line: 18 },
+      { from: 'infrastructure', to: 'domain', line: 19 },
+      { from: 'web', to: 'application', line: 20 },
+      { from: 'web', to: 'domain', line: 21 },
     ])
   })
 
@@ -93,7 +93,7 @@ test('A: real contracts have the documented shapes', async (t) => {
   await t.test('flows/add-book-instance.md: exact line, actors, participants and messages', () => {
     const file = path.join(architectureDir, 'flows/add-book-instance.md')
     const flow = requireContract(contracts, 'sequence', 'flow', file) as SequenceContract
-    assert.equal(flow.line, 12)
+    assert.equal(flow.line, 13)
     assert.deepEqual(flow.actors, ['Librarian'])
     assert.deepEqual(flow.participants, ['catalogue', 'book'])
     assert.deepEqual(flow.messages, [
@@ -102,14 +102,14 @@ test('A: real contracts have the documented shapes', async (t) => {
         to: 'catalogue',
         kind: 'command',
         text: 'AddBookInstance',
-        line: 19,
+        line: 20,
       },
       {
         from: 'catalogue',
         to: 'book',
         kind: 'event',
         text: 'BookInstanceAddedToCatalogue',
-        line: 20,
+        line: 21,
       },
     ])
   })
