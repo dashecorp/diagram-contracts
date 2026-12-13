@@ -74,7 +74,11 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     `defaults: run:`) absent or exactly `bash`. In a `run:` script, a command after `exit` (unless with a literal
     non-zero status, which fails the step), `exec`, `return`, `trap`, `eval`, `source`, `.`, or a `set` other than
     `-e`, `-u`, `-x`, `-v` and `-o errexit|nounset|pipefail|xtrace|verbose` does not count, nor does one that calls a
-    shell function the step defined.
+    shell function the step defined. The same holds when that command is the condition of `if`, `elif`, `while` or
+    `until`, after a program word that is an expansion (`$CMD`, a backtick; `$RUNNER_TEMP/<path>`,
+    `$RUNNER_TOOL_CACHE/<path>` and `$GITHUB_WORKSPACE/<path>` are read while the step leaves the variable alone), after `alias`, `unalias`, `shopt`, `hash`
+    or `enable`, and after a change to `PATH`, `IFS`, `BASH_ENV` or `ENV` (an assignment, or `export`, `declare`,
+    `typeset`, `local`, `readonly` or `unset` of one); a command run with one of those set before it does not count.
   - `pathRoots`, `testRoots`: the first folders a backticked path and a named test file may start with.
   - `run`: the run allowlist. A guide's `doc:run` line runs only `node <script>` (this Node, never a program found on
     `PATH`) for a script listed here exactly, a regular file and never a folder or a link. No other program is allowed

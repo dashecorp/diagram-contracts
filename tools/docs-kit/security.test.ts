@@ -131,7 +131,17 @@ test('issue #304 (S1 M1): a step GitHub skips, prints or lets fail is not live, 
     "trap 'exit 0' ERR\nnode tools/gen.ts --check", "eval 'node() { :; }'\nnode tools/gen.ts --check", 'source ./env.sh\nnode tools/gen.ts --check',
     '. ./env.sh\nnode tools/gen.ts --check', 'node() { :; }\nnode tools/gen.ts --check', 'function node { :; }\nnode tools/gen.ts --check',
     'if [ -n "$X" ]; then exit 0; fi\nnode tools/gen.ts --check', 'true || exit\nnode tools/gen.ts --check',
-    'exit "$status"\nnode tools/gen.ts --check', 'exit 256\nnode tools/gen.ts --check']) {
+    'exit "$status"\nnode tools/gen.ts --check', 'exit 256\nnode tools/gen.ts --check',
+    // Re-review of PR #305 (probe P10, the M1(c) remainder): a condition that exits, a program that is an expansion,
+    // and anything that rebinds the word node.
+    'if exit 0; then :; fi\nnode tools/gen.ts --check', 'while exit 0; do :; done\nnode tools/gen.ts --check',
+    'until exit 0; do :; done\nnode tools/gen.ts --check', 'if false; then :; elif exit 0; then :; fi\nnode tools/gen.ts --check',
+    'CMD=exit\n$CMD 0\nnode tools/gen.ts --check', '`echo exit` 0\nnode tools/gen.ts --check',
+    'shopt -s expand_aliases\nalias node=true\nnode tools/gen.ts --check', 'hash -p /bin/true node\nnode tools/gen.ts --check',
+    'enable -n echo\nnode tools/gen.ts --check', 'PATH=$PWD/bin\nnode tools/gen.ts --check', 'export PATH=$PWD/bin\nnode tools/gen.ts --check',
+    'PATH+=:/x\nnode tools/gen.ts --check', 'declare -x PATH=/x\nnode tools/gen.ts --check', 'unset PATH\nnode tools/gen.ts --check',
+    'X=/bin\n$X/true\nnode tools/gen.ts --check', 'read -r RUNNER_TEMP < f\n$RUNNER_TEMP/sdk/x\nnode tools/gen.ts --check',
+    '$(echo exit) 0\nnode tools/gen.ts --check', 'BASH_ENV=/x/env\nnode tools/gen.ts --check', 'export IFS=/\nnode tools/gen.ts --check', 'PATH=$PWD/bin node tools/gen.ts --check']) {
     assert.deepEqual(matched(block(script)), [], script)
   }
   // Controls: a plain step, bash named at every level, and the set lines the pilot writes keep the command.
@@ -144,6 +154,9 @@ test('issue #304 (S1 M1): a step GitHub skips, prints or lets fail is not live, 
     block('helper() { :; }\nhelper\nnode tools/gen.ts --check'),
     // An exit with a literal non-zero status fails the step, so what follows it still decides whether it passes.
     block('[[ -n "$X" ]] || { echo "no X" >&2; exit 2; }\nnode tools/gen.ts --check'),
+    // Other variables, a program run by a variable path at the end, and a loop whose condition only reads stay read.
+    block('export HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp"\nwhile read -r x; do :; done < list\nnode tools/gen.ts --check'),
+    block('"$RUNNER_TEMP/sdk/dotnet" build app.csproj\n"${RUNNER_TEMP}/sdk/dotnet" --info\nnode tools/gen.ts --check'),
   ]
   for (const workflow of live) assert.deepEqual(matched(workflow), [COMMAND], workflow)
   // The plain if: form was read before and still is.
@@ -158,6 +171,20 @@ function vendorKit(target: string): void {
     copyFileSync(path.join(kit, file), path.join(target, file))
   }
 }
+
+test('issue #304 (S1 M1): the canonical repository\'s own ci.yml still reads live where its docs rely on it', () => {
+  // The kit's tests run only in the canonical copy, beside the pilot's workflow (they are not shipped).
+  const ci = readFileSync(path.join(kit, '../../.github/workflows/ci.yml'), 'utf8')
+  const commands = liveCiCommands(ci)
+  const runs = (job: string, words: string) => commands.some(command => command.job === job && command.words.join(' ') === words)
+  for (const words of ['node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts lock check',
+    'node --disallow-code-generation-from-strings tools/verify/all.ts',
+    'node --disallow-code-generation-from-strings tools/verify/dotnet-build-files.ts']) assert.ok(runs('check', words), words)
+  // After `set -euo pipefail`, an `exit 2` guard, functions and other variables, the .NET steps still count.
+  assert.ok(commands.some(command => command.job === 'dotnet' && command.words[0] === '$RUNNER_TEMP/dotnet/dotnet' && command.words[1] === 'build'))
+  assert.ok(commands.some(command => command.job === 'dotnet' && command.words[0] === '$RUNNER_TEMP/dotnet/dotnet' && command.words[1] === 'exec'))
+  assert.ok(commands.some(command => command.job === 'check' && command.words.join(' ').includes('tools/verify/flows.ts')))
+})
 
 test('issue #304 (S1 M3): lock check --vendored fails a copy whose lock records no commit, and so a planted test', () => {
   withFolder({}, root => {

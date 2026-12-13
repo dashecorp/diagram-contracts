@@ -473,6 +473,8 @@ export function shellCommands(script: string): ShellCommand[] {
   let subshells = 0
   let stopped = false
   const functions = new Set<string>()
+  /** The runner's variables (RUNNER_VARIABLES) this step's script has assigned or named so far. */
+  const touched = new Set<string>()
   for (const [at, command] of commands.entries()) {
     const [first = '', ...rest] = command.words
     const last = command.words.at(-1) ?? ''
@@ -496,12 +498,31 @@ export function shellCommands(script: string): ShellCommand[] {
     // error, or run code the reader does not see (`exit` but with a literal non-zero status, `exec`, `return`, `trap`,
     // `eval`, `source`, `.`, and `set` with anything but -e, -u, -x, -v or -o errexit/nounset/pipefail/xtrace/verbose),
     // every later command of the step is guarded. So is a command that calls a shell function the step defined (`node() { :; }`).
-    // The program: the first word that is no assignment and no keyword or prefix before one (`then exit 0`, `(exit`).
+    // The program: the first word that is no assignment and no keyword or prefix before one (`then exit 0`, `(exit`,
+    // and the condition of `if`, `elif`, `while` or `until`).
     const at0 = command.words.findIndex(word => !ASSIGNMENT.test(word) && !PREFIX_WORDS.has(word))
     const program = (command.words[at0] ?? '').replace(/^\(+/, '')
     if (functions.has(program)) command.guarded = true
     const args = command.words.slice(at0 + 1)
     if ((STOPPING.has(program) && !failingExit(program, args)) || (program === 'set' && !harmlessSet(args))) stopped = true
+    // Re-review of PR #305 (the M1(c) remainder): what may change which program a later word runs, or run one the reader
+    // cannot name, stops the reader too: a program word that is an expansion (`$CMD 0`, a backtick), alias, unalias,
+    // shopt, hash and enable (STOPPING), and a change to PATH, IFS, BASH_ENV or ENV, standalone (`PATH=$PWD/bin`,
+    // `PATH+=:x`) or through export, declare, typeset, local, readonly or unset. A command run with such a variable set
+    // before it (`PATH=x node ...`) is guarded itself. One expansion is read: a path under a variable the runner sets
+    // that the step has not touched (`"$RUNNER_TEMP/sdk/dotnet" build`), since a word with a `/` runs a file, never a
+    // builtin, a function or an alias.
+    if (/[$`]/.test(program) && !runnerPath(program, touched)) stopped = true
+    for (const word of command.words) {
+      const name = assignedName(word) || word
+      if (RUNNER_VARIABLES.has(name)) touched.add(name)
+    }
+    const prefix = command.words.slice(0, at0 < 0 ? command.words.length : at0)
+    const rebinds = prefix.some(word => SHELL_VARIABLES.has(assignedName(word)))
+    if (rebinds && at0 < 0) stopped = true
+    else if (rebinds) command.guarded = true
+    if (SHELL_VARIABLES.has(assignedName(program))) stopped = true
+    if (DECLARING.has(program) && args.some(arg => SHELL_VARIABLES.has(assignedName(arg) || arg))) stopped = true
     for (const [index, word] of command.words.entries()) {
       const name = word === '()' ? command.words[index - 1] : word.endsWith('()') ? word.slice(0, -2) : undefined
       if (name) functions.add(name.replace(/^\(+/, ''))
@@ -512,9 +533,25 @@ export function shellCommands(script: string): ShellCommand[] {
 }
 
 /** First words after which the reader does not trust the rest of a step (finding M1(c)). */
-const STOPPING = new Set(['exit', 'exec', 'return', 'trap', 'eval', 'source', '.'])
-/** Words that may stand before a command's program: compound keywords, negation and the builtins that run one. */
-const PREFIX_WORDS = new Set(['then', 'do', 'else', 'elif', '!', '{', 'command', 'builtin', 'time'])
+const STOPPING = new Set(['exit', 'exec', 'return', 'trap', 'eval', 'source', '.', 'alias', 'unalias', 'shopt', 'hash', 'enable'])
+/** Words that may stand before a command's program: compound keywords (an `if`, `elif`, `while` or `until` condition
+ * is a command too), negation and the builtins that run one. */
+const PREFIX_WORDS = new Set(['if', 'elif', 'while', 'until', 'then', 'do', 'else', '!', '{', 'command', 'builtin', 'time'])
+/** Variables that decide which program a word runs or how the shell reads the script. */
+const SHELL_VARIABLES = new Set(['PATH', 'IFS', 'BASH_ENV', 'ENV'])
+/** Variables the runner sets to its own folders, read as the start of a program's path. */
+const RUNNER_VARIABLES = new Set(['RUNNER_TEMP', 'RUNNER_TOOL_CACHE', 'GITHUB_WORKSPACE'])
+/** Whether a program word is `$NAME/<literal path>` or `${NAME}/<literal path>` for a runner variable the step has not
+ * assigned or named (`touched`). */
+function runnerPath(program: string, touched: ReadonlySet<string>): boolean {
+  const [, plain, braced] = /^(?:\$([A-Za-z_][A-Za-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\})(?:\/[A-Za-z0-9._+-]+)+$/.exec(program) ?? []
+  const name = plain ?? braced ?? ''
+  return RUNNER_VARIABLES.has(name) && !touched.has(name)
+}
+/** Builtins that set, export or remove a variable. */
+const DECLARING = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'unset'])
+/** The variable a word `NAME=value` or `NAME+=value` assigns, or ''. */
+const assignedName = (word: string): string => /^([A-Za-z_][A-Za-z0-9_]*)\+?=/.exec(word)?.[1] ?? ''
 /** The `set -o` options that leave a step failing on error and running every command as written. */
 const SAFE_SET_OPTIONS = new Set(['errexit', 'nounset', 'pipefail', 'xtrace', 'verbose'])
 
