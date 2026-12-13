@@ -1,3 +1,11 @@
+---
+title: Diagram Contracts project brain
+kind: reference
+status: draft
+owner: lead
+describes: [brain/MAP.md, brain/records, brain/references.json, apps/dotnet/src/Library.Commons/Library.Commons.csproj]
+---
+
 # Diagram Contracts project brain
 
 The [project map](MAP.md) lists nine project decisions and two project findings. It covers the shared Mermaid contracts, recorded flow comparisons, SQLite database ownership and package pins, the C# project layout, the Node runtime dependency policy, the superseded Java port plan and its successor, the original Java duplicate-hold finding, and the J07 worker results.

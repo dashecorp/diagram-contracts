@@ -3,7 +3,7 @@ title: Verification
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/docs-kit/docs-kit.ts, tools/docs-kit/lock.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, tools/verify/docs-kit-plugin.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/docs-kit/docs-kit.ts, tools/docs-kit/lock.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, tools/verify/docs-kit-plugin.ts, tools/verify/docs-checks.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
@@ -125,6 +125,11 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | Test (MSTest on MTP with dotnet exec; the exact count from tools/verify/expected-tests.json) |
 |  | Flows (G5) |
 <!-- /generated:ci-steps -->
+
+The step "Docs checks, report-only" runs the six always-on docs checks through the kit's report command, which never
+fails on a finding. [`tools/verify/docs-checks.ts`](../../tools/verify/docs-checks.ts) runs the same six checks with
+this repository's plugin and prints the same lines; with `--fail` it exits 1 on any finding, while overdue reviews
+stay report-only. Pointing that step at it with `--fail` makes the step fail (issue #319). <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: docs-checks.ts prints exactly what the kit report prints after its version line --> <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: with --fail a finding of any of the six fails the run; without it the same finding is only listed -->
 
 ## Docs Standard
 

@@ -1,3 +1,11 @@
+---
+title: Security
+kind: reference
+status: draft
+owner: lead
+describes: [tools/verify, apps/node/src/commons/owner-sql.ts, docs/security]
+---
+
 # Security
 
 Please report a vulnerability privately, through GitHub's **Report a vulnerability** button on this

@@ -36,7 +36,7 @@ test('C4 checks the displayed boxes, Git inventory and entry files', () => {
     mkdirSync(path.join(root, 'apps/empty'))
     assert.deepEqual(findings(), [])
 
-    write(document, chart.replace(node, 'apps/node/src/other.ts'))
+    write(document, chart.replace(`<br/>${node}`, '<br/>apps/node/src/other.ts'))
     assert.match(findings().join('\n'), /entry for node must be apps\/node\/src\/main.ts/)
     write(document, readFileSync(path.join(import.meta.dirname, 'fixtures/containers/drift.md'), 'utf8'))
     rmSync(path.join(root, managed))

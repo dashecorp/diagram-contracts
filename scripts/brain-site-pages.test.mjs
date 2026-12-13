@@ -514,7 +514,7 @@ test('a contract diagram in a tilde fence, which the verifier does not read, fai
   writeFileSync(layersFile(f), layersText(f).replace('```mermaid\nflowchart LR\n  %% contract: layers', '~~~mermaid\nflowchart LR\n  %% contract: layers').replace('  web --> domain\n```', '  web --> domain\n~~~'));
   assert.match(layersText(f), /^~~~mermaid$/m);
   f.options.contracts.verify = VERIFY.replace('contracts: 13 parsed', 'contracts: 12 parsed');
-  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /the site's contract diagrams differ from the verifier's: only the site: docs\/architecture\/layers\.md#L13 layers/);
+  assert.throws(() => writePages(f.root, f.out, COMMIT, f.options), /the site's contract diagrams differ from the verifier's: only the site: docs\/architecture\/layers\.md#L14 layers/);
   assert.equal(existsSync(f.out), false);
 });
 

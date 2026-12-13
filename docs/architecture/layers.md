@@ -3,6 +3,7 @@ title: "Contract: layers (G2)"
 kind: contract
 status: current
 owner: lead
+describes: [apps/node/src/catalogue, apps/node/src/lending, apps/dotnet/src/Library.Catalogue, apps/dotnet/src/Library.Lending]
 updated: reviewed 2026-11-26
 ---
 
