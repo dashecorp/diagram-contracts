@@ -204,17 +204,17 @@ with no hooks.
 
 ## Markers
 
-A `verified-by` marker, `<!-- verified-by: <test> -->` at the end of a paragraph, list item or table row, says a test
-asserts that block. The kit reads the markers of draft and current hand-written references and of draft and current
-guides. On both, each marker must be well formed, end its block and name a test the kit can read as defined, and the
-`evidence` command requires each one passed in the run's reports. Only a current reference must mark every block: a
-guide marks the blocks it chooses.
+In draft and current guides and hand-written references, each `verified-by` marker must be well formed, end its
+block and name a test that runs. Write `<!-- verified-by: <test> -->` on one line at the end of the paragraph,
+list item or table row the test asserts. Only a current hand-written reference must mark every non-exempt block.
+The `check` command reads the test definition. The `evidence` command requires a passing case in the report from
+the corresponding runner, and every reported run of that case must pass.
 
 A marker names a test in one of these forms:
 
 - `<file>.test.ts > <title>` or `<file>.test.mjs > <title>`, the file under a `testRoots` folder: a node:test test whose
   title is exactly `<title>`.
-- `<file>.py > <Class>.<method>`, only when the config has `pythonTests`: a Python unittest test. The file lies under a
+- `<file>.py > <Class>.<method>` names a Python unittest test when the config sets `standard.pythonTests`. The file lies under a
   `pythonTests.roots` folder, its name matches a `pythonTests.files` pattern, and its path is in normal form (no `.` or
   `..`, no `//`, no segment with a trailing dot), never through `node_modules`, `.git` or `.github` in any letter case
   and never under a `fixtures` folder. The method starts with `test`. The kit never runs Python here: it reads the file
