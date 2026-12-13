@@ -32,7 +32,8 @@ declare module 'node:test' {
   // Slice 3b: a guide step's test carries its own timeout; a test file removes its temporary copy after its tests.
   function test(name: string, options: { timeout: number }, fn: TestFn): Promise<void>
   // Issue #302: a test that needs Linux's /proc is skipped elsewhere.
-  function test(name: string, options: { skip: boolean }, fn: TestFn): Promise<void>
+  // Issue #315: a skip may give its reason as a string (a test that needs a real python3).
+  function test(name: string, options: { skip: boolean | string }, fn: TestFn): Promise<void>
   export function after(fn: () => void | Promise<void>): void
   export default test
 }
@@ -91,6 +92,8 @@ declare module 'node:fs' {
     isFile(): boolean
     isDirectory(): boolean
     isSymbolicLink(): boolean
+    uid: number
+    mode: number
   }
   interface Dirent {
     name: string

@@ -39,7 +39,7 @@ test('issue #302: the kit report step prints, after its version line, exactly wh
   const kit = node('tools/docs-kit/docs-kit.ts', 'report')
   assert.equal(kit.status, 0, kit.stderr)
   assert.equal(kit.stderr, '')
-  assert.equal(kit.lines[0], 'docs-kit 0.1.0 report')
+  assert.equal(kit.lines[0], 'docs-kit 0.1.1 report')
   const before = [['frontmatter.ts'], ['links.ts'], ['decisions.ts'], ['generated-blocks.ts', '--check'], ['freshness.ts'], ['diagrams.ts']]
     .flatMap(([script = '', ...args]) => {
       const ran = node(`tools/verify/${script}`, ...args)

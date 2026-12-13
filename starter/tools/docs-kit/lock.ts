@@ -23,7 +23,7 @@ import { parseJson } from './config.ts'
 /** The kit's name, as its lock records it. */
 export const KIT_NAME = 'docs-kit'
 /** The kit's version, printed by every command and recorded in its lock. */
-export const KIT_VERSION = '0.1.0'
+export const KIT_VERSION = '0.1.1'
 /** The repository of the canonical copy. */
 export const CANONICAL_SOURCE = 'dashecorp/diagram-contracts'
 /** The lock's and the manifest's file names, inside the kit folder. */

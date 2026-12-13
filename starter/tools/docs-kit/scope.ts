@@ -34,7 +34,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { fieldPagesOf, standardSettingsOf, type StandardSettings } from './config.ts'
+import { fieldPagesOf, INTERPRETER_FLAGS, standardSettingsOf, type StandardSettings } from './config.ts'
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
@@ -287,6 +287,22 @@ export function runLinesReport(lines: readonly RunLine[]): string[] {
     `DOCS run ${safe(doc)}:${line}: ${safe(text)}` + (script === undefined ? '' : ` (package script: ${safe(script)})`))]
 }
 
+/** Kit 0.1.1 part 2 (issue #315; security review S1, section 3, item 5): the interpreter the Tests step may start and
+ * the commands it runs for generated blocks, as the config gives them, so the review of every pull request sees them.
+ * Nothing when the config has neither (the lines a config without them prints do not change). */
+export function programsReport(settings: StandardSettings): string[] {
+  const lines: string[] = []
+  const python3 = settings.interpreters?.python3
+  if (python3) {
+    lines.push(`DOCS interpreter python3: ${logSafe(python3.path)}, real path ${logSafe(python3.realPath)}, ${logSafe(python3.version)}, ` +
+      `started with ${INTERPRETER_FLAGS.join(' ')}, scripts under ${python3.runRoots.map(logSafe).join(', ')}; checked before every run`)
+  }
+  for (const [name, { command, timeout }] of Object.entries(settings.generatedCommands ?? {})) {
+    lines.push(`DOCS generated-block command ${logSafe(name)}: ${logSafe(command)} (timeout ${timeout} s; the Tests step runs it for each block)`)
+  }
+  return lines
+}
+
 /** Everything this step checks on one pull request in `repo` (a checkout with both commits), with the repository's
  * plugin: the log lines and the exit code. Issue #286: it also holds docs/decisions-log.md append-only from the merge
  * base to the head (decisions-ledger.ts, rule DOCS-append-only). */
@@ -296,6 +312,7 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   const changed = changedFiles(repo, pr.base, pr.head)
   const start = mergeBase(repo, pr.base, pr.head)
   lines.push(...runLinesReport(guideRunLines(repo, plugin, changed, file => fileAt(repo, start, file))))
+  lines.push(...programsReport(settings))
   const docs = scopedDocs(repo)
   // Kit 0.1.1 part 1 (issue #312): a nested page whose fields live in the fields file is read as a root page is.
   const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, settings.fields), 'utf8'),

@@ -47,7 +47,7 @@ test('issue #302: the starter carries the docs kit byte for byte with its manife
   try {
     cpSync(starter, copy, { recursive: true })
     assert.equal(node(copy, 'tools/docs-kit/docs-kit.ts', 'lock', 'check'),
-      `docs-kit 0.1.0 lock check\nDOCS-KIT lock: 0 problem(s) for ${lockedFiles(kit).files.length} file(s) of docs-kit 0.1.0`)
+      `docs-kit 0.1.1 lock check\nDOCS-KIT lock: 0 problem(s) for ${lockedFiles(kit).files.length} file(s) of docs-kit 0.1.1`)
   } finally {
     rmSync(copy, { recursive: true, force: true })
   }

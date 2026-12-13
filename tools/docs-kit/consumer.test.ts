@@ -367,9 +367,9 @@ test('issue #312: standard.pythonTests is optional, and given, both lists are gi
       writeFileSync(path.join(root, CONFIG_FILE), configText({ pythonTests }))
       assert.equal(configError(root), `${CONFIG_FILE}: ${message}`, JSON.stringify(pythonTests))
     }
-    // No run entry may start Python: part 1 adds no program.
+    // Python test markers start no program: a python3 run entry still needs an interpreter entry (part 2, issue #315).
     writeFileSync(path.join(root, CONFIG_FILE), configText({ pythonTests: PYTHON, run: [{ program: 'python3', script: 'kit/brain.py' }] }))
-    assert.match(configError(root), /standard\.run allows the program node only, not "python3"/)
+    assert.match(configError(root), /standard\.run names python3, which runs only through an interpreter entry/)
   })
 })
 

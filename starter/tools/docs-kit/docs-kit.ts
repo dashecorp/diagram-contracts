@@ -8,7 +8,8 @@
 //   report                       the six always-on checks, report-only
 //   scope --event <file>         a pull request's declared scope and the decisions log's append-only check
 //   evidence --junit <file>...   every test the docs name passed in node:test JUnit reports
-//   write                        pages the plugin writes whole, then stale generated blocks, written again
+//   write                        pages the plugin writes whole, then stale generated blocks, written again (a block of
+//                                standard.generatedCommands from its command, run by the guide runner's runCommand)
 //   lock print|check|write       the kit's lock and manifest (lock.ts); reads no config and loads no plugin
 //   lock check --vendored        the same check for a vendored copy, which also fails a lock without a commit
 //
@@ -31,11 +32,12 @@ import { evidenceReport, repeatedOption } from './evidence.ts'
 import { freshnessCheck } from './freshness.ts'
 import { frontmatterCheck } from './frontmatter.ts'
 import { generatedBlocksCheck } from './generated-blocks.ts'
+import { runCommand } from './guides.ts'
 import { linksCheck } from './links.ts'
 import { KIT_NAME, KIT_VERSION, lockPrint, lockReport, lockWrite } from './lock.ts'
 import { NO_PLUGIN, type DocsPlugin } from './plugin.ts'
 import { eventReport } from './scope.ts'
-import { docsReport, singleOption, writeWholePages } from './standard.ts'
+import { docsReport, packageScripts, runPlan, singleOption, writeWholePages } from './standard.ts'
 
 const KIT = import.meta.dirname
 const USAGE = [
@@ -111,7 +113,8 @@ const readerOf = (plugin: DocsPlugin): ContractReader => plugin.contractReader ?
 /** `report`: the six always-on checks in the order ci.yml ran them as separate steps, each with its own lines. Each is
  * report-only; the command fails (exit 1) only when a check's page set matches no page. */
 function report(repo: string, plugin: DocsPlugin): number {
-  const checks: DocsCheck[] = [frontmatterCheck, linksCheck, decisionsCheck, generatedBlocksCheck(plugin.generated.source),
+  const commands = new Set(Object.keys(kitConfig(repo).standard?.generatedCommands ?? {}))
+  const checks: DocsCheck[] = [frontmatterCheck, linksCheck, decisionsCheck, generatedBlocksCheck(plugin.generated.source, commands),
     freshnessCheck(readerOf(plugin)), diagramsCheck(readerOf(plugin))]
   let failed = 0
   for (const check of checks) {
@@ -123,13 +126,28 @@ function report(repo: string, plugin: DocsPlugin): number {
 }
 
 /** `write`: the pages the plugin writes whole, then every stale generated block, written again; exit 1 when a block
- * problem is left. */
-function write(repo: string, plugin: DocsPlugin): number {
-  standardSettingsOf(repo)
+ * problem is left. Kit 0.1.1 part 2 (issue #315): a block of `standard.generatedCommands` is written from its command's
+ * output, run first by the guide runner's runCommand with the same plan, limits and environment; a command that is
+ * refused or fails leaves its blocks as they are and the command exits 1. */
+async function write(repo: string, plugin: DocsPlugin): Promise<number> {
+  const settings = standardSettingsOf(repo)
   for (const file of writeWholePages(repo, plugin)) console.log(`Wrote ${file}.`)
+  const generators = new Map(plugin.generated.source.generators)
+  const failed = new Set<string>()
+  for (const [name, { command, timeout }] of Object.entries(settings.generatedCommands ?? {})) {
+    const plan = runPlan(repo, '.', command, packageScripts(repo), settings.run, settings.interpreters ?? {})
+    const ran = 'problem' in plan ? { problem: `refused: ${plan.problem}` } : await runCommand(repo, plan, '.', timeout)
+    if ('problem' in ran) {
+      console.log(`[DOCS-generated] generatedCommands ${name}, "${command}": ${ran.problem}`)
+      failed.add(name)
+    } else if (!generators.has(name)) {
+      const output = ran.stdout.replace(/\r\n/g, '\n').replace(/\n+$/, '')
+      generators.set(name, () => output)
+    }
+  }
   process.exitCode = 0
-  runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, generatedBlocksCheck(plugin.generated.source), ['--write'])
-  return Number(process.exitCode ?? 0)
+  runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, generatedBlocksCheck({ ...plugin.generated.source, generators }, failed), ['--write'])
+  return failed.size ? 1 : Number(process.exitCode ?? 0)
 }
 
 function print(result: Result): number {
@@ -183,7 +201,7 @@ export async function main(args: readonly string[]): Promise<number> {
     return print(docsReport(repo, plugin))
   }
   if (command === 'report') return report(repo, plugin)
-  if (command === 'write') return write(repo, plugin)
+  if (command === 'write') return await write(repo, plugin)
   if (command === 'scope' && option !== undefined) return print(eventReport(repo, plugin, option))
   return print(evidenceReport(repo, plugin, (reports ?? []).map(file => readFileSync(file, 'utf8'))))
 }

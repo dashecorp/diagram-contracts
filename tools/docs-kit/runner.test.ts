@@ -65,10 +65,11 @@ test('issue #300: no settings list, path or run script may name node_modules, .g
       [{ run: [{ program: 'node', script: 'tools' }, { program: 'node', script: 'tools' }] }, 'standard.run lists tools twice; a script listed more than once pins args on every entry'],
       [{ run: [{ program: 'node', script: '../x.mjs' }] }, 'a standard.run script must be a relative file path'],
       [{ run: [{ program: 'node', script: 'tools/*.mjs' }] }, 'a standard.run script must be a relative file path'],
+      // Kit 0.1.1 part 2 (issue #315): python3 only through an interpreter entry, which this config does not have.
       [{ run: [{ program: 'python3', script: 'kit/brain.py' }] },
-        'standard.run allows the program node only, not "python3"; another program waits for the security review S1'],
-      [{ run: [{ program: '/usr/bin/node', script: 'x.mjs' }] },
-        'standard.run allows the program node only, not "/usr/bin/node"; another program waits for the security review S1'],
+        'standard.run names python3, which runs only through an interpreter entry (standard.interpreters.python3); this config has none'],
+      [{ run: [{ program: '/usr/bin/node', script: 'x.mjs' }] }, 'standard.run allows the programs node, python3 only, not "/usr/bin/node"'],
+      [{ run: [{ program: 'python', script: 'x.py' }] }, 'standard.run allows the programs node, python3 only, not "python"'],
       [{ run: [{ program: 'node', script: 'x.mjs', flags: ['-I'] }] }, 'unknown key(s) in a standard.run entry: flags'],
       [{ run: ['node x.mjs'] }, 'a standard.run entry must be an object'],
     ] as const) {

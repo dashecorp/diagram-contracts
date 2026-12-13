@@ -44,17 +44,25 @@ type BlockScan = {
   stale: { name: string; start: number; end: number; expected: string }[]
   /** The prose with every marker and block blanked, for the line-number check. */
   prose: string[]
+  /** Kit 0.1.1 part 2 (issue #315): each block that names a command (one of `commands`) rather than a generator: its
+   * name, the 1-based line of its opening marker and its text between the markers. Not compared here: the guide runner
+   * runs the command in the Tests step and compares its output (guides.ts). */
+  commands: { name: string; start: number; text: string }[]
 }
 
 /** The generated blocks of one page compared with their generators. `cache` keeps one output per generator. A
- * generator that throws is a problem of its block, not a crash, so one bad input does not hide the others. */
-export function scanGeneratedBlocks(repo: string, text: string, { generators }: GeneratorSource, cache = new Map<string, string>()): BlockScan {
+ * generator that throws is a problem of its block, not a crash, so one bad input does not hide the others. A block
+ * whose name is one of `commands` (kit 0.1.1 part 2, issue #315: the names of the config's generatedCommands) and no
+ * generator's is listed in `commands`, not compared; a name that is both is a problem. */
+export function scanGeneratedBlocks(repo: string, text: string, { generators }: GeneratorSource, cache = new Map<string, string>(),
+  commands: ReadonlySet<string> = new Set()): BlockScan {
   const lines = text.split('\n')
   const prose = markdownBody(text)
   const markers = maskCodeSpans(prose.join('\n')).replace(COMMENT, comment =>
     MARKER.test(comment) ? comment : blankComment(comment)).split('\n')
   const problems: BlockScan['problems'] = []
   const stale: BlockScan['stale'] = []
+  const commandBlocks: BlockScan['commands'] = []
   let open: { index: number; name: string } | undefined
   for (const [index, line] of markers.entries()) {
     if (line !== prose[index]) continue
@@ -64,7 +72,9 @@ export function scanGeneratedBlocks(repo: string, text: string, { generators }: 
     if (!closing) {
       if (open) problems.push({ index: open.index, message: `unclosed generated block "${open.name}"` })
       open = { index, name }
-      if (!generators.has(name)) problems.push({ index, message: `unknown generator "${name}"` })
+      if (generators.has(name) && commands.has(name)) {
+        problems.push({ index, message: `"${name}" names both a generator and a command of standard.generatedCommands` })
+      } else if (!generators.has(name) && !commands.has(name)) problems.push({ index, message: `unknown generator "${name}"` })
       continue
     }
     if (open?.name !== name) {
@@ -74,6 +84,10 @@ export function scanGeneratedBlocks(repo: string, text: string, { generators }: 
     const start = open.index
     open = undefined
     prose.fill('', start, index)
+    if (commands.has(name) && !generators.has(name)) {
+      commandBlocks.push({ name, start: start + 1, text: lines.slice(start + 1, index).map(line => line.replace(/\r$/, '')).join('\n') })
+      continue
+    }
     const generate = generators.get(name)
     if (!generate) continue
     let expected = cache.get(name)
@@ -90,10 +104,12 @@ export function scanGeneratedBlocks(repo: string, text: string, { generators }: 
     if (actual !== expected) stale.push({ name, start: start + 1, end: index, expected })
   }
   if (open) problems.push({ index: open.index, message: `unclosed generated block "${open.name}"` })
-  return { problems, stale, prose }
+  return { problems, stale, prose, commands: commandBlocks }
 }
 
-export function checkGeneratedBlocks(repo: string, source: GeneratorSource, write = false): string[] {
+/** The generated-blocks check on the page set; with `write`, stale blocks are written again first. Blocks of
+ * `commands` (kit 0.1.1 part 2, issue #315) are known but neither compared nor written: the Tests step compares them. */
+export function checkGeneratedBlocks(repo: string, source: GeneratorSource, write = false, commands: ReadonlySet<string> = new Set()): string[] {
   const problems: string[] = []
   const cache = new Map<string, string>()
   let edited = false
@@ -101,7 +117,7 @@ export function checkGeneratedBlocks(repo: string, source: GeneratorSource, writ
     const file = path.join(repo, page)
     const text = readFileSync(file, 'utf8')
     const lines = text.split('\n')
-    const scan = scanGeneratedBlocks(repo, text, source, cache)
+    const scan = scanGeneratedBlocks(repo, text, source, cache, commands)
     const findings = scan.problems.map(({ index, message }) => ({ index, rule: BLOCK_RULE, message }))
     const edits: { start: number; end: number; content: string[] }[] = []
     for (const { name, start, end, expected } of scan.stale) {
@@ -125,13 +141,14 @@ export function checkGeneratedBlocks(repo: string, source: GeneratorSource, writ
     }
   }
   // A block can change the line numbers of later findings.
-  return edited ? checkGeneratedBlocks(repo, source) : problems
+  return edited ? checkGeneratedBlocks(repo, source, false, commands) : problems
 }
 
-/** The check as a command with a repository's generators (its entry runs it with runDocsCheck). */
-export function generatedBlocksCheck(source: GeneratorSource): DocsCheck {
+/** The check as a command with a repository's generators (its entry runs it with runDocsCheck), and the names of
+ * blocks a command generates, which it leaves to the Tests step. */
+export function generatedBlocksCheck(source: GeneratorSource, commands: ReadonlySet<string> = new Set()): DocsCheck {
   return {
     label: 'BLOCKS', summary: 'problem(s)', pages: repo => docsPages(repo),
-    writable: true, check: (repo, write) => checkGeneratedBlocks(repo, source, write),
+    writable: true, check: (repo, write) => checkGeneratedBlocks(repo, source, write, commands),
   }
 }
