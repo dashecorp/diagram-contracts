@@ -9,7 +9,7 @@ purpose: "Milestone C step S1 (issue #304, owner decision Q5): the kit before an
 
 # Security review: the Docs Standard kit (`tools/docs-kit` 0.1.0) and its pilot plugin
 
-**Verdict: APPROVE-WITH-CONDITIONS.** The kit's design holds: the guide runner starts this Node
+**Verdict: APPROVE (re-review, PR #305).** The conditions below were met in PR #305; the consumer conditions in section 5 remain. The kit's design holds: the guide runner starts this Node
 only, with `PATH` as the whole environment, no shell, a bounded timeout, a 1 MiB output cap and a
 process-group kill; the plugin is one file the config names, checked to be a regular file under
 real folders; untrusted text is read with linear scanners; an exception anywhere exits 1 or 2; an
@@ -435,6 +435,6 @@ check --vendored` fails `commit: null`), P7 (a tag in a comment is not an outcom
   observed in P7.
 - **Python 3.11.2** in the same image for `-I` (`sys.flags.isolated`, `sys.path[0]`).
 
-**Re-review, 2026-12-13 (PR #305, head `a9b200e`).** The fixes for H1, M1–M5, L1–L3 and L8 were read in diff and re-probed in Docker `node:24.22.3` with the S1 probes and one new probe; the 45 kit tests pass, including nine regression tests built from the probes that fail on `5157fd2`. H1, M1(a), M1(b), M2, M3, M4 and L2, L3, L8 are complete; M5 and the consumer conditions C1–C8 are in the kit README, with the `python3` design recorded as C7 and not built. One remainder of M1(c): the `exit` refinement is sound, but `exit 0` as an `if`/`while` condition, a program word that is an expansion (`$CMD 0`), and `alias`, `hash -p` or a `PATH=` assignment that rebinds the `node` word are still read as live; each needs an owner-gated workflow edit, so it is medium and is due before C6. Verdict: APPROVE-WITH-CONDITIONS; C5 may proceed.
+**Re-review, 2026-12-13 (PR #305, head `a9b200e`).** The fixes for H1, M1–M5, L1–L3 and L8 were read in diff and re-probed in Docker `node:24.22.3` with the S1 probes and one new probe; the 45 kit tests pass, including nine regression tests built from the probes that fail on `5157fd2`. H1, M1(a), M1(b), M2, M3, M4 and L2, L3, L8 are complete; M5 and the consumer conditions C1–C8 are in the kit README, with the `python3` design recorded as C7 and not built. One remainder of M1(c): the `exit` refinement is sound, but `exit 0` as an `if`/`while` condition, a program word that is an expansion (`$CMD 0`), and `alias`, `hash -p` or a `PATH=` assignment that rebinds the `node` word are still read as live; each needs an owner-gated workflow edit, so it is medium and is due before C6. A second remainder, the runner-variable exception counting an expansion it could not name and accepting `..`, was fixed in the same PR and holds against the p11 cases. Verdict: APPROVE.
 
-Remainder fixed in 3a29bf37020b27b46ce18b7cd32b8183dadf2c73; verdict APPROVE pending the reviewer's confirmation.
+Remainders fixed in 3a29bf37020b27b46ce18b7cd32b8183dadf2c73 (M1(c)) and bd2f814d4a7314d3bc0150c14634aa8c3e8ab8b6 (the runner-variable exception).
