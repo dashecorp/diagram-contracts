@@ -1,7 +1,7 @@
-// Docs kit 0.1.1 part 1 (issue #312): what a consumer such as brain-standard-source needs to bring its README and spec
-// to `current`. verified-by markers on guide pages; markers naming a Python unittest test, checked as text and proven
-// by the JUnit report its own runner writes; fields for nested pages in the fields file; and several exact argument
-// sets for one allowlisted script. Each new path with its refusals.
+// Docs kit 0.1.1 part 1 (issue #312): what a consumer such as the Brain Standard's source repository needs to bring
+// its README and spec to `current`. verified-by markers on guide pages; markers naming a Python unittest test, checked
+// as text and proven by the JUnit report its own runner writes; fields for nested pages in the fields file; and several
+// exact argument sets for one allowlisted script. Each new path with its refusals.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,7 +49,7 @@ const PYTHON = { roots: ['kit'], files: ['test_*.py'] }
 const configText = (standard: Record<string, unknown>, include = ['docs/**/*.md', 'README.md']) =>
   JSON.stringify({ version: 1, pages: { include }, standard: { ...STANDARD, ...standard } })
 
-/** A unittest module as brain-standard-source writes one, with the forms the reader must tell apart. */
+/** A unittest module as the Brain Standard's source repository writes one, with the forms the reader must tell apart. */
 const PYTHON_TESTS = [
   'import unittest',
   '',
@@ -307,7 +307,8 @@ test('issue #312: a Python marker on a page names a test the file defines; the c
 })
 
 test('issue #312: evidence matches a Python test by file, class and method in the report its unittest runner writes', () => {
-  // The dialect of brain-standard-source's tools/python_junit.py: name is the method, classname the class, file the module.
+  // The dialect of the Brain Standard's source repository's tools/python_junit.py: name is the method, classname the
+  // class, file the module.
   const report = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<testsuites>',

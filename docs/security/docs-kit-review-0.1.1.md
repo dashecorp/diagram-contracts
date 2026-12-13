@@ -29,8 +29,8 @@ own pull request. The owner decides; this is a recommendation.
 
 Written 2026-12-13 by a reviewer that did not write the kit (Claude Fable 5.1, `claude-fable-5-1`, a model other
 than the author's, as C8 asks). Read: dashecorp/diagram-contracts#316, head `ad74ea0371a29065d31599a56a126ed6c2b8aa5e`
-(issue #315, umbrella #311), with part 1 (#313, merged at `256331f`) in scope; and the consumer
-dashecorp/brain-standard-source at `main` = `1985d1d` (its `docs.yml`, `docs-kit.config.json`, `tools/python_junit.py`,
+(issue #315, umbrella #311), with part 1 (#313, merged at `256331f`) in scope; and the consumer,
+the Brain Standard's source repository (its `docs.yml`, `docs-kit.config.json`, `tools/python_junit.py`,
 `tools/docs-guides.test.ts`, `kit/brain.py`'s surface). Probes ran in Docker with `--network none`: `node:24.22.3` for
 the kit's tests and the `ci.yml` check job, and an `ubuntu:24.04` image with apt's `python3` (3.12.3,
 `/usr/bin/python3` → `/usr/bin/python3.12`, root, `0755`) plus the same Node binary, as uid 1000, for every real run.
@@ -299,7 +299,7 @@ C1 to C8 of the S1 review stand. Changed or added:
 - dashecorp/diagram-contracts at `ad74ea0` (PR #316): `tools/docs-kit/*`, `docs/security/docs-kit-review.md`,
   `docs/security/docs-kit-review-0.1.1-changes.md`, `docs/decisions-log.md` D78 to D80, `.github/workflows/ci.yml`,
   `docs-kit.config.json`; `256331f` (part 1, PR #313) and `881ed6e` (0.1.0 as reviewed) for the comparisons.
-- dashecorp/brain-standard-source at `1985d1d`: `.github/workflows/docs.yml`, `docs-kit.config.json`,
+- the Brain Standard's source repository: `.github/workflows/docs.yml`, `docs-kit.config.json`,
   `tools/python_junit.py`, `tools/docs-guides.test.ts`, `tools/docs-fields.json`, `kit/brain.py` (its argument surface).
 - Docker `node:24.22.3`; `ubuntu:24.04` with apt `python3` 3.12.3 and `git`; Python's documented `-I` semantics
   observed through `sys.flags` and `sys.path`; Node's `child_process` `close` semantics observed in probe D.
