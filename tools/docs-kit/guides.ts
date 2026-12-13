@@ -62,6 +62,15 @@ function runProcess(file: string, cwd: string, args: string[], env: Record<strin
     let timedOut = false
     let overflow = false
     let aborted = false
+    let settled = false
+    let exited: { code: number | null; signal: string | null } = { code: null, signal: null }
+    let grace: ReturnType<typeof setTimeout> | undefined
+    const settle = (code: number | null, killedBy: string | null) => {
+      if (settled) return
+      settled = true
+      done()
+      resolve({ code, signal: killedBy, stdout: text(stdout), stderr: text(stderr), timedOut, overflow, aborted })
+    }
     const kill = () => {
       try {
         if (child.pid !== undefined && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
@@ -69,6 +78,13 @@ function runProcess(file: string, cwd: string, args: string[], env: Record<strin
       } catch {
         child.kill('SIGKILL')
       }
+      // Security re-review of kit 0.1.1 (finding L2): a process that left the group (setsid) may hold the pipes open
+      // after the kill, so `close` would wait for it. After a short grace the runner stops reading and settles.
+      grace ??= setTimeout(() => {
+        child.stdout.destroy()
+        child.stderr.destroy()
+        settle(exited.code, exited.signal ?? 'SIGKILL')
+      }, KILL_GRACE_MS)
     }
     const timer = setTimeout(() => {
       timedOut = true
@@ -91,20 +107,26 @@ function runProcess(file: string, cwd: string, args: string[], env: Record<strin
     }
     child.stdout.on('data', collect(stdout))
     child.stderr.on('data', collect(stderr))
-    const done = () => {
+    function done() {
       clearTimeout(timer)
+      if (grace !== undefined) clearTimeout(grace)
       signal?.removeEventListener('abort', abort)
     }
     child.on('error', error => {
+      if (settled) return
+      settled = true
       done()
       reject(error)
     })
-    child.on('close', (code, killedBy) => {
-      done()
-      resolve({ code, signal: killedBy, stdout: text(stdout), stderr: text(stderr), timedOut, overflow, aborted })
+    child.on('exit', (code, killedBy) => {
+      exited = { code, signal: killedBy }
     })
+    child.on('close', (code, killedBy) => settle(code, killedBy))
   })
 }
+
+/** How long the runner waits for a killed step's pipes to close before it stops reading them. */
+export const KILL_GRACE_MS = 500
 
 const normalize = (text: string) => text.replace(/\r\n/g, '\n').replace(/\n+$/, '')
 const excerpt = (text: string) => {
@@ -159,7 +181,8 @@ export async function runGuideStep(repo: string, plugin: DocsPlugin, step: Guide
     const plan = runPlan(repo, step.cwd, text, scripts, settings.run, settings.interpreters ?? {})
     if ('problem' in plan) return `line ${line}, "${text}": refused: ${plan.problem}`
     if (signal?.aborted) return `line ${line}, "${text}": not started, the test was stopped`
-    const ran = await runCommand(repo, plan, step.cwd, step.timeout, signal)
+    const ran = step.role === 'generated' ? await blockCommand(repo, plan, step.cwd, step.timeout, signal)
+      : await runCommand(repo, plan, step.cwd, step.timeout, signal)
     if ('problem' in ran) return `line ${line}, "${text}": ${ran.problem}`
     printed += ran.stdout
   }
@@ -173,6 +196,33 @@ export async function runGuideStep(repo: string, plugin: DocsPlugin, step: Guide
 
 /** What the runner started for one plan: its standard output when it exited 0, or why it was refused or failed. */
 export type CommandResult = { stdout: string } | { problem: string }
+
+/** Security re-review of kit 0.1.1 (finding L1): the most commands the guide runner starts for generated blocks in one
+ * repository in one test run. Each distinct command (its program, arguments, directory and timeout) runs once and its
+ * result serves every block that names it, so the cap counts distinct commands, which the config's gated
+ * generatedCommands entries bound. */
+export const MAX_COMMAND_RUNS = 20
+const blockRuns = new Map<string, Promise<CommandResult>>()
+const blockRunCounts = new Map<string, number>()
+
+/** A generated block's command: run once per test run with runCommand, and the same result for every later block that
+ * names the same plan. A run stopped with its test is not kept, so the next block runs it again. */
+function blockCommand(repo: string, plan: RunPlan, cwd: string, timeout: number, signal: AbortSignal | undefined): Promise<CommandResult> {
+  const key = JSON.stringify([repo, cwd, plan.program ?? 'node', plan.args, timeout])
+  const known = blockRuns.get(key)
+  if (known) return known
+  const count = blockRunCounts.get(repo) ?? 0
+  if (count >= MAX_COMMAND_RUNS) {
+    return Promise.resolve({ problem: `refused: the guide runner starts at most ${MAX_COMMAND_RUNS} commands for generated blocks in one run` })
+  }
+  blockRunCounts.set(repo, count + 1)
+  const result = runCommand(repo, plan, cwd, timeout, signal).then(ran => {
+    if ('problem' in ran && ran.problem.startsWith('stopped with the test')) blockRuns.delete(key)
+    return ran
+  })
+  blockRuns.set(key, result)
+  return result
+}
 
 /** Why a finished run failed (stopped, too slow, too much output, a non-zero exit), or undefined. */
 function ranProblem(ran: Ran, timeout: number, label = ''): string | undefined {

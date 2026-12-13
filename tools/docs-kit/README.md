@@ -40,7 +40,7 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
 | `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code | 1 when a block problem is left or a command is refused or fails |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
-| `evidence --junit <file>...` | every test a current decision names, every guide step, every `verified-by` marker (on references and guides) and the plugin's proven tests passed in the JUnit reports given (node:test's, or a runner that writes its dialect: Markers, below) | 1 on any problem or an empty report |
+| `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker (on references and guides) and the plugin's proven tests passed in the JUnit reports given: `--junit` for node:test's, which vouch only for Node tests, `--junit-python` for the Python runner's, which vouch only for the Python tests `pythonTests` allows (Markers, below) | 1 on any problem, a case on the wrong side, or an empty report |
 
 Each command prints `docs-kit 0.1.1 <command>` first and ends with a count line. Exit 2 is misuse: unknown
 arguments, no config file, or a config or plugin the kit refuses (the message goes to stderr).
@@ -149,14 +149,24 @@ text a command prints, a `generatedCommands` entry (kit 0.1.1):
     path must be the path the line names, with no link on the way, under a run root. The environment is `PATH`, plus
     `HOME` and `TMPDIR` set to a new empty folder that is removed after the run. No `PYTHON*` variable and nothing
     else of the test's environment passes. One exception comes from Node: while a test run collects coverage, Node
-    adds `NODE_V8_COVERAGE` to every child's environment, `node` steps included. The timeout, the process-group kill and the 1 MiB output cap are this
-    Node's. A failure names the real path and the version.
+    adds `NODE_V8_COVERAGE` to every child's environment, `node` steps included. The timeout, the process-group kill
+    and the 1 MiB output cap are this Node's. After a kill the runner waits at most half a second for the output
+    pipes, so a process that left the group cannot hold the step open. A failure names the real path and the version.
+  - The cleaned environment is hygiene, not a boundary. It keeps Python's behaviour from being steered (`PYTHON*`
+    variables, the user site, a startup file). It does not hide the parent's environment: a child of the same user can
+    read `/proc/<ppid>/environ`, and `NODE_V8_COVERAGE` reaches it as above. Secrecy rests on the job carrying no
+    secret (C2).
+  - The kit runs interpreters on POSIX runners only (Linux; `ubuntu-24.04` as tested). On Windows the ownership and
+    write-bit checks are skipped, so a consumer enables `interpreters` only on a Linux runner (C11).
   - `generatedCommands` (optional, kit 0.1.1; none when absent): generated blocks whose text a command prints, by name,
     `{ "command": "<run line>", "timeout": <seconds, 1 to 120, default 60> }`. A block `<!-- generated:<name> -->` …
     `<!-- /generated:<name> -->` names one, as it names a plugin generator. A name may not be both. The command is
     one run line, run from the repository root with the plan, runner, limits and environment of a guide's `doc:run`
     line. `check` never runs it: it plans the command, fails a block whose command the runner would refuse, and allows
-    at most 20 such blocks on a page. The Tests step runs it: each block is a step of the guide runner, titled
+    at most 20 such blocks on a page. Each block counts its command's timeout in the page's 600 s budget, with the
+    page's `doc:run` blocks. In the Tests step each distinct command (its program, arguments, directory and timeout)
+    runs once, and its output serves every block that names it. The runner starts at most 20 such commands in one run.
+    A script is written in one spelling, with no `./`, `//` or `.` segment, for `node` and `python3` alike. The Tests step runs it: each block is a step of the guide runner, titled
     `<page> generated block <n> (<name>)`, which passes only when the command exits 0 within its timeout and under the
     output cap and prints the block's text (line endings and trailing newlines aside). `evidence` requires each one
     passed, as it does a guide step. `write` runs each command once and writes its blocks; a refused or failed command
@@ -212,7 +222,11 @@ For a Python test, `evidence` reads a JUnit report in node:test's dialect: one `
 method), `classname` (the class) and `file` (the module's path from the repository root), empty when passed,
 `<skipped>` when skipped and `<failure>` otherwise. A test case of a `.py` file with a `classname` is keyed
 `<file> > <classname>.<name>`, the form the marker names. The repository's own runner writes that report in its test
-step; pass it to `evidence` with a second `--junit`.
+step; pass it to `evidence` with `--junit-python`, never `--junit`. Each report vouches only for its own runner's
+tests. A case of a `.py` file in a `--junit` report is refused. So is any case in a `--junit-python` report that is not
+a `.py` file with a `classname` whose `<file> > <Class>.<method>` `pythonTests` allows. A refused case counts for
+nothing and fails the run, so a Python test that writes into its report cannot vouch for a Node test (security
+re-review of kit 0.1.1, finding H1).
 
 ## The guide runner
 
@@ -339,7 +353,7 @@ gated workflow edit.
       test -z "$status"
       ```
 
-   6. `evidence --junit <file>`, once per report: `--junit <node report> --junit <python report>` reads both.
+   6. `evidence`, once per report: `--junit <node report> --junit-python <python report>` reads both.
 7. **Keep the licence.** The copy keeps `LICENSE`.
 
 ## Consumer conditions
@@ -387,10 +401,23 @@ these conditions for every repository that vendors it. The owner checks them in 
   script's real path under a run root, the config rules for `interpreters`, `run` and `generatedCommands`, command
   blocks that run in the Tests step and never in `check`, `write` running commands, the `scope` lines, and the tests
   and their skips.
-- **C9. Python test markers** (added with kit 0.1.1 part 1, not by S1). A consumer that names Python tests sets
-  `pythonTests` to the folders and file name patterns of its own tests and nothing wider, runs those tests in its test
-  step with a runner that writes the JUnit dialect of Markers (above) to a file outside the checkout, and passes that
-  file to `evidence` beside the node:test report, after the clean-checkout proof.
+- **C9. Python test markers and the Python report** (added with kit 0.1.1 part 1; amended by the re-review of kit
+  0.1.1, `docs/security/docs-kit-review-0.1.1.md` in dashecorp/diagram-contracts). A consumer that names Python tests
+  sets `pythonTests` to the folders and file name patterns of its own tests and nothing wider. It runs those tests in
+  its test step with a runner that writes the JUnit dialect of Markers (above) to a file outside the checkout. After
+  the clean-checkout proof it passes that file to `evidence` with `--junit-python`, never `--junit`. Kit 0.1.1 meets
+  the rest of this condition itself: `evidence` refuses a case on the wrong side (H1). A consumer on an older kit
+  instead refuses, in the step that writes the Python report, any case that names a file not ending in `.py`.
+- **C10. Evidence-writing code** (new with the re-review). `tools/python_junit.py`, `kit/test_*.py`, `kit/brain.py`
+  and any script a run entry or command names are reviewed as code that can write the run's evidence. Every report
+  lives in `$RUNNER_TEMP`, which the same user owns, so a daemon left behind by such code can rewrite either report.
+  The owner either accepts that `evidence` is a tripwire against a hostile Python edit in this consumer, or runs the
+  Python tests in a job of their own. The choice is recorded in the C7 pull request.
+- **C11. POSIX only** (new). A consumer enables `standard.interpreters` only on a Linux runner (`ubuntu-24.04`),
+  where the ownership and write-bit checks run.
+- **C12. Re-pin** (new). The consumer re-pins to a kit commit at or after the one that lands H1's fix, or carries
+  C9's guard until it does. Kit 0.1.1 lands that fix (`--junit-python`), so a consumer on it meets C12 by passing its
+  Python report with `--junit-python`.
 
 ### A program other than `node`: the `python3` design (condition C7)
 

@@ -809,6 +809,8 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
     const [script, ...args] = rest[0] === NODE_FLAG ? rest.slice(1) : rest
     if (script === undefined) return { problem: 'node runs a script: node <path> [arguments]' }
     if (script.startsWith('-')) return { problem: `node takes no option before its script (${script}); the runner adds ${NODE_FLAG}` }
+    const spelling = oneSpelling('node', script)
+    if (spelling) return { problem: spelling }
     const target = posix.join(cwd, script)
     if (posix.isAbsolute(script) || !normalPath(target) || script.split('/').includes('..')) {
       return { problem: `node runs a script inside the repository, named relative to the block's directory, not ${script}` }
@@ -858,6 +860,14 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
   return { problem: `${program} may appear only in a doc:ci block, which CI matches and never runs; a run line is node <script> or npm run <script>` }
 }
 
+/** Security re-review of kit 0.1.1 (finding L5): why a script is not written in its one spelling (no `./`, no `//`, no
+ * `.` segment), or undefined, so every log line names the script as the allowlist does. */
+function oneSpelling(program: string, script: string): string | undefined {
+  // An absolute path is refused by the inside-the-repository rule, which names it so.
+  return !script.startsWith('/') && script.split('/').some(segment => segment === '' || segment === '.')
+    ? `${program} names its script in one spelling, with no ./, // or . segment: ${script}` : undefined
+}
+
 /** What the runner starts for one run line: this Node with `args`, or (kit 0.1.1 part 2, issue #315) with `program`
  * `python3`, the interpreter of `standard.interpreters.python3` with `args`, which start with INTERPRETER_FLAGS. */
 export type RunPlan = { args: string[]; program?: 'python3' }
@@ -878,6 +888,8 @@ function pythonPlan(repo: string, cwd: string, rest: readonly string[], run: rea
   const [script, ...args] = rest.slice(at)
   if (script === undefined) return { problem: 'python3 runs a script: python3 <path> [arguments]' }
   if (script.startsWith('-')) return { problem: `python3 takes no option before its script but ${INTERPRETER_FLAGS.join(' and ')} (${script}); the runner adds ${INTERPRETER_FLAGS.join(' ')}` }
+  const spelling = oneSpelling('python3', script)
+  if (spelling) return { problem: spelling }
   const target = posix.join(cwd, script)
   if (posix.isAbsolute(script) || !normalPath(target) || script.split('/').includes('..')) {
     return { problem: `python3 runs a script inside the repository, named relative to the block's directory, not ${script}` }
@@ -1609,12 +1621,14 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
     const kind = page.fields?.get('kind')?.value ?? ''
     const live = ['draft', 'current'].includes(status?.value ?? '')
     let record = new Set<number>()
+    let runSeconds = 0
     if ((kind === 'guide' || kind === 'reference') && live) {
       // A generated reference's page is its generator's output: its blocks are read, but not held to tagging.
       const handWritten = kind === 'guide' || !page.fields?.get('generated_by')?.value
       const held = handWritten ? status?.value ?? '' : 'draft'
       const guide = readGuideWith(std, file, text, held, kind)
       record = recordLines(file, guide.steps)
+      runSeconds = guide.steps.filter(step => step.role === 'run').reduce((sum, step) => sum + step.timeout * step.commands.length, 0)
       for (const { line, message } of guide.findings) report('DOCS-guide', line, message)
       // Kit 0.1.1 part 1 (issue #312): a guide's verified-by markers are read and held as a reference's are; a guide
       // need not mark every block, so only a current reference is held to that.
@@ -1631,6 +1645,13 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
           ? `a ${status?.value || 'page without a status'} reference is a record: its blocks take no doc: role`
           : `only a guide's or a reference's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
       }
+    }
+    // Security re-review of kit 0.1.1 (finding L1): the command blocks of a page count in its budget, with its doc:run
+    // blocks, each block its command's timeout.
+    const commandSeconds = pageCommands.reduce((sum, { name }) => sum + (commands[name]?.timeout ?? 0), 0)
+    if (commandSeconds && runSeconds + commandSeconds > MAX_PAGE_SECONDS) {
+      report('DOCS-blocks', pageCommands[0]?.start ?? 1, `the doc:run blocks and the generated blocks of standard.generatedCommands of a page may take at most ` +
+        `${MAX_PAGE_SECONDS} s together (each block its timeout); this page's take ${runSeconds + commandSeconds} s`)
     }
     if (status?.value !== 'current') continue
     current.push(file)

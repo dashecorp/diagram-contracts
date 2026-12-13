@@ -10,9 +10,9 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { CONFIG_FILE, DEFAULT_STANDARD, INTERPRETER_FLAGS, kitConfig } from './config.ts'
-import { evidenceReport } from './evidence.ts'
+import { evidenceReport, reportOptions } from './evidence.ts'
 import { checkGeneratedBlocks } from './generated-blocks.ts'
-import { interpreterCheck, interpreterEnvironment, interpreterScriptProblem, runCommand, runGuideStep } from './guides.ts'
+import { interpreterCheck, interpreterEnvironment, interpreterScriptProblem, MAX_COMMAND_RUNS, runCommand, runGuideStep } from './guides.ts'
 import { NO_PLUGIN, type DocsPlugin } from './plugin.ts'
 import { programsReport } from './scope.ts'
 import { checkDocsStandard, guideSteps, runPlan, standardOf, type GuideStep } from './standard.ts'
@@ -425,5 +425,139 @@ test('issue #315: a real python3 runs an allowlisted script isolated, with -I -B
       `line 2, "python3 kit/probe.py one": refused: the interpreter ${entry.realPath} prints "${entry.version}" for --version, not "Python 0.0.1"`)
     // -B: no bytecode was written into the checkout.
     assert.equal(existsSync(path.join(root, 'kit/__pycache__')), false)
+  })
+})
+
+// Fixes of the security re-review of kit 0.1.1 (docs/security/docs-kit-review-0.1.1.md).
+const CLAIMS = {
+  [CONFIG_FILE]: config({ testRoots: ['checks'], guideRunner: 'checks/guides.test.ts', run: [],
+    pythonTests: { roots: ['kit'], files: ['test_*.py'] } }),
+  'checks/kept.test.ts': "import test from 'node:test'\ntest('it holds', () => { throw new Error('never passes') })\n",
+  'kit/test_brain.py': 'import unittest\n\n\nclass BrainTest(unittest.TestCase):\n    def test_kept(self):\n        pass\n',
+  'docs/claims.md': page({ title: 'Claims', kind: 'reference', status: 'draft', owner: 'lead', describes: '[kit]' },
+    '# Claims\n\nThe kit refuses every path outside the repository. <!-- verified-by: checks/kept.test.ts > it holds -->\n\n' +
+    'The brain keeps its records. <!-- verified-by: kit/test_brain.py > BrainTest.test_kept -->'),
+}
+const testcase = (name: string, file: string, classname = '') => `<testcase name="${name}"${classname ? ` classname="${classname}"` : ''} file="${file}"/>`
+const PYTHON_CASE = testcase('test_kept', 'kit/test_brain.py', 'BrainTest')
+const FORGED_NODE_CASE = testcase('it holds', 'checks/kept.test.ts', 'X')
+
+test('issue #315 (re-review H1): a Python report cannot vouch for a Node test, nor a node:test report for a Python test', async () => {
+  await withFolder(CLAIMS, root => {
+    const shown = (node: string[], python: string[]) => evidenceReport(root, NO_PLUGIN, node, python)
+    // The forge: the Python runner's report also holds a passing case for a Node test the run never passed.
+    const forged = `<testsuites>${PYTHON_CASE}${FORGED_NODE_CASE}</testsuites>`
+    const empty = '<testsuites></testsuites>'
+    assert.deepEqual(shown([empty], [forged]), { exitCode: 1, lines: [
+      'DOCS evidence: --junit-python report 1: a Python report vouches only for Python tests, not checks/kept.test.ts > it holds',
+      'DOCS docs/claims.md:11: a verified-by marker names a test this run\'s report does not hold (not run, renamed, or a test with subtests): checks/kept.test.ts > it holds',
+      'DOCS evidence: 2 problem(s) for 0 named test(s), 0 guide step(s) and 2 verified-by marker(s) in 1 reported test case(s)',
+    ] })
+    // Passed as a node:test report instead, the same file is refused for its Python case.
+    const asNode = shown([forged], [])
+    assert.equal(asNode.lines[0], 'DOCS evidence: --junit report 1: a node:test report vouches only for Node tests, not the Python test ' +
+      'kit/test_brain.py > BrainTest.test_kept; pass the Python runner\'s report with --junit-python')
+    assert.equal(asNode.exitCode, 1)
+    // A Python case outside standard.pythonTests, or without its class, is refused too.
+    assert.match(shown([], [`<testsuites>${testcase('test_x', 'tools/test_x.py', 'X')}</testsuites>`]).lines[0] ?? '',
+      /^DOCS evidence: --junit-python report 1: a Python report vouches only for a test standard\.pythonTests allows, as <file> > <Class>\.<method>: tools\/test_x\.py > X\.test_x \(a Python test file lies under kit\/ /)
+    assert.match(shown([], [`<testsuites>${testcase('test_kept', 'kit/test_brain.py')}</testsuites>`]).lines[0] ?? '',
+      /^DOCS evidence: --junit-python report 1: a Python report vouches only for a test standard\.pythonTests allows/)
+    // Each report on its own side: both markers proven.
+    assert.deepEqual(shown([`<testsuites>${testcase('it holds', 'checks/kept.test.ts')}</testsuites>`], [`<testsuites>${PYTHON_CASE}</testsuites>`]),
+      { exitCode: 0, lines: ['DOCS evidence: 0 problem(s) for 0 named test(s), 0 guide step(s) and 2 verified-by marker(s) in 2 reported test case(s)'] })
+  })
+})
+
+test('issue #315 (re-review H1): the evidence command takes --junit and --junit-python, each with one file', () => {
+  const exitCode = process.exitCode
+  const log = console.log
+  console.log = () => {}
+  try {
+    assert.deepEqual(reportOptions('usage', ['--junit', 'a.xml', '--junit-python', 'p.xml', '--junit', 'b.xml']), { node: ['a.xml', 'b.xml'], python: ['p.xml'] })
+    assert.deepEqual(reportOptions('usage', ['--junit-python', 'p.xml']), { node: [], python: ['p.xml'] })
+    for (const args of [[], ['--junit'], ['--junit-python', ''], ['--junit', 'a.xml', 'b.xml'], ['--python', 'p.xml']]) {
+      process.exitCode = 0
+      assert.equal(reportOptions('usage', args), undefined, args.join(' '))
+      assert.equal(process.exitCode, 2)
+    }
+  } finally {
+    console.log = log
+    process.exitCode = exitCode
+  }
+})
+
+test('issue #315 (re-review H1): end to end, the kit command refuses a forged case in the Python report', async () => {
+  await withFolder(CLAIMS, root => {
+    writeFileSync(path.join(root, 'node.xml'), `<testsuites>${testcase('other', 'checks/kept.test.ts')}</testsuites>`)
+    writeFileSync(path.join(root, 'python.xml'), `<testsuites>${PYTHON_CASE}${FORGED_NODE_CASE}</testsuites>`)
+    const ran = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(KIT, 'docs-kit.ts'), 'evidence',
+      '--junit', 'node.xml', '--junit-python', 'python.xml'], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
+    assert.equal(ran.status, 1)
+    assert.match(String(ran.stdout), /a Python report vouches only for Python tests, not checks\/kept\.test\.ts > it holds/)
+  })
+})
+
+test('issue #315 (re-review L1): command blocks count in the page budget, run once per command, and at most 20 commands run', async () => {
+  const blocks = (count: number, name: string) => Array.from({ length: count }, () => `<!-- generated:${name} -->\nx\n<!-- /generated:${name} -->`).join('\n\n')
+  const files = (count: number, timeout: number) => ({
+    [CONFIG_FILE]: config({ run: [{ program: 'node', script: 'bin/count.mjs' }], generatedCommands: { count: { command: 'node bin/count.mjs', timeout } } }),
+    'bin/count.mjs': "import { appendFileSync } from 'node:fs'\nappendFileSync('runs.txt', 'ran\\n')\nconsole.log('x')\n",
+    'docs/blocks.md': page({ title: 'Blocks', kind: 'reference', status: 'draft', owner: 'lead', describes: '[bin]' }, `# Blocks\n\n${blocks(count, 'count')}`),
+  })
+  const budget = (root: string) => checkDocsStandard(root, NO_PLUGIN).violations.filter(({ message }) => message.includes('at most 600 s')).map(({ message }) => message)
+  await withFolder(files(5, 120), root => assert.deepEqual(budget(root), []))
+  await withFolder(files(6, 120), root => assert.deepEqual(budget(root), [
+    'the doc:run blocks and the generated blocks of standard.generatedCommands of a page may take at most 600 s together (each block its timeout); this page\'s take 720 s',
+  ]))
+  // Five blocks of one command: five passing steps, one run.
+  await withFolder(files(5, 30), async root => {
+    const steps = guideSteps(root, NO_PLUGIN).filter(step => step.role === 'generated')
+    assert.equal(steps.length, 5)
+    for (const step of steps) assert.equal(await runGuideStep(root, NO_PLUGIN, step), undefined)
+    assert.equal(readFileSync(path.join(root, 'runs.txt'), 'utf8'), 'ran\n')
+  })
+  // Twenty-one distinct commands: the twenty-first is refused.
+  const names = Array.from({ length: MAX_COMMAND_RUNS + 1 }, (_, index) => String(index + 1))
+  await withFolder({
+    [CONFIG_FILE]: config({ run: names.map(name => ({ program: 'node', script: 'bin/echo.mjs', args: [name] })),
+      generatedCommands: Object.fromEntries(names.map(name => [`c${name}`, { command: `node bin/echo.mjs ${name}` }])) }),
+    'bin/echo.mjs': 'console.log(process.argv[2])\n',
+  }, async root => {
+    const results: (string | undefined)[] = []
+    for (const name of names) {
+      results.push(await runGuideStep(root, NO_PLUGIN, { doc: 'docs/x.md', line: 1, title: name, role: 'generated', cwd: '.', timeout: 20,
+        commands: [{ line: 1, text: '' }], generated: { name: `c${name}`, text: name } }))
+    }
+    assert.deepEqual(results.slice(0, MAX_COMMAND_RUNS), names.slice(0, MAX_COMMAND_RUNS).map(() => undefined))
+    assert.equal(results[MAX_COMMAND_RUNS], `line 1, "node bin/echo.mjs 21": refused: the guide runner starts at most ${MAX_COMMAND_RUNS} commands for generated blocks in one run`)
+  })
+})
+
+test('issue #315 (re-review L2): a step whose grandchild left the group and holds its output still ends at its timeout', { skip: process.platform !== 'linux' }, async () => {
+  await withFolder({
+    [CONFIG_FILE]: config({ run: [{ program: 'node', script: 'bin/orphan.mjs' }] }),
+    // The grandchild starts a session of its own (setsid), keeps the step's stdout and outlives the kill.
+    'bin/orphan.mjs': "import { spawn } from 'node:child_process'\nspawn('sleep', ['8'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }).unref()\n",
+  }, async root => {
+    const started = Date.now()
+    const problem = await runGuideStep(root, NO_PLUGIN, { doc: 'docs/x.md', line: 1, title: 'x', role: 'run', cwd: '.', timeout: 2,
+      commands: [{ line: 2, text: 'node bin/orphan.mjs' }] })
+    const seconds = (Date.now() - started) / 1000
+    assert.equal(problem, 'line 2, "node bin/orphan.mjs": did not finish within 2 s')
+    assert.ok(seconds < 3, `settled after ${seconds} s`)
+  })
+})
+
+test('issue #315 (re-review L5): a run line names its script in one spelling, with no ./ or //', async () => {
+  await withFolder({ 'kit/brain.py': '', 'bin/hello.mjs': '' }, root => {
+    const interpreters = { python3: python3() }
+    const run = [{ program: 'python3' as const, script: 'kit/brain.py', args: ['fields'], cwd: '.' }, { program: 'node' as const, script: 'bin/hello.mjs' }]
+    const cases: [string, string, string][] = [['python3 ./kit/brain.py fields', 'python3', './kit/brain.py'], ['python3 kit//brain.py fields', 'python3', 'kit//brain.py'],
+      ['python3 kit/./brain.py fields', 'python3', 'kit/./brain.py'], ['node ./bin/hello.mjs', 'node', './bin/hello.mjs'], ['node bin//hello.mjs', 'node', 'bin//hello.mjs']]
+    for (const [line, program, script] of cases) {
+      assert.deepEqual(runPlan(root, '.', line, {}, run, interpreters), { problem: `${program} names its script in one spelling, with no ./, // or . segment: ${script}` }, line)
+    }
+    assert.deepEqual(runPlan(root, '.', 'python3 kit/brain.py fields', {}, run, interpreters), { program: 'python3', args: ['-I', '-B', 'kit/brain.py', 'fields'] })
   })
 })

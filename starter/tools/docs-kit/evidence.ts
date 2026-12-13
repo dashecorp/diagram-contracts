@@ -14,8 +14,10 @@
 // Plain Node, no package (ADR 0002).
 import path from 'node:path'
 
-import { standardSettingsOf } from './config.ts'
+import { standardSettingsOf, type PythonTests } from './config.ts'
+import { logSafe } from './decisions-ledger.ts'
 import type { DocsPlugin, ProvenTest as ProvenBy } from './plugin.ts'
+import { pythonTarget } from './python-tests.ts'
 import { decisionTests, guideSteps, referenceTests, type DecisionTest, type DocsViolation } from './standard.ts'
 
 export type Outcome = 'passed' | 'skipped' | 'todo' | 'failed'
@@ -37,6 +39,22 @@ function decode(value: string): string {
  * double quotes with `"` escaped, so a title holding `>` does not end the tag early. */
 export function junitOutcomes(report: string, repo: string): Map<string, Outcome[]> {
   const outcomes = new Map<string, Outcome[]>()
+  for (const { key, outcome } of junitCases(report, repo)) {
+    // Security review S1 (finding L2): one list per test, appended to, so many runs of one title stay linear.
+    const runs = outcomes.get(key)
+    if (runs) runs.push(outcome)
+    else outcomes.set(key, [outcome])
+  }
+  return outcomes
+}
+
+/** One test case of a JUnit report: its key (as junitOutcomes keys it), its file relative to the repository, its
+ * classname and name, and its outcome. */
+export type JunitCase = { key: string; file: string; classname: string; name: string; outcome: Outcome }
+
+/** The test cases of a node:test-dialect JUnit report, in order (junitOutcomes groups them by key). */
+export function junitCases(report: string, repo: string): JunitCase[] {
+  const cases: JunitCase[] = []
   const xml = withoutMarkup(report)
   const tag = /<testcase((?:\s+[A-Za-z_:][-\w:.]*="[^"]*")*)\s*(\/?)>/g
   for (const match of xml.matchAll(tag)) {
@@ -59,12 +77,52 @@ export function junitOutcomes(report: string, repo: string): Map<string, Outcome
     // it, `<file> > <Class>.<method>`: the repository's unittest runner writes `classname`, `name` and `file`.
     const classname = attributes.get('classname') ?? ''
     const key = `${relative} > ${relative.endsWith('.py') && classname ? `${classname}.` : ''}${name}`
-    // Security review S1 (finding L2): one list per test, appended to, so many runs of one title stay linear.
-    const runs = outcomes.get(key)
-    if (runs) runs.push(outcome)
-    else outcomes.set(key, [outcome])
+    cases.push({ key, file: relative, classname, name, outcome })
   }
-  return outcomes
+  return cases
+}
+
+/** The runner that wrote a report: node:test (`--junit`) or the repository's Python runner (`--junit-python`). */
+export type ReportKind = 'node' | 'python'
+
+/** Kit 0.1.1 (security re-review of kit 0.1.1, finding H1): the outcomes several reports vouch for, each report bound to
+ * its runner. A node:test report (`--junit`) vouches only for cases of files that are not `.py` files; a Python report
+ * (`--junit-python`) only for cases of a `.py` file with a `classname`, whose `<file> > <Class>.<method>` is a Python
+ * test `standard.pythonTests` allows (a file under its roots, a name its patterns match, a method starting with test).
+ * Any other case is refused: it is not counted, and it is a problem of the run, so a runner cannot vouch for another
+ * runner's tests. A test reported more than once has every run of it, as mergedOutcomes keeps them. */
+export function boundOutcomes(reports: readonly { xml: string; kind: ReportKind }[], repo: string, pythonTests: PythonTests | undefined):
+  { outcomes: Map<string, Outcome[]>; problems: string[] } {
+  const outcomes = new Map<string, Outcome[]>()
+  const problems: string[] = []
+  const counts = { node: 0, python: 0 }
+  for (const { xml, kind } of reports) {
+    counts[kind] += 1
+    const label = `${kind === 'node' ? '--junit' : '--junit-python'} report ${counts[kind]}`
+    for (const { key, file, classname, name, outcome } of junitCases(xml, repo)) {
+      const python = file.endsWith('.py')
+      let problem: string | undefined
+      if (kind === 'node' && python) {
+        problem = `a node:test report vouches only for Node tests, not the Python test ${key}; pass the Python runner's report with --junit-python`
+      } else if (kind === 'python' && !python) {
+        problem = `a Python report vouches only for Python tests, not ${key}`
+      } else if (kind === 'python') {
+        const target = classname ? pythonTarget(`${file} > ${classname}.${name}`, pythonTests) : undefined
+        if (!target || 'problem' in target) {
+          problem = `a Python report vouches only for a test standard.pythonTests allows, as <file> > <Class>.<method>: ${key}` +
+            (target && 'problem' in target ? ` (${target.problem})` : '')
+        }
+      }
+      if (problem !== undefined) {
+        problems.push(`DOCS evidence: ${label}: ${logSafe(problem)}`)
+        continue
+      }
+      const runs = outcomes.get(key)
+      if (runs) runs.push(outcome)
+      else outcomes.set(key, [outcome])
+    }
+  }
+  return { outcomes, problems }
 }
 
 /** Security review S1 (issue #304, finding L2): the report with every XML comment (`<!-- ... -->`) and CDATA section
@@ -145,21 +203,45 @@ export function pluginTests(repo: string, plugin: DocsPlugin): ProvenTest[] {
 
 /** The lines the CI step prints: one per problem and a count. An empty report (all reports together hold no test
  * case) is a problem in itself, and so is no report at all. */
-export function evidenceReport(repo: string, plugin: DocsPlugin, xmls: readonly string[]): { lines: string[]; exitCode: number } {
-  const outcomes = mergedOutcomes(xmls, repo)
+export function evidenceReport(repo: string, plugin: DocsPlugin, xmls: readonly string[], pythonXmls: readonly string[] = []):
+  { lines: string[]; exitCode: number } {
+  // Security re-review of kit 0.1.1 (finding H1): each report vouches only for its own runner's tests.
+  const reports = [...xmls.map(xml => ({ xml, kind: 'node' as const })), ...pythonXmls.map(xml => ({ xml, kind: 'python' as const }))]
+  const { outcomes, problems: refused } = boundOutcomes(reports, repo, standardSettingsOf(repo).pythonTests)
   const named = decisionTests(repo)
   const steps = guideTests(repo, plugin)
   const markers = markerTests(repo, plugin)
   const extra = pluginTests(repo, plugin)
   const problems = evidenceProblems([...named, ...steps, ...markers, ...extra], outcomes)
-  const lines = problems.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
+  const lines = [...refused, ...problems.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)]
   const cases = [...outcomes.values()].reduce((sum, runs) => sum + runs.length, 0)
-  if (cases === 0) lines.push(`DOCS evidence: the report${xmls.length === 1 ? '' : 's'} hold${xmls.length === 1 ? 's' : ''} no test case; was it written by the Tests step?`)
+  const all = reports.length
+  if (cases === 0) lines.push(`DOCS evidence: the report${all === 1 ? '' : 's'} hold${all === 1 ? 's' : ''} no test case; was it written by the Tests step?`)
   const hook = plugin.provenTests
-  lines.push(`DOCS evidence: ${problems.length} problem(s) for ${named.length} named test(s), ${steps.length} guide step(s)` +
+  lines.push(`DOCS evidence: ${problems.length + refused.length} problem(s) for ${named.length} named test(s), ${steps.length} guide step(s)` +
     (hook ? `, ${markers.length} verified-by marker(s) and ${extra.length} ${hook.label}` : ` and ${markers.length} verified-by marker(s)`) +
     ` in ${cases} reported test case(s)`)
-  return { lines, exitCode: problems.length || cases === 0 ? 1 : 0 }
+  return { lines, exitCode: problems.length || refused.length || cases === 0 ? 1 : 0 }
+}
+
+/** For the evidence command: the reports of `--junit <file>` (node:test) and `--junit-python <file>` (the repository's
+ * Python runner), each flag followed by one file and given any number of times, at least one report in all; on anything
+ * else, prints `usage`, sets exit code 2 (misuse) and returns undefined. */
+export function reportOptions(usage: string, args: readonly string[]): { node: string[]; python: string[] } | undefined {
+  const node: string[] = []
+  const python: string[] = []
+  let ok = args.length > 0 && args.length % 2 === 0
+  for (let index = 0; ok && index < args.length; index += 2) {
+    const [flag, value] = [args[index], args[index + 1]]
+    if (!value) ok = false
+    else if (flag === '--junit') node.push(value)
+    else if (flag === '--junit-python') python.push(value)
+    else ok = false
+  }
+  if (ok) return { node, python }
+  console.log(usage)
+  process.exitCode = 2
+  return undefined
 }
 
 /** For a command: the values of a flag that may be given more than once (`--junit a.xml --junit b.xml`), at least one;

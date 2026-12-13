@@ -201,6 +201,8 @@ declare module 'node:child_process' {
   // Slice 3b: the guide runner starts a step without a shell and reads its output as it comes.
   interface Readable {
     on(event: 'data', listener: (chunk: Uint8Array) => void): void
+    // Issue #315 (re-review L2): a killed step stops reading pipes a process outside its group still holds.
+    destroy(): void
   }
   interface ChildProcess {
     readonly pid: number | undefined
@@ -208,7 +210,7 @@ declare module 'node:child_process' {
     readonly stderr: Readable
     kill(signal: 'SIGKILL'): boolean
     on(event: 'error', listener: (error: Error) => void): void
-    on(event: 'close', listener: (code: number | null, signal: string | null) => void): void
+    on(event: 'close' | 'exit', listener: (code: number | null, signal: string | null) => void): void
   }
   export function spawn(command: string, args: string[], options: {
     cwd: string; env: Record<string, string>; shell: false; stdio: ['ignore', 'pipe', 'pipe']; windowsHide: boolean; detached: boolean
