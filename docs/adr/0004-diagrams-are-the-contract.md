@@ -31,8 +31,8 @@ Architecture diagrams usually go stale, because nothing connects them to the cod
 
 Diagrams outside the code gates carry an `illustrative` comment with an owner and review dates.
 The [verification notes](../verification/notes.md#diagram-markers) define the marker and how
-overdue reviews are reported. That check (DOCS-diagrams) is report-only, so this ADR does not claim
-it is enforced.
+overdue reviews are reported. That check (DOCS-diagrams) fails CI on a structural problem since issue
+#321, but an overdue review is only reported, so this ADR does not claim review dates are enforced.
 
 - A stale contract diagram fails CI: the module, layer, event, data and container diagrams on every run,
   and a flow diagram when its flow is a pilot (`pilot: yes`). A flow that is not a pilot does not fail a run.

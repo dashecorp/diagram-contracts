@@ -334,37 +334,37 @@
     {
       "id": "DOCS-frontmatter",
       "summary": "Every Markdown page under docs/ has non-empty title and status front matter",
-      "motivatedBy": "issue #195; report-only first"
+      "motivatedBy": "issue #195; report-only first; fails CI since issue #321"
     },
     {
       "id": "DOCS-links",
       "summary": "Relative Markdown links in docs/ and the root README resolve to repository paths and Markdown anchors",
-      "motivatedBy": "issue #196; report-only first"
+      "motivatedBy": "issue #196; report-only first; fails CI since issue #321"
     },
     {
       "id": "DOCS-decisions",
-      "summary": "Decision records have unique IDs and reciprocal supersession references, with a matching status on superseded ADRs. Its own ci.yml step only reports; the Tests step fails on its findings, through the decision-ledger check of docs/decisions-log.md, which runs the same check",
-      "motivatedBy": "issue #197; report-only first; issue #286 (the decisions log current, owner question Q9)"
+      "summary": "Decision records have unique IDs and reciprocal supersession references, with a matching status on superseded ADRs. The docs checks step fails on its findings (issue #321), and so does the Tests step, through the decision-ledger check of docs/decisions-log.md, which runs the same check",
+      "motivatedBy": "issue #197; report-only first; issue #286 (the decisions log current, owner question Q9); issue #321"
     },
     {
       "id": "DOCS-generated",
       "summary": "Generated Markdown blocks match the current output of their named generators",
-      "motivatedBy": "issue #198; report-only first"
+      "motivatedBy": "issue #198; report-only first; fails CI since issue #321"
     },
     {
       "id": "DOCS-line-numbers",
       "summary": "Markdown prose uses symbols or headings to refer to repository source",
-      "motivatedBy": "issue #198; report-only first"
+      "motivatedBy": "issue #198; report-only first; fails CI since issue #321"
     },
     {
       "id": "DOCS-freshness",
       "summary": "Hand-maintained review metadata has an owner and valid review dates in order. Overdue pages are report-only",
-      "motivatedBy": "issue #199; report-only first"
+      "motivatedBy": "issue #199; report-only first; fails CI since issue #321"
     },
     {
       "id": "DOCS-diagrams",
       "summary": "Every fenced diagram has a code gate or an illustrative marker with valid review metadata. Overdue reviews are report-only",
-      "motivatedBy": "issue #200; report-only first"
+      "motivatedBy": "issue #200; report-only first; fails CI since issue #321"
     },
     {
       "id": "DOCS-fields",

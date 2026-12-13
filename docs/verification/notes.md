@@ -25,16 +25,16 @@ from drifting; where the two differ, the README is right.
 | G6 · Clones | Two source locations repeat 60 or more normalized tokens. The finding points to the pair. Check the [existing waivers](../../tools/verify/duplicates-baseline.json) for scope and expiry. |
 | G7 · Types and tests | Read the strict TypeScript error, C# build diagnostic or failing test assertion. See the [domain policy checks](README.md#g7-domain-policy-checks) for coverage and mutation findings. |
 | G8 · Code standards | The report gives the file, line and message. Match the message to a G8 row in the [standards table](../code-standards.md#what-the-gates-check) to find the rule ID and its classification. |
-| DOCS · Front matter | Every Markdown page under `docs/` needs non-empty, top-level `title` and `status` keys, the two keys the existing pages already use. Run `node tools/verify/frontmatter.ts` to list the pages without them. Report-only for now (issue #195): the CI step lists them and passes; after the first month it runs with `--fail`, which fails on any listed page. |
-| DOCS · Links and anchors | Run `node tools/verify/links.ts` to check relative links, images and reference definitions in `docs/` and the root README. The offline check verifies paths and Markdown anchors and skips external URLs. CI reports findings for the first month (issue #196). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. Its check in CI's report step only reports (issue #197), but the Tests step fails on the same findings: the decisions log's `decision-ledger` check runs this check (issue #286). |
-| DOCS · Generated blocks and line numbers | Run `node tools/verify/generated-blocks.ts --check` to compare generated blocks and find line numbers in prose. CI reports findings for the first month (issue #198). Switch to `--fail` after that to fail on any finding. |
-| DOCS · Review dates | Run `node tools/verify/freshness.ts` to list structural problems and overdue pages separately. CI runs in report mode for the first month. A separate pull request enables `--fail` for structural problems only (issue #199). |
-| DOCS diagrams | Run `node tools/verify/diagrams.ts` to check diagram markers, opening types and closing fences. CI reports findings for the first month. A separate pull request enables `--fail` for structural problems (issue #200). |
-| DOCS · Docs Standard | `node tools/verify/all.ts` fails on these, unlike the report-only rows above (issue #239, decision M168). The `DOCS` line names the page, the front matter line and what to change. See [Docs Standard](#docs-standard) for the keys, the kinds and when a page may say `current`. |
+| DOCS · Front matter | Every Markdown page under `docs/` needs non-empty, top-level `title` and `status` keys, the two keys the existing pages already use. Run `node tools/verify/frontmatter.ts` to list the pages without them. It was report-only at first (issue #195); since issue #321 the CI docs checks step runs with `--fail` and fails on any listed page. |
+| DOCS · Links and anchors | Run `node tools/verify/links.ts` to check relative links, images and reference definitions in `docs/` and the root README. The offline check verifies paths and Markdown anchors and skips external URLs. CI reported findings at first (issue #196); since issue #321 the CI docs checks step fails on any finding. |
+| DOCS · Decision records | Run `node tools/verify/decisions.ts` to check unique decision IDs, reciprocal supersession references and the status of superseded ADRs. Its check in CI's docs checks step fails on a finding since issue #321 (it only reported before, issue #197), and the Tests step fails on the same findings: the decisions log's `decision-ledger` check runs this check (issue #286). |
+| DOCS · Generated blocks and line numbers | Run `node tools/verify/generated-blocks.ts --check` to compare generated blocks and find line numbers in prose. CI reported findings at first (issue #198); since issue #321 the CI docs checks step fails on any finding. |
+| DOCS · Review dates | Run `node tools/verify/freshness.ts` to list structural problems and overdue pages separately. CI ran in report mode at first (issue #199); since issue #321 the CI docs checks step fails on structural problems, and overdue pages are only listed. |
+| DOCS diagrams | Run `node tools/verify/diagrams.ts` to check diagram markers, opening types and closing fences. CI reported findings at first (issue #200); since issue #321 the CI docs checks step fails on structural problems, and overdue reviews are only listed. |
+| DOCS · Docs Standard | `node tools/verify/all.ts` fails on these, as the CI docs checks step fails on the rows above since issue #321 (issue #239, decision M168). The `DOCS` line names the page, the front matter line and what to change. See [Docs Standard](#docs-standard) for the keys, the kinds and when a page may say `current`. |
 
 
-The six report-only DOCS checks above are the Docs Standard kit's, in `tools/docs-kit/` (issue #296, the first step
+The six always-on DOCS checks above are the Docs Standard kit's, in `tools/docs-kit/` (issue #296, the first step
 of moving the Docs Standard into a kit other repositories can copy). Each `tools/verify/<check>.ts` command runs the
 kit's check and hands it what only this repository has: the generators (`docs-generators.ts`) and the contract reader
 (`contracts.ts`). The pages they read come from `docs-kit.config.json` at the repository root. No kit file imports
@@ -70,7 +70,8 @@ hold a record; a plugin checker that claims one is refused. The workflow reader 
 The fourth step (issue #302) gave the kit one command, [docs-kit.ts](../../tools/docs-kit/docs-kit.ts), with the
 subcommands `check`, `report`, `scope --event`, `evidence --junit`, `write`, `lock print|check|write` and `--version`,
 and a version, 0.1.0, which each command prints first. `ci.yml` now runs it for the declared-scope step, one `report`
-step in place of the six report-only steps (each check prints the same lines as before), and the evidence step, and
+step in place of the six report-only steps (each check prints the same lines as before; issue #321 replaced it with
+`tools/verify/docs-checks.ts --fail`, which fails on a finding), and the evidence step, and
 runs `lock check` before the gates. The kit reads this repository's code through one plugin module the config's
 `plugin` key names, [docs-kit-plugin.ts](../../tools/verify/docs-kit-plugin.ts): the pilot plugin with the gates'
 contracts, the scenario coverage and the contract reader. That module is the one file outside the kit the command
@@ -166,9 +167,9 @@ A page may say `current` only when CI keeps it from drifting (owner decision M16
 - a **contract** under `docs/architecture/` whose every diagram is one a gate fails on: a contract named in the
   library policy (G1-G4 and the lending components), the containers chart, or a flow whose page says `pilot: yes`
   (G5 fails a run only for pilot flows, so the other flows stay `draft`);
-- a **decision** whose `enforced_by` names only what keeps each of its claims true: rule IDs that fail CI (not the
-  report-only `DOCS-frontmatter`, `DOCS-links`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness` or
-  `DOCS-diagrams`) and tests by file and title. A checker or workflow file only says where a check
+- a **decision** whose `enforced_by` names only what keeps each of its claims true: rule IDs that fail CI (not
+  `DOCS-frontmatter`, `DOCS-links`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness` or `DOCS-diagrams`,
+  which the kit counts as report-only even where CI runs them with `--fail`, as here since issue #321) and tests by file and title. A checker or workflow file only says where a check
   lives, not that it covers the decision, so a current decision may not name one. A claim nothing enforces is said
   in the ADR's text (for example ADR 0002's Java rows), or the ADR stays `draft`;
 - a **reference** whose `generated_by` generator is listed in `docs-standard.json` with the exact pages its `--check`

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { REPORT_ONLY_RULES, workflowSteps } from '../docs-kit/ci-workflow.ts'
+import { liveCiCommands, REPORT_ONLY_RULES, workflowSteps } from '../docs-kit/ci-workflow.ts'
 import { listOf, readConfigFile, record, spelling } from './engine/config-data.ts'
 import { loadFlows } from './engine/flows.ts'
 import { validateRuleNotes } from './engine/policy-data.ts'
@@ -168,14 +168,22 @@ function ruleKinds(): string {
   return `**Rule kinds (D52):** ${design} design and ${ruleIds.length - design} worker rules.`
 }
 
+/** Issue #321: the live ci.yml command that runs the six always-on docs checks (REPORT_ONLY_RULES) and fails on a
+ * finding. While a live step runs it, the six are rules CI fails on; without it they are report-only in CI. */
+export const DOCS_CHECKS_FAIL = 'node --disallow-code-generation-from-strings tools/verify/docs-checks.ts --fail'
+
 /** Issue #282: every rule of the register, by gate in register order, a worker rule marked; the DOCS rules split into
- * those CI fails on and those it runs report-only (REPORT_ONLY_RULES). A report-only id the register lacks fails. */
+ * those CI fails on and those it runs report-only. Issue #321: the six always-on checks (REPORT_ONLY_RULES) count as
+ * failing CI when a live ci.yml step runs DOCS_CHECKS_FAIL, read from the workflow. A listed id the register lacks fails. */
 function gatesTable(repo: string): string {
   const stray = REPORT_ONLY_RULES.filter(id => !ruleIds.includes(id))
   if (stray.length) throw new Error(`REPORT_ONLY_RULES names rule(s) the register lacks: ${stray.join(', ')}`)
+  const failing = liveCiCommands(readFileSync(path.join(repo, CI_WORKFLOW), 'utf8'))
+    .some(command => command.words.join(' ') === DOCS_CHECKS_FAIL)
   const rows = new Map<string, string[]>()
   for (const rule of configuredRules(validateRuleNotes(readConfigFile(repo, RULE_NOTES), ruleIds))) {
-    const gate = rule.gate !== 'DOCS' ? rule.gate : REPORT_ONLY_RULES.includes(rule.id) ? 'DOCS, report-only in CI' : 'DOCS, fails CI'
+    const reportOnly = !failing && REPORT_ONLY_RULES.includes(rule.id)
+    const gate = rule.gate !== 'DOCS' ? rule.gate : reportOnly ? 'DOCS, report-only in CI' : 'DOCS, fails CI'
     rows.set(gate, [...rows.get(gate) ?? [], `\`${rule.id}\`${rule.kind === 'worker' ? ' (worker)' : ''}`])
   }
   return ['| Gate | Rules |', '|---|---|', ...[...rows].map(([gate, ids]) => `| ${gate} | ${ids.length}: ${ids.join(', ')} |`)].join('\n')

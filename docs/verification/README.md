@@ -26,8 +26,9 @@ not import a Node built-in such as `node:fs`. CI runs the block above against th
 ## Gates
 
 Every rule the gates report, by gate, read from the rule register (`tools/verify/engine/rule-register.ts`); each
-rule's text is in the [code standards](../code-standards.md). A worker rule is marked; the `DOCS` rules are split into
-those CI fails on and those it runs report-only. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #282: the gates table lists every registered rule once, by gate, and the report-only DOCS rules apart --> <!-- verified-by: tools/verify/rules.test.ts > D52: every id a gate emits is in the register, and every registered id is emitted by a gate -->
+rule's text is in the [code standards](../code-standards.md). A worker rule is marked.
+The `DOCS` rules all fail CI: since issue #321 the six always-on docs checks fail their step on a finding, and only
+overdue reviews stay report-only. <!-- verified-by: tools/verify/verification-readme.test.ts > issue #321: the gates table lists every registered rule once, by gate, and the six docs checks with the rules CI fails on --> <!-- verified-by: tools/verify/rules.test.ts > D52: every id a gate emits is in the register, and every registered id is emitted by a gate -->
 
 <!-- generated:verification-gates -->
 | Gate | Rules |
@@ -43,8 +44,7 @@ those CI fails on and those it runs report-only. <!-- verified-by: tools/verify/
 | DOTNET-TESTS | 1: `CS-test-reads-only` |
 | PARITY | 3: `PARITY-unreadable`, `PARITY-missing`, `PARITY-exception` |
 | BUILD-FILES | 14: `NET-ancestor`, `NET-tree`, `NET-pin`, `NET-project`, `NET-lock`, `CS-sqlite-extension`, `CS-unsafe`, `CS-collection-expressions`, `CS-params-span`, `CS-unreadable-code`, `CS-internals`, `CS-synchronous`, `CS-reflection`, `CS-sql-placement` |
-| DOCS, report-only in CI | 6: `DOCS-frontmatter`, `DOCS-links`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams` |
-| DOCS, fails CI | 9: `DOCS-decisions`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only` |
+| DOCS, fails CI | 15: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only` |
 <!-- /generated:verification-gates -->
 
 <!-- generated:rule-kinds -->
@@ -126,10 +126,11 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | Flows (G5) |
 <!-- /generated:ci-steps -->
 
-The step "Docs checks, report-only" runs the six always-on docs checks through the kit's report command, which never
-fails on a finding. [`tools/verify/docs-checks.ts`](../../tools/verify/docs-checks.ts) runs the same six checks with
-this repository's plugin and prints the same lines; with `--fail` it exits 1 on any finding, while overdue reviews
-stay report-only. Pointing that step at it with `--fail` makes the step fail (issue #319). <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: docs-checks.ts prints exactly what the kit report prints after its version line --> <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: with --fail a finding of any of the six fails the run; without it the same finding is only listed -->
+The step "Docs checks" runs the six always-on docs checks with
+[`tools/verify/docs-checks.ts`](../../tools/verify/docs-checks.ts) and `--fail`: it runs the same six checks as the
+kit's report command, with this repository's plugin, prints the same lines and exits 1 on any finding, so the step
+fails (issue #319; the step since issue #321). Overdue reviews stay report-only; the weekly freshness workflow lists
+them. <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: docs-checks.ts prints exactly what the kit report prints after its version line --> <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: with --fail a finding of any of the six fails the run; without it the same finding is only listed -->
 
 ## Docs Standard
 
