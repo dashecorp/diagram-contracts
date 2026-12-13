@@ -217,7 +217,8 @@ export async function runCommand(repo: string, plan: RunPlan, cwd: string, timeo
 /** The whole environment an interpreter is started with: PATH as this Node has it, and HOME and TMPDIR set to `home`, a
  * new empty folder the runner makes for the run and removes after it. Nothing else of this process's environment
  * passes, so no PYTHON* variable (PYTHONPATH, PYTHONSTARTUP, PYTHONHOME ...) reaches the interpreter even before `-I`
- * makes it ignore them. */
+ * makes it ignore them. Node's spawn itself adds NODE_V8_COVERAGE while the test run collects coverage, as it does for
+ * every child. */
 export function interpreterEnvironment(home: string): Record<string, string> {
   return { PATH: process.env.PATH ?? '', HOME: home, TMPDIR: home }
 }

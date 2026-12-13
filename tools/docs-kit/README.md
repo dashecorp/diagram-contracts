@@ -148,7 +148,8 @@ text a command prints, a `generatedCommands` entry (kit 0.1.1):
     A line may write `-I` and `-B` or leave them out; any other option before the script is refused. The script's real
     path must be the path the line names, with no link on the way, under a run root. The environment is `PATH`, plus
     `HOME` and `TMPDIR` set to a new empty folder that is removed after the run. No `PYTHON*` variable and nothing
-    else of the test's environment passes. The timeout, the process-group kill and the 1 MiB output cap are this
+    else of the test's environment passes. One exception comes from Node: while a test run collects coverage, Node
+    adds `NODE_V8_COVERAGE` to every child's environment, `node` steps included. The timeout, the process-group kill and the 1 MiB output cap are this
     Node's. A failure names the real path and the version.
   - `generatedCommands` (optional, kit 0.1.1; none when absent): generated blocks whose text a command prints, by name,
     `{ "command": "<run line>", "timeout": <seconds, 1 to 120, default 60> }`. A block `<!-- generated:<name> -->` …

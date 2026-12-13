@@ -66,6 +66,10 @@ the tree that is exported.
 4. **Isolation.** Do `-I -B` and the cleaned environment hold for Python 3.12? Isolated mode, no user site, no
    `PYTHON*` variable, no `.pth` from the user site, `sys.path[0]` not the script's folder. Can `HOME` and `TMPDIR` in a
    fresh folder be abused? Is a `.pth` in the system site still read? It is root-owned, so out of the job's reach.
+   One gap found while testing: when the test run collects coverage, as CI's Tests step does with
+   `--experimental-test-coverage`, Node's `spawn` adds `NODE_V8_COVERAGE` (a folder path) to every child's environment,
+   whatever `env` holds. This is true of the `node` runner since 0.1.0 as well. Python ignores the variable. Is
+   "nothing else passes" still a fair claim?
 5. **Command blocks.** Does running the commands only in the Tests step keep S1 M5's order (`check` before any
    repository code)? Is `write` running commands acceptable as a local command? Can a Markdown-only pull request do
    more than run an existing pinned command? (It can add a block that names one; `scope` prints the commands.) Is

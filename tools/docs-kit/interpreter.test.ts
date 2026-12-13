@@ -365,7 +365,9 @@ const PROBE = [
   'import os, sys',
   "print('isolated', sys.flags.isolated, 'nobytecode', sys.flags.dont_write_bytecode)",
   "print('python-vars', ','.join(sorted(k for k in os.environ if k.startswith('PYTHON'))) or 'none')",
-  "print('extra', ','.join(sorted(k for k in os.environ if k not in ('PATH', 'HOME', 'TMPDIR', 'LC_CTYPE'))) or 'none')",
+  // LC_CTYPE: Python's own locale coercion may set it. NODE_V8_COVERAGE: Node's spawn adds it to every child's
+  // environment while the test run collects coverage (CI's Tests step does), whatever `env` says; it names a folder.
+  "print('extra', ','.join(sorted(k for k in os.environ if k not in ('PATH', 'HOME', 'TMPDIR', 'LC_CTYPE', 'NODE_V8_COVERAGE'))) or 'none')",
   "print('home-is-tmp', os.environ.get('HOME') == os.environ.get('TMPDIR'), os.path.isdir(os.environ['HOME']))",
   "print('script-dir-on-path', os.path.dirname(os.path.abspath(sys.argv[0])) in sys.path)",
   "print('args', ' '.join(sys.argv[1:]))",
