@@ -434,3 +434,7 @@ check --vendored` fails `commit: null`), P7 (a tag in a comment is not an outcom
   `--disallow-code-generation-from-strings` (`eval` and `Function`), node:test's junit reporter
   observed in P7.
 - **Python 3.11.2** in the same image for `-I` (`sys.flags.isolated`, `sys.path[0]`).
+
+**Re-review, 2026-12-13 (PR #305, head `a9b200e`).** The fixes for H1, M1–M5, L1–L3 and L8 were read in diff and re-probed in Docker `node:24.22.3` with the S1 probes and one new probe; the 45 kit tests pass, including nine regression tests built from the probes that fail on `5157fd2`. H1, M1(a), M1(b), M2, M3, M4 and L2, L3, L8 are complete; M5 and the consumer conditions C1–C8 are in the kit README, with the `python3` design recorded as C7 and not built. One remainder of M1(c): the `exit` refinement is sound, but `exit 0` as an `if`/`while` condition, a program word that is an expansion (`$CMD 0`), and `alias`, `hash -p` or a `PATH=` assignment that rebinds the `node` word are still read as live; each needs an owner-gated workflow edit, so it is medium and is due before C6. Verdict: APPROVE-WITH-CONDITIONS; C5 may proceed.
+
+Remainder fixed in 3a29bf37020b27b46ce18b7cd32b8183dadf2c73; verdict APPROVE pending the reviewer's confirmation.
