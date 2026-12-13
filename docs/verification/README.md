@@ -108,7 +108,7 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | Check the repository map |
 |  | Check the generated starter docs kit |
 |  | Docs Standard, declared scope of the pull request |
-|  | Docs checks, report-only (front matter, links, decisions, generated blocks, freshness, diagrams) |
+|  | Docs checks (front matter, links, decisions, generated blocks, freshness, diagrams) |
 |  | Types (tsc --strict) |
 |  | Patron policy mutation smoke (G7) |
 |  | Tests |

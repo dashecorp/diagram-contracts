@@ -192,11 +192,10 @@ jobs:
         run: node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts scope --event "$GITHUB_EVENT_PATH"
 
       # Issues 195 to 200: front matter, links and anchors, decision records, generated blocks and prose line numbers,
-      # review dates and diagrams, each with its own lines and count, all report-only. Docs kit C4 (issue #302): one
-      # kit command runs the six. A check that should fail CI gets its own step with tools/verify/<check>.ts --fail,
-      # in a separate pull request.
-      - name: Docs checks, report-only (front matter, links, decisions, generated blocks, freshness, diagrams)
-        run: node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts report
+      # review dates and diagrams. Docs kit C4 (issue #302) runs the six in one command; since issue #321 they fail CI on a
+      # finding (tools/verify/docs-checks.ts --fail, owner yes 2026-12-13); overdue reviews stay report-only.
+      - name: Docs checks (front matter, links, decisions, generated blocks, freshness, diagrams)
+        run: node --disallow-code-generation-from-strings tools/verify/docs-checks.ts --fail
 
       - name: Types (tsc --strict)
         env:
