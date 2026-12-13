@@ -1,4 +1,4 @@
-// Issue #273 (Docs Standard slice 4b; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5): the Java
+// Issue #273 (Docs Standard slice 4b; the owner's slice 3 plan, section 5): the Java
 // reference's scenarios and the tests that cite them. The fixture's test files are stored as *.txt so CI never runs or
 // builds them in place; each test renames them in a copy.
 import assert from 'node:assert/strict'

@@ -1,4 +1,4 @@
-// Docs kit build step C4 (issue #302; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2, 4 and 5): the
+// Docs kit build step C4 (issue #302; the owner's milestone C plan, sections 2, 4 and 5): the
 // plugin module docs-kit.config.json names (`plugin`), which the kit's command, tools/docs-kit/docs-kit.ts, loads for
 // ci.yml's scope, report and evidence steps. It is this repository's plugin (docs-plugin.ts) with everything the
 // repository's own commands hand the kit: the gates' contracts, read from the library policy as all.ts reads them (a

@@ -1,4 +1,4 @@
-// Docs Standard slice 4d (issue #278; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5): the export
+// Docs Standard slice 4d (issue #278; the owner's slice 3 plan, section 5): the export
 // table of docs/runtime.md, read from the Node commons face apps/node/src/commons/index.ts. The face may only re-export
 // whole modules (`export * from './<module>.ts'`). Each module is read through the gates' own token stream (imports.ts
 // tokenize: the reviewed TypeScript scanner), so comments, strings and template text are never read as code, and an

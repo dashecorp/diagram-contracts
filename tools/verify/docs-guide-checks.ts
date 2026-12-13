@@ -1,4 +1,4 @@
-// Docs Standard slice 3c (issue #256, owner decision M168; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md,
+// Docs Standard slice 3c (issue #256, an owner decision; the owner's slice 3 plan,
 // section 1 rows C2 and C3): the named checkers a guide calls with a `doc:check=<name>` block or a
 // `<!-- doc:check=<name> -->` marker before a paragraph. Each one holds a snippet of the guide against this
 // repository's own code, never a copy of it: the event envelope against newEvent() and the DomainEvent type
