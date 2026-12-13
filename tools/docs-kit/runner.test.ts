@@ -62,7 +62,7 @@ test('issue #300: no settings list, path or run script may name node_modules, .g
       [{ run: [{ program: 'node', script: 'node_modules/p/cli.js' }] }, 'a standard.run script may not be under node_modules, .git, .github: node_modules/p/cli.js'],
       [{ run: [{ program: 'node', script: 'tools/.git/hooks.mjs' }] }, 'a standard.run script may not be under node_modules, .git, .github: tools/.git/hooks.mjs'],
       [{ run: [{ program: 'node', script: '.github/x.mjs' }] }, 'a standard.run script may not be under node_modules, .git, .github: .github/x.mjs'],
-      [{ run: [{ program: 'node', script: 'tools' }, { program: 'node', script: 'tools' }] }, 'standard.run lists tools twice'],
+      [{ run: [{ program: 'node', script: 'tools' }, { program: 'node', script: 'tools' }] }, 'standard.run lists tools twice; a script listed more than once pins args on every entry'],
       [{ run: [{ program: 'node', script: '../x.mjs' }] }, 'a standard.run script must be a relative file path'],
       [{ run: [{ program: 'node', script: 'tools/*.mjs' }] }, 'a standard.run script must be a relative file path'],
       [{ run: [{ program: 'python3', script: 'kit/brain.py' }] },

@@ -1,7 +1,7 @@
 {
   "kit": "docs-kit",
   "version": "0.1.0",
-  "sha256": "fb00daeee36e972f5a5ad65fc133244f4dff400326961280599149dc5e5d6a70",
+  "sha256": "fbf7244c5f3e0cf1cab75b43ebc66c821b2aebe51dbe3fcaf10b10c4761b1347",
   "source": "dashecorp/diagram-contracts",
   "commit": null
 }

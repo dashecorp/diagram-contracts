@@ -30,7 +30,7 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
 | `write` | the pages the plugin writes whole, then every stale generated block, written again | 1 when a block problem is left |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
-| `evidence --junit <file>...` | every test a current decision names, every guide step, every `verified-by` marker and the plugin's proven tests passed in the node:test JUnit reports given | 1 on any problem or an empty report |
+| `evidence --junit <file>...` | every test a current decision names, every guide step, every `verified-by` marker (on references and guides) and the plugin's proven tests passed in the JUnit reports given (node:test's, or a runner that writes its dialect: Markers, below) | 1 on any problem or an empty report |
 
 Each command prints `docs-kit 0.1.0 <command>` first and ends with a count line. Exit 2 is misuse: unknown
 arguments, no config file, or a config or plugin the kit refuses (the message goes to stderr).
@@ -52,7 +52,9 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     "pathRoots": ["docs", "tools"],
     "testRoots": ["tools"],
     "run": [{ "program": "node", "script": "tools/hello.mjs" }],
-    "guideRunner": "tools/docs-guides.test.ts"
+    "guideRunner": "tools/docs-guides.test.ts",
+    "nestedPages": ["spec/v0.1/standard.md"],
+    "pythonTests": { "roots": ["kit"], "files": ["test_*.py"] }
   }
 }
 ```
@@ -61,10 +63,18 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
   segment and `**` any number of folders. An empty set fails `check` and `report` unless `"allowEmpty": true`, which a
   consumer never sets (condition C4 below).
 - `plugin` (optional): the repository's plugin module (below).
-- `standard`: needed by `check`, `scope`, `evidence` and `write`; a config that has it gives every key.
+- `standard`: needed by `check`, `scope`, `evidence` and `write`; a config that has it gives every key but the two
+  optional ones, `nestedPages` and `pythonTests`.
   - `fields`: a JSON file with the root pages' fields (`pages`) and the generators whose `--check` keeps a generated
     page current (`generators`).
   - `rootPages`: pages GitHub shows every visitor, whose fields live in `fields` instead of front matter.
+  - `nestedPages` (optional, none when absent): pages below the root whose fields also live in `fields`, for a page
+    that cannot carry front matter (one exported as it is). Each is a relative file path with at least one folder,
+    held as `rootPages` is: plain segments with no trailing dot, never through `node_modules`, `.git` or `.github` in
+    any letter case, listed once, and a regular file under real folders when it exists. The standard reads each such
+    page even where `pages` leaves it out, with its fields from `fields`, and `scope` reads a change to its entry there
+    as a change to the page. A page listed here that has front matter is refused (`DOCS-fields`), with or without an
+    entry: its fields live in one place.
   - `workflow`: the workflow whose live steps keep generated pages and `doc:ci` lines true: a `.yml` or `.yaml` file
     directly under `.github/workflows/`, the only place GitHub runs one, and a regular file, never a folder or a link.
     It counts only when it runs on every pull request: a `pull_request` trigger without `paths`, `paths-ignore`,
@@ -83,12 +93,18 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     or `enable`, and after a change to `PATH`, `IFS`, `BASH_ENV` or `ENV` (an assignment, or `export`, `declare`,
     `typeset`, `local`, `readonly` or `unset` of one); a command run with one of those set before it does not count.
   - `pathRoots`, `testRoots`: the first folders a backticked path and a named test file may start with.
+  - `pythonTests` (optional; without it no marker names a Python test): `roots`, the first folders a Python test file
+    named by a `verified-by` marker may start with (names at the root, as in `testRoots`), and `files`, the patterns its
+    file name matches (one segment ending in `.py` with at most one `*`, never `*.py` alone). Both lists are given and
+    not empty; the kit has no default for either (Markers, below).
   - `run`: the run allowlist. A guide's `doc:run` line runs only `node <script>` (this Node, never a program found on
     `PATH`) for a script listed here exactly, a regular file and never a folder or a link. No other program is allowed
     in this version. An entry may pin `args`, the exact arguments a line passes (`[]` for none), and `cwd`, the one
     directory a block runs it from (`.` for the root); a line with other arguments or a block elsewhere is refused.
     Pin both whenever the script does more than check: `{ "program": "node", "script": "pipeline/brain-check.mjs",
-    "args": [] }`.
+    "args": [] }`. A script may be listed more than once, one entry per argument set, when every entry of it pins
+    `args`; a line runs when one entry allows exactly its arguments from its directory. Two entries of one script with
+    the same `args` are refused unless each pins its own `cwd`.
   - `guideRunner`: the test file that runs the guide steps (below); the evidence step looks for each step there.
 
 ## The plugin
@@ -111,6 +127,33 @@ one) with any of these hooks; the kit fills in the rest as empty.
 The plugin is the one file outside its folder the kit loads, and only `docs-kit.ts` loads it, for the commands that
 read the docs. It is the repository's code and runs as such: review it as code. Without a `plugin` key the kit runs
 with no hooks.
+
+## Markers
+
+A `verified-by` marker, `<!-- verified-by: <test> -->` at the end of a paragraph, list item or table row, says a test
+asserts that block. The kit reads the markers of draft and current hand-written references and of draft and current
+guides. On both, each marker must be well formed, end its block and name a test the kit can read as defined, and the
+`evidence` command requires each one passed in the run's reports. Only a current reference must mark every block: a
+guide marks the blocks it chooses.
+
+A marker names a test in one of these forms:
+
+- `<file>.test.ts > <title>` or `<file>.test.mjs > <title>`, the file under a `testRoots` folder: a node:test test whose
+  title is exactly `<title>`.
+- `<file>.py > <Class>.<method>`, only when the config has `pythonTests`: a Python unittest test. The file lies under a
+  `pythonTests.roots` folder, its name matches a `pythonTests.files` pattern, and its path is in normal form (no `.` or
+  `..`, no `//`, no segment with a trailing dot), never through `node_modules`, `.git` or `.github` in any letter case
+  and never under a `fixtures` folder. The method starts with `test`. The kit never runs Python here: it reads the file
+  as text, with strings and comments blanked, and requires exactly one top-level `class <Class>` whose own body
+  defines `def <method>(` (or `async def`) at the body's indent, with no `skip`, `skipIf`, `skipUnless` or
+  `expectedFailure` decorator on either. A method the class inherits is named by the class that defines it.
+- a form the plugin adds (`extraTests`).
+
+For a Python test, `evidence` reads a JUnit report in node:test's dialect: one `<testcase>` per test with `name` (the
+method), `classname` (the class) and `file` (the module's path from the repository root), empty when passed,
+`<skipped>` when skipped and `<failure>` otherwise. A test case of a `.py` file with a `classname` is keyed
+`<file> > <classname>.<name>`, the form the marker names. The repository's own runner writes that report in its test
+step; pass it to `evidence` with a second `--junit`.
 
 ## The guide runner
 
@@ -222,7 +265,8 @@ gated workflow edit.
    3. `check`, `report` and, on pull requests, `scope --event "$GITHUB_EVENT_PATH"`, before any step that runs the
       repository's code (tests, a build, a generator, `npm run`): such a step could rewrite a page, the config or the
       kit in the working tree before the kit reads it, while the commit still says otherwise.
-   4. The tests, with `--test-reporter=junit --test-reporter-destination=<file>`.
+   4. The tests, with `--test-reporter=junit --test-reporter-destination=<file>`, and any other test runner whose tests a
+      marker names, writing the same dialect to its own file outside the checkout (Markers, above).
    5. The clean-checkout proof, copied from the pilot's `ci.yml` (the Flows (G5) step): git without user or system
       config, `HEAD` still the checked-out commit, no change and no untracked file. The tests ran repository code;
       this proves they changed nothing `evidence` reads.
@@ -236,7 +280,7 @@ gated workflow edit.
       test -z "$status"
       ```
 
-   6. `evidence --junit <file>`, once per report.
+   6. `evidence --junit <file>`, once per report: `--junit <node report> --junit <python report>` reads both.
 7. **Keep the licence.** The copy keeps `LICENSE`.
 
 ## Consumer conditions
@@ -260,15 +304,21 @@ these conditions for every repository that vendors it. The owner checks them in 
   `report` runs beside `check`.
 - **C5. Tests.** The test glob includes the guide runner file and excludes the vendor folder. The guide runner file
   asserts `isGuideRunner(repo, import.meta.filename)`, as the file above does.
-- **C6. The allowlisted script.** Each `standard.run` script is harmless under the arguments and directory it may run
-  with, writes nothing into the checkout and reads no secret. Pin `args` (and `cwd` where it matters) on every entry;
+- **C6. The allowlisted script.** Each `standard.run` script is harmless under each argument set and directory it may
+  run with, writes nothing into the checkout and reads no secret. Pin `args` (and `cwd` where it matters) on every entry;
   an entry left unpinned must be harmless under any arguments and any directory inside the repository, which the owner
   confirms in the vendoring pull request. Every `scope` log's "guide steps this pull request runs" line is read in
   review.
 - **C7. `python3`.** Not available in this kit version (`standard.run` allows `node` only). It is enabled only through
   the design below, which is due before C6 of the plan.
 - **C8. Re-review** when the kit adds a program to the run allowlist, a server runner (slice 3e), a network call or an
-  import outside its built-in allowlist, and before the kit's release, on the tree that is exported.
+  import outside its built-in allowlist, and before the kit's release, on the tree that is exported. Kit 0.1.1 part 1
+  (markers on guides, Python test markers read as text, `nestedPages`, several argument sets per script) starts no new
+  program; part 2 (`python3`) brings the re-review.
+- **C9. Python test markers** (added with kit 0.1.1 part 1, not by S1). A consumer that names Python tests sets
+  `pythonTests` to the folders and file name patterns of its own tests and nothing wider, runs those tests in its test
+  step with a runner that writes the JUnit dialect of Markers (above) to a file outside the checkout, and passes that
+  file to `evidence` beside the node:test report, after the clean-checkout proof.
 
 ### A program other than `node`: the `python3` design (condition C7)
 
