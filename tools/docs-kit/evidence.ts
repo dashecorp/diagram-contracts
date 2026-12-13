@@ -5,8 +5,8 @@
 // Slice 3b (issue #252): every step of a draft or current guide is a test in the guide runner file
 // (StandardSettings.guideRunner), and must be passed in the same report, so a runner that skips a step, or a step that
 // failed, fails here too.
-// Slice 4a (issue #271): each verified-by marker of a draft or current hand-written reference names a test that must
-// be passed in the same report, so a reference's statement is held by a test that ran.
+// Issues #271 and #312: each verified-by marker on a draft or current guide or hand-written reference names a test
+// that must pass in its runner's report (--junit for Node, --junit-python for Python).
 // Docs kit build step C3 (issue #300; the owner's milestone C plan, sections 2 and 3.4): moved
 // into the kit from the pilot's tools/verify/docs-evidence.ts. It reads one or more reports (a repository may write
 // one per test runner, each in node:test's dialect), and the tests a repository's own generated blocks list come in
@@ -161,7 +161,7 @@ export function mergedOutcomes(xmls: readonly string[], repo: string): Map<strin
 }
 
 /** A test that must have passed: one a current decision names, a guide step (`step`) the runner defines, one a
- * reference's verified-by marker names (`marker`), or one the plugin's `provenTests` hook lists (`extra`: how a
+ * guide or reference marker names (`marker`), or one the plugin's `provenTests` hook lists (`extra`: how a
  * finding names it, and its rule). */
 export type ProvenTest = DecisionTest & { step?: true; marker?: true; extra?: { names: string; rule: string } }
 
@@ -189,7 +189,7 @@ export function guideTests(repo: string, plugin: DocsPlugin): ProvenTest[] {
   return guideSteps(repo, plugin).map(({ doc, line, title }) => ({ doc, line, file: runner, title, step: true }))
 }
 
-/** Every verified-by marker of the draft and current hand-written references, as the test it names. */
+/** Each marker on a draft or current guide or hand-written reference, as the test it names. */
 export function markerTests(repo: string, plugin: DocsPlugin): ProvenTest[] {
   return referenceTests(repo, plugin).map(test => ({ ...test, marker: true }))
 }

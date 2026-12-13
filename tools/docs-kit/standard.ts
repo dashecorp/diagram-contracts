@@ -1235,10 +1235,9 @@ function livePages(std: Standard, kinds: readonly string[]) {
   })
 }
 
-// Slice 4a (issue #271; the owner's slice 3 plan, section 5): a hand-written reference
-// is current when each of its prose blocks is generated or ends with `<!-- verified-by: <test file> > <title> -->`,
-// naming a test that asserts the block's statement. all.ts checks the test is defined (definesTest); in CI,
-// docs-evidence.ts requires it passed in the Tests step's JUnit report, as for a current decision's enforced_by.
+// Issues #271 and #312: markers on draft and current guides and hand-written references name tests that assert
+// their blocks. Only current hand-written references require a marker on every non-exempt prose block. The kit
+// checks the definition and requires a passing case in the runner's report (--junit for Node, --junit-python for Python).
 
 /** Any HTML comment that tries to be a marker (`verified-by`, `verified_by`, `Verified by` ...). */
 const MARKER_LIKE = /^<!--\s*verified[-_ ]?by\b/i
@@ -1403,10 +1402,9 @@ function proseBlocks(raw: string[], masked: string[], fenced: Set<number>, local
 }
 
 
-/** A reference's verified-by markers and the DOCS-verified findings: a malformed or misplaced marker, a marker naming
- * no test that runs, and, on a current page (`current`), a prose block that is neither generated nor verified.
- * `attempted` counts every marker, well-formed or not. Markers in a draft are checked and proven too (as a draft
- * guide's tagged blocks are), but a draft need not mark every block. */
+/** The markers in a guide or hand-written reference, including findings for malformed or misplaced markers and
+ * targets that name no runnable test. A current hand-written reference (`current`) also gets a finding for each
+ * unmarked, non-exempt prose block. `attempted` counts every marker, including malformed ones. */
 export function readReference(repo: string, plugin: DocsPlugin, file: string, text: string, current: boolean):
   { markers: VerifiedTest[]; attempted: number; findings: GuideFinding[] } {
   return readReferenceWith(standardOf(repo, plugin), file, text, current)
