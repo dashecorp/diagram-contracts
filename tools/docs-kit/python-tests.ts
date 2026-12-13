@@ -91,7 +91,7 @@ function notRunAbove(lines: readonly string[], at: number, indent: string): bool
  * def`; the last one counts, as in Python). Neither the class nor the method may carry a skip or expectedFailure
  * decorator. A method the class inherits is not defined here, so a marker names the class that defines it. */
 export function pythonTestProblem(source: string, className: string, method: string): string | undefined {
-  const lines = pythonCode(source.replace(/^﻿/, '')).split(/\r?\n/)
+  const lines = pythonCode(source.replace(/^\uFEFF/, '')).split(/\r?\n/)
   const header = new RegExp(`^class[ \\t]+${className}[ \\t]*[(:]`)
   const classes = lines.flatMap((line, index) => header.test(line) ? [index] : [])
   if (classes.length !== 1) return classes.length ? `defines class ${className} more than once` : `defines no top-level class ${className}`
