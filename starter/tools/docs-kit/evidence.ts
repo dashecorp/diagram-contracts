@@ -29,7 +29,8 @@ function decode(value: string): string {
       : name && name in ENTITIES ? ENTITIES[name] ?? match : match)
 }
 
-/** The outcomes of each test case in a node:test JUnit report, keyed `<file relative to repo> > <title>`. A test case
+/** The outcomes of each test case in a node:test JUnit report, keyed `<file relative to repo> > <title>` (a `.py` file's
+ * case with a `classname`: `<file> > <classname>.<name>`). A test case
  * passed only when its element is empty (`<testcase .../>`): node:test writes `<skipped type="todo">` for a todo test,
  * `<skipped>` for a skipped one and `<failure>` for a failure, and any other content is not counted as a pass. A test
  * with subtests is written as a `<testsuite>`, not a test case, so it is never found here. Attribute values are in
@@ -53,7 +54,11 @@ export function junitOutcomes(report: string, repo: string): Map<string, Outcome
     if (attributes.has('failure')) outcome = 'failed'
     const file = attributes.get('file') ?? ''
     const relative = path.isAbsolute(file) ? path.relative(repo, file).split(path.sep).join('/') : file
-    const key = `${relative} > ${attributes.get('name') ?? ''}`
+    const name = attributes.get('name') ?? ''
+    // Kit 0.1.1 part 1 (issue #312): a Python test (its file a `.py` file) is keyed by its class too, as a marker names
+    // it, `<file> > <Class>.<method>`: the repository's unittest runner writes `classname`, `name` and `file`.
+    const classname = attributes.get('classname') ?? ''
+    const key = `${relative} > ${relative.endsWith('.py') && classname ? `${classname}.` : ''}${name}`
     // Security review S1 (finding L2): one list per test, appended to, so many runs of one title stay linear.
     const runs = outcomes.get(key)
     if (runs) runs.push(outcome)

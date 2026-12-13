@@ -33,8 +33,7 @@ export type StandardSettings = {
    * review S1 (issue #304, finding H1): a file directly under .github/workflows/ with a .yml or .yaml name (the only
    * place GitHub runs a workflow from), and a regular file reached through real folders when it exists. */
   workflow: string
-  /** The first folders a backticked path is always read under, besides every top-level folder of the repository. */
-  pathRoots: string[]
+  /** The first folders a backticked path is always read under, besides every top-level folder of the repository. */  pathRoots: string[]
   /** The first folders of a test file a page names (`<file> > <title>`). */
   testRoots: string[]
   /** Build step C3 (issue #300, the plan): the run allowlist, the (program, script) pairs a guide's run line may
@@ -42,7 +41,24 @@ export type StandardSettings = {
   run: RunEntry[]
   /** The test file whose tests run the guide steps; the evidence step finds each step there by its title. */
   guideRunner: string
+  /** Kit 0.1.1 part 1 (issue #312, #306): pages below the root whose fields live in `fields`, as a root page's do, for a
+   * page that cannot carry front matter (one exported as it is). Optional; none when absent. */
+  nestedPages?: string[]
+  /** Kit 0.1.1 part 1 (issue #312): where a verified-by marker may name a Python test, `<file> > <Class>.<method>`: the
+   * first folders of the test file (`roots`) and the patterns its file name matches (`files`, such as `test_*.py`).
+   * Optional; without it no marker names a Python test. The kit reads such a file as text and never runs Python. */
+  pythonTests?: PythonTests
 }
+
+/** StandardSettings.pythonTests. */
+export type PythonTests = { roots: string[]; files: string[] }
+
+/** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312): every other key is required. */
+export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests']
+
+/** The pages whose fields live in the fields file, not in front matter: the root pages, then the nested pages. */
+export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nestedPages'>): string[] =>
+  [...settings.rootPages, ...settings.nestedPages ?? []]
 
 /** One entry of the run allowlist: a guide's line `node <script> [arguments]` (or `npm run` of a package script that
  * is one) runs only when `script`, its path from the repository root, is listed with `program` `node`. `node` is this
@@ -146,7 +162,7 @@ function pluginFile(repo: string, value: unknown): string {
 
 function standardSettings(repo: string, value: unknown): StandardSettings {
   const keys = Object.keys(DEFAULT_STANDARD)
-  const given = record(value, 'standard', keys)
+  const given = record(value, 'standard', [...keys, ...OPTIONAL_STANDARD_KEYS])
   const missing = keys.filter(key => !(key in given))
   if (missing.length) {
     throw new Error(`${CONFIG_FILE}: standard lacks ${missing.join(', ')}; a config gives every key, so no default of the pilot applies`)
@@ -170,14 +186,60 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
     if (entry.some(entersNever)) throw new Error(`${CONFIG_FILE}: standard.${key} may not name ${NEVER_ENTERED.join(', ')}`)
     return entry
   }
-  return {
+  const settings: StandardSettings = {
     fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
     testRoots: folders('testRoots'), run: runEntries(repo, given.run), guideRunner: file('guideRunner'),
   }
+  if ('nestedPages' in given) settings.nestedPages = nestedPages(repo, given.nestedPages, settings.rootPages)
+  if ('pythonTests' in given) settings.pythonTests = pythonTests(given.pythonTests)
+  return settings
+}
+
+/** Kit 0.1.1 part 1 (issue #312, #306): `standard.nestedPages`, held as `rootPages` is (names of real segments, never
+ * through node_modules, .git or .github, compared without case and trailing dots), but each a relative file path below
+ * the root: a page at the root belongs in `rootPages`. Listed once, and a regular file under real folders when it
+ * exists. */
+function nestedPages(repo: string, value: unknown, rootPages: readonly string[]): string[] {
+  if (!Array.isArray(value) || !value.every(isFile)) throw new Error(`${CONFIG_FILE}: standard.nestedPages must be a list of relative file paths`)
+  const pages: string[] = []
+  for (const page of value) {
+    if (!page.includes('/')) {
+      throw new Error(`${CONFIG_FILE}: standard.nestedPages holds pages below the root; ${page} is at the root, so list it in rootPages`)
+    }
+    if (entersNever(page)) throw new Error(`${CONFIG_FILE}: standard.nestedPages may not name a page under ${NEVER_ENTERED.join(', ')}: ${page}`)
+    if (pages.includes(page) || rootPages.includes(page)) throw new Error(`${CONFIG_FILE}: standard.nestedPages lists ${page} twice`)
+    if (entryKind(repo, page) === 'other') throw new Error(`${CONFIG_FILE}: a standard.nestedPages page must be a regular file, not a folder or a link: ${page}`)
+    pages.push(page)
+  }
+  return pages
+}
+
+/** A file name pattern of `standard.pythonTests.files`: one segment of letters, digits, `.`, `_`, `-` and at most one
+ * `*`, ending in `.py`, and not `*.py` alone. */
+const PYTHON_FILE_PATTERN = /^[A-Za-z0-9._-]*\*?[A-Za-z0-9._-]*\.py$/
+
+/** Kit 0.1.1 part 1 (issue #312): `standard.pythonTests`, `{ "roots": [...], "files": [...] }`, both lists given and
+ * not empty. `roots` are held as `testRoots` are (names at the root, never node_modules, .git or .github); each of
+ * `files` is a PYTHON_FILE_PATTERN that fixes part of the name, so no default and no pattern widens what a marker may
+ * name beyond what the config says. */
+function pythonTests(value: unknown): PythonTests {
+  const given = record(value, 'standard.pythonTests', ['roots', 'files'])
+  const { roots, files } = given
+  if (!Array.isArray(roots) || !roots.length || !roots.every(isSegment)) {
+    throw new Error(`${CONFIG_FILE}: standard.pythonTests.roots must be a list of one or more names at the root`)
+  }
+  if (roots.some(entersNever)) throw new Error(`${CONFIG_FILE}: standard.pythonTests.roots may not name ${NEVER_ENTERED.join(', ')}`)
+  if (!Array.isArray(files) || !files.length ||
+    !files.every(file => typeof file === 'string' && PYTHON_FILE_PATTERN.test(file) && file !== '*.py')) {
+    throw new Error(`${CONFIG_FILE}: standard.pythonTests.files must be a list of one or more file name patterns ending in .py, ` +
+      'with at most one * and more than *.py, such as test_*.py')
+  }
+  return { roots: [...roots], files: [...files] }
 }
 
 /** The run allowlist (StandardSettings.run): a list of `{ "program": "node", "script": "<path>" }`, each script a
- * relative file path outside node_modules, .git and .github, listed once, and (build step C4, review L8 of PR #301)
+ * relative file path outside node_modules, .git and .github, listed once unless every entry of it pins `args` (kit
+ * 0.1.1 part 1, issue #312), and (build step C4, review L8 of PR #301)
  * never a folder or a symbolic link: a script that exists is a regular file under real folders. Security review S1
  * (finding M4): an entry may also pin `args`, a list of strings, and `cwd`, `.` or a relative folder path outside
  * node_modules, .git and .github. */
@@ -191,8 +253,6 @@ function runEntries(repo: string, value: unknown): RunEntry[] {
     }
     if (!isFile(script)) throw new Error(`${CONFIG_FILE}: a standard.run script must be a relative file path`)
     if (entersNever(script)) throw new Error(`${CONFIG_FILE}: a standard.run script may not be under ${NEVER_ENTERED.join(', ')}: ${script}`)
-    if (entries.some(other => other.script === script)) throw new Error(`${CONFIG_FILE}: standard.run lists ${script} twice`)
-    if (entryKind(repo, script) === 'other') throw new Error(`${CONFIG_FILE}: a standard.run script must be a regular file, not a folder or a link: ${script}`)
     const entry: RunEntry = { program: 'node', script }
     if ('args' in pins) {
       const { args } = pins
@@ -207,6 +267,16 @@ function runEntries(repo: string, value: unknown): RunEntry[] {
       if (entersNever(cwd)) throw new Error(`${CONFIG_FILE}: the cwd of standard.run ${script} may not be under ${NEVER_ENTERED.join(', ')}`)
       entry.cwd = cwd
     }
+    // Kit 0.1.1 part 1 (issue #312): a script may be listed more than once, each entry one exact argument set, so that
+    // every entry of it pins `args`; and no two entries may allow the same line from the same directory.
+    const same = entries.filter(other => other.script === script)
+    if (same.length && (!entry.args || same.some(other => !other.args))) {
+      throw new Error(`${CONFIG_FILE}: standard.run lists ${script} twice; a script listed more than once pins args on every entry`)
+    }
+    const overlap = same.find(other => JSON.stringify(other.args) === JSON.stringify(entry.args) &&
+      (other.cwd === undefined || entry.cwd === undefined || other.cwd === entry.cwd))
+    if (overlap) throw new Error(`${CONFIG_FILE}: standard.run lists ${script} twice with the arguments ${JSON.stringify(entry.args)}`)
+    if (entryKind(repo, script) === 'other') throw new Error(`${CONFIG_FILE}: a standard.run script must be a regular file, not a folder or a link: ${script}`)
     entries.push(entry)
   }
   return entries
