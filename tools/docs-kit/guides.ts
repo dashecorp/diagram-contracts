@@ -12,12 +12,23 @@
 // into the kit from the pilot's tools/verify/docs-guides.ts. The named checkers come from the plugin the runner file
 // hands in, and whatever the repository's checkers need from its own code (`code`) is handed through untouched; the
 // kit never reads it. Plain Node, no package (ADR 0002).
+// Kit 0.1.1 part 2 (issue #315; security review S1, section 3): a run line may also start `python3`, only through the
+// config's interpreter entry. Before every run the runner resolves the entry's absolute path and requires the real
+// path the entry names, a regular file owned by root that no group or other user may write, outside the repository and
+// the temporary folders, which prints the entry's exact version; it then starts that real path (never a name looked up
+// on PATH) with `-I -B` before the script, the script's real path under a run root, a cleaned environment (PATH, and
+// HOME and TMPDIR set to a new empty folder; no PYTHON* variable), and the same timeout, process-group kill and output
+// cap as this Node. A generated block that names a command of `standard.generatedCommands` is a step too (role
+// `generated`): the runner runs the command the same way and compares its output with the block.
 import { spawn } from 'node:child_process'
+import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { TextDecoder } from 'node:util'
 
+import { INTERPRETER_FLAGS, type Interpreter } from './config.ts'
 import type { DocsPlugin } from './plugin.ts'
-import { guideCheckers, MAX_PAGE_SECONDS, packageScripts, runPlan, standardOf, type GuideStep } from './standard.ts'
+import { guideCheckers, MAX_PAGE_SECONDS, packageScripts, runPlan, standardOf, type GuideStep, type RunPlan } from './standard.ts'
 
 /** Output beyond this, on stdout and stderr together, stops the step. */
 export const OUTPUT_CAP = 1024 * 1024
@@ -35,13 +46,14 @@ function text(chunks: Uint8Array[]): string {
 
 type Ran = { code: number | null; signal: string | null; stdout: string; stderr: string; timedOut: boolean; overflow: boolean; aborted: boolean }
 
-/** Runs this Node with `args` in `cwd`, PATH alone in its environment; on timeout, overflow or `signal`'s abort kills
- * its process group. */
-function runNode(cwd: string, args: string[], timeoutMs: number, signal: AbortSignal | undefined): Promise<Ran> {
+/** Runs `file` (an absolute path) with `args` in `cwd` and exactly the environment `env`; on timeout, overflow or
+ * `signal`'s abort kills its process group. */
+function runProcess(file: string, cwd: string, args: string[], env: Record<string, string>, timeoutMs: number,
+  signal: AbortSignal | undefined): Promise<Ran> {
   return new Promise((resolve, reject) => {
     // Detached on POSIX: the child leads its own process group, so a kill reaches anything it started.
-    const child = spawn(process.execPath, args, {
-      cwd, env: { PATH: process.env.PATH ?? '' }, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    const child = spawn(file, args, {
+      cwd, env, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
       detached: process.platform !== 'win32',
     })
     const stdout: Uint8Array[] = []
@@ -129,24 +141,154 @@ export async function runGuideStep(repo: string, plugin: DocsPlugin, step: Guide
     if (!checker || !step.check) return `refused: no checker named "${name}" is registered`
     return checker.check({ repo, doc: step.doc, line: step.line, lines: step.check.lines, code, options: step.check.options })
   }
-  if (step.role !== 'run') return `no ${step.role} runner is built yet (slice 3e)`
+  if (step.role !== 'run' && step.role !== 'generated') return `no ${step.role} runner is built yet (slice 3e)`
   if (!step.commands.length) return 'the block holds no command'
   const scripts = packageScripts(repo)
-  const { run } = standardOf(repo, plugin).settings
+  const { settings } = standardOf(repo, plugin)
+  let commands = step.commands
+  if (step.role === 'generated') {
+    // Kit 0.1.1 part 2 (issue #315): the command comes from the config at run time, as a run line's plan does.
+    const name = step.generated?.name ?? ''
+    const entry = settings.generatedCommands && Object.hasOwn(settings.generatedCommands, name) ? settings.generatedCommands[name] : undefined
+    if (!entry || !step.generated) return `refused: standard.generatedCommands has no command "${name}"`
+    if (plugin.generated.source.generators.has(name)) return `refused: "${name}" is also a plugin generator`
+    commands = [{ line: step.line, text: entry.command }]
+  }
   let printed = ''
-  for (const { line, text } of step.commands) {
-    const plan = runPlan(repo, step.cwd, text, scripts, run)
+  for (const { line, text } of commands) {
+    const plan = runPlan(repo, step.cwd, text, scripts, settings.run, settings.interpreters ?? {})
     if ('problem' in plan) return `line ${line}, "${text}": refused: ${plan.problem}`
     if (signal?.aborted) return `line ${line}, "${text}": not started, the test was stopped`
-    const ran = await runNode(path.join(repo, step.cwd), plan.args, step.timeout * 1000, signal)
-    if (ran.aborted) return `line ${line}, "${text}": stopped with the test (its process group was killed)`
-    if (ran.timedOut) return `line ${line}, "${text}": did not finish within ${step.timeout} s`
-    if (ran.overflow) return `line ${line}, "${text}": printed more than ${OUTPUT_CAP} bytes`
-    if (ran.code !== 0) return `line ${line}, "${text}": exited with ${ran.code ?? ran.signal}\n${excerpt(ran.stderr || ran.stdout)}`
+    const ran = await runCommand(repo, plan, step.cwd, step.timeout, signal)
+    if ('problem' in ran) return `line ${line}, "${text}": ${ran.problem}`
     printed += ran.stdout
+  }
+  if (step.role === 'generated') {
+    const want = step.generated?.text ?? ''
+    return normalize(printed) === want.replace(/\n+$/, '') ? undefined
+      : `generated block "${step.generated?.name ?? ''}" is stale: its command printed\n${excerpt(printed)}\nbut the block holds\n${excerpt(want)}`
   }
   return step.output ? outputProblem(printed, step.output) : undefined
 }
+
+/** What the runner started for one plan: its standard output when it exited 0, or why it was refused or failed. */
+export type CommandResult = { stdout: string } | { problem: string }
+
+/** Why a finished run failed (stopped, too slow, too much output, a non-zero exit), or undefined. */
+function ranProblem(ran: Ran, timeout: number, label = ''): string | undefined {
+  if (ran.aborted) return `stopped with the test (its process group was killed)${label}`
+  if (ran.timedOut) return `did not finish within ${timeout} s${label}`
+  if (ran.overflow) return `printed more than ${OUTPUT_CAP} bytes${label}`
+  if (ran.code !== 0) return `exited with ${ran.code ?? ran.signal}${label}\n${excerpt(ran.stderr || ran.stdout)}`
+  return undefined
+}
+
+/** Runs one plan of runPlan in `cwd` (relative to the repository) with a timeout in seconds: this Node with PATH alone,
+ * or (kit 0.1.1 part 2, issue #315) the python3 interpreter entry's real path, once interpreterCheck and the script's
+ * real path hold, with INTERPRETER_FLAGS first and the cleaned environment of interpreterEnvironment. The config is
+ * read again here, so the interpreter entry in force is the one the run uses. */
+export async function runCommand(repo: string, plan: RunPlan, cwd: string, timeout: number, signal?: AbortSignal): Promise<CommandResult> {
+  if (plan.program !== 'python3') {
+    const ran = await runProcess(process.execPath, path.join(repo, cwd), plan.args, { PATH: process.env.PATH ?? '' }, timeout * 1000, signal)
+    const problem = ranProblem(ran, timeout)
+    return problem === undefined ? { stdout: ran.stdout } : { problem }
+  }
+  const interpreter = standardOf(repo).settings.interpreters?.python3
+  if (!interpreter) return { problem: 'refused: python3 runs only through an interpreter entry (standard.interpreters.python3), which this config does not have' }
+  // The flags are the kit's, not the line's: a plan without them first is never started.
+  if (INTERPRETER_FLAGS.some((flag, index) => plan.args[index] !== flag)) {
+    return { problem: `refused: the interpreter runs only with ${INTERPRETER_FLAGS.join(' ')} before its script, not ${JSON.stringify(plan.args)}` }
+  }
+  const scriptProblem = interpreterScriptProblem(repo, cwd, plan.args[INTERPRETER_FLAGS.length] ?? '', interpreter)
+  if (scriptProblem !== undefined) return { problem: `refused: ${scriptProblem}` }
+  const checked = await interpreterCheck(repo, interpreter, signal)
+  if ('problem' in checked) return { problem: `refused: ${checked.problem}` }
+  const label = ` (python3: ${checked.real}, ${interpreter.version})`
+  const home = mkdtempSync(path.join(tmpdir(), 'docs-kit-python-'))
+  try {
+    const ran = await runProcess(checked.real, path.join(repo, cwd), plan.args, interpreterEnvironment(home), timeout * 1000, signal)
+    const problem = ranProblem(ran, timeout, label)
+    return problem === undefined ? { stdout: ran.stdout } : { problem }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+/** The whole environment an interpreter is started with: PATH as this Node has it, and HOME and TMPDIR set to `home`, a
+ * new empty folder the runner makes for the run and removes after it. Nothing else of this process's environment
+ * passes, so no PYTHON* variable (PYTHONPATH, PYTHONSTARTUP, PYTHONHOME ...) reaches the interpreter even before `-I`
+ * makes it ignore them. */
+export function interpreterEnvironment(home: string): Record<string, string> {
+  return { PATH: process.env.PATH ?? '', HOME: home, TMPDIR: home }
+}
+
+/** Whether `child` is `parent` or lies under it (both absolute). */
+function within(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child)
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+}
+
+/** The real path of an absolute path, or undefined when it does not resolve. */
+function realOrNone(file: string): string | undefined {
+  try {
+    return realpathSync(file)
+  } catch {
+    return undefined
+  }
+}
+
+/** Why the script of an interpreter plan may not run, or undefined: its real path must be the path the plan names from
+ * the repository's real path (no link anywhere on the way), a regular file under one of the entry's run roots. */
+export function interpreterScriptProblem(repo: string, cwd: string, script: string, interpreter: Interpreter): string | undefined {
+  const realRepo = realpathSync(repo)
+  const expected = path.join(realRepo, ...path.posix.join(cwd, script).split('/'))
+  const real = realOrNone(path.join(repo, cwd, script))
+  if (real === undefined) return `the script ${script} does not resolve`
+  if (real !== expected) return `the script ${script} resolves to ${real}, not ${expected}: a link on its way is not followed`
+  if (!statSync(real).isFile()) return `the script ${script} is not a regular file`
+  const roots = interpreter.runRoots.map(root => path.join(realRepo, ...root.split('/')))
+  if (!roots.some(root => within(root, real) && real !== root)) {
+    return `the script ${real} lies under no run root of standard.interpreters.python3 (${interpreter.runRoots.join(', ')})`
+  }
+  return undefined
+}
+
+/** Kit 0.1.1 part 2 (issue #315; security review S1, section 3, items 1, 2 and 5): before every run, the interpreter
+ * entry's real path, or why it may not run: `path` is absolute and resolves (realpath) to exactly `realPath`, a regular
+ * file outside the repository, the temporary folder and RUNNER_TEMP (each by real path); on POSIX owned by root with no
+ * group or other write bit, a file the job cannot have written; and started with INTERPRETER_FLAGS and `--version` in
+ * the cleaned environment, it exits 0 and prints exactly `version`. */
+export async function interpreterCheck(repo: string, interpreter: Interpreter, signal?: AbortSignal): Promise<{ real: string } | { problem: string }> {
+  const { path: named, realPath, version } = interpreter
+  if (!path.isAbsolute(named)) return { problem: `the interpreter ${named} is not an absolute path` }
+  const real = realOrNone(named)
+  if (real === undefined) return { problem: `the interpreter ${named} does not resolve` }
+  if (real !== realPath) return { problem: `the interpreter ${named} resolves to ${real}, not to ${realPath}, the real path its entry names` }
+  const stats = statSync(real)
+  if (!stats.isFile()) return { problem: `the interpreter ${real} is not a regular file` }
+  for (const folder of [repo, tmpdir(), process.env.RUNNER_TEMP]) {
+    const realFolder = folder ? realOrNone(folder) : undefined
+    if (realFolder !== undefined && within(realFolder, real)) return { problem: `the interpreter ${real} lies inside ${realFolder}, which the job can write` }
+  }
+  if (process.platform !== 'win32') {
+    if (stats.uid !== 0) return { problem: `the interpreter ${real} is owned by user ${stats.uid}, not by root` }
+    if ((stats.mode & 0o022) !== 0) return { problem: `the interpreter ${real} may be written by its group or other users (mode ${(stats.mode & 0o777).toString(8)})` }
+  }
+  const home = mkdtempSync(path.join(tmpdir(), 'docs-kit-python-'))
+  try {
+    const ran = await runProcess(real, home, [...INTERPRETER_FLAGS, '--version'], interpreterEnvironment(home), VERSION_TIMEOUT * 1000, signal)
+    const problem = ranProblem(ran, VERSION_TIMEOUT)
+    if (problem !== undefined) return { problem: `the interpreter ${real} --version: ${problem}` }
+    const printed = normalize(ran.stdout || ran.stderr)
+    if (printed !== version) return { problem: `the interpreter ${real} prints ${JSON.stringify(excerpt(printed))} for --version, not ${JSON.stringify(version)}` }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+  return { real }
+}
+
+/** The seconds an interpreter's `--version` may take. */
+const VERSION_TIMEOUT = 10
 
 /** The test of one guide step, as `test(...)` takes it: its title (what the evidence step looks for), a timeout above
  * the step's own, and a body that fails with the guide's path, line and reason. The caller makes the `test()` call:

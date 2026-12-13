@@ -49,13 +49,38 @@ export type StandardSettings = {
    * first folders of the test file (`roots`) and the patterns its file name matches (`files`, such as `test_*.py`).
    * Optional; without it no marker names a Python test. The kit reads such a file as text and never runs Python. */
   pythonTests?: PythonTests
+  /** Kit 0.1.1 part 2 (issue #315; security review S1, section 3): the interpreters a run entry may name besides this
+   * Node, by program. Optional; without it no run entry and no run line names `python3`. */
+  interpreters?: Interpreters
+  /** Kit 0.1.1 part 2 (issue #315): generated blocks whose expected text is a command's standard output, by name: a
+   * `<!-- generated:<name> -->` block names one. The command is a run line the run allowlist allows from the
+   * repository root. Optional; none when absent. */
+  generatedCommands?: Record<string, GeneratedCommand>
 }
 
 /** StandardSettings.pythonTests. */
 export type PythonTests = { roots: string[]; files: string[] }
 
-/** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312): every other key is required. */
-export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests']
+/** Kit 0.1.1 part 2 (issue #315; security review S1, section 3): one interpreter the kit may start. `path` is the
+ * absolute path the config names (never a name looked up on PATH); `realPath` the absolute path it must resolve to
+ * (realpath) before every run, which is the file the kit starts; `version` what it must print for `--version` before
+ * every run (`Python 3.12.3`); `runRoots` the folders of the repository its scripts must lie under, by real path. The
+ * kit always starts it with `-I -B` before the script (INTERPRETER_FLAGS); the config cannot change them. */
+export type Interpreter = { path: string; realPath: string; version: string; runRoots: string[] }
+
+/** StandardSettings.interpreters: `python3` is the only program an interpreter entry may name in this kit version. */
+export type Interpreters = { python3?: Interpreter }
+
+/** StandardSettings.generatedCommands: one run line, run from the repository root, and its timeout in seconds. */
+export type GeneratedCommand = { command: string; timeout: number }
+
+/** The flags the kit puts before the script whenever it starts an interpreter: isolated mode (no PYTHON* variable, no
+ * user site folder, the script's folder and the working directory not on sys.path) and no bytecode written. */
+export const INTERPRETER_FLAGS: readonly string[] = ['-I', '-B']
+
+/** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312; part 2, issue #315): every other key is
+ * required. */
+export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands']
 
 /** The pages whose fields live in the fields file, not in front matter: the root pages, then the nested pages. */
 export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nestedPages'>): string[] =>
@@ -63,18 +88,19 @@ export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nes
 
 /** One entry of the run allowlist: a guide's line `node <script> [arguments]` (or `npm run` of a package script that
  * is one) runs only when `script`, its path from the repository root, is listed with `program` `node`. `node` is this
- * Node (process.execPath), never a program looked up on PATH. No other program is allowed in this kit version (see
- * RUN_PROGRAMS). Security review S1 (issue #304, finding M4): `args`, when given, is the exact list of arguments a line
- * must pass after the script (`[]` for none), and `cwd`, when given, the one directory a block may run it from (`.`
- * for the repository root); a line with other arguments, or a block in another directory, is refused. */
-export type RunEntry = { program: 'node'; script: string; args?: string[]; cwd?: string }
+ * Node (process.execPath), never a program looked up on PATH. Security review S1 (issue #304, finding M4): `args`,
+ * when given, is the exact list of arguments a line must pass after the script (`[]` for none), and `cwd`, when given,
+ * the one directory a block may run it from (`.` for the repository root); a line with other arguments, or a block in
+ * another directory, is refused. Kit 0.1.1 part 2 (issue #315): `program` may be `python3` only when
+ * `standard.interpreters.python3` exists; such an entry pins both `args` and `cwd`, and its script is a `.py` file
+ * under one of the interpreter's `runRoots`. */
+export type RunEntry = { program: 'node' | 'python3'; script: string; args?: string[]; cwd?: string }
 
-/** The programs a run entry may name. Note for the security review S1 (plan section 4): any program but `node` would
- * be found through PATH, which a checked-out file or an earlier step could shadow. The plan names two ways: an
- * absolute interpreter path given in the config (taken from the workflow), or a PATH lookup whose resolved path is
- * checked (outside the repository and the runner's temporary folder) and recorded in the step's test. Until S1 rules,
- * the config refuses every other program, so the plan's `python3 -I kit/brain.py` waits for that ruling. */
-export const RUN_PROGRAMS: readonly string[] = ['node']
+/** The programs a run entry may name (security review S1, section 3: a table, not a PATH lookup). `node` is this Node,
+ * with `--disallow-code-generation-from-strings`; `python3` is the absolute interpreter of
+ * `standard.interpreters.python3`, with INTERPRETER_FLAGS, and only when that entry exists. Any other program is
+ * refused, and so is `python3` without its interpreter entry. */
+export const RUN_PROGRAMS: readonly string[] = ['node', 'python3']
 
 /** Folders no settings list, path or run script may pass through: installed packages, git's own folder and the
  * workflows, which a run step must never reach (review L1 of PR #299). */
@@ -187,13 +213,79 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
     if (entry.some(entersNever)) throw new Error(`${CONFIG_FILE}: standard.${key} may not name ${NEVER_ENTERED.join(', ')}`)
     return entry
   }
+  // Kit 0.1.1 part 2 (issue #315): the interpreters first, since a run entry naming python3 needs its entry.
+  const interpreters = 'interpreters' in given ? interpreterEntries(given.interpreters) : undefined
   const settings: StandardSettings = {
     fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
-    testRoots: folders('testRoots'), run: runEntries(repo, given.run), guideRunner: file('guideRunner'),
+    testRoots: folders('testRoots'), run: runEntries(repo, given.run, interpreters), guideRunner: file('guideRunner'),
   }
   if ('nestedPages' in given) settings.nestedPages = nestedPages(repo, given.nestedPages, settings.rootPages)
   if ('pythonTests' in given) settings.pythonTests = pythonTests(given.pythonTests)
+  if (interpreters) settings.interpreters = interpreters
+  if ('generatedCommands' in given) settings.generatedCommands = generatedCommands(given.generatedCommands)
   return settings
+}
+
+/** An absolute POSIX path in normal form: starts with `/`, no `.` or `..` segment, no `//`, no trailing `/`, and only
+ * letters, digits, `.`, `_`, `-` and `+` in its segments. */
+const ABSOLUTE_PATH = /^(?:\/[A-Za-z0-9._+-]+)+$/
+const isAbsolutePath = (value: unknown): value is string => typeof value === 'string' && ABSOLUTE_PATH.test(value) &&
+  value.split('/').slice(1).every(segment => segment !== '.' && segment !== '..')
+
+/** What `--version` of a Python interpreter prints: `Python <major>.<minor>.<micro>`, nothing more. */
+const PYTHON_VERSION = /^Python \d+\.\d+\.\d+$/
+
+/** Kit 0.1.1 part 2 (issue #315; security review S1, section 3): `standard.interpreters`, `{ "python3": { "path",
+ * "realPath", "version", "runRoots" } }`. Read here as data only; whether the path resolves to `realPath`, the file is
+ * owned by root and not writable by others, lies outside the repository and the temporary folders, and prints `version`
+ * is checked by the runner before every run (guides.ts), on the machine that runs it. */
+function interpreterEntries(value: unknown): Interpreters {
+  const given = record(value, 'standard.interpreters', ['python3'])
+  const entries: Interpreters = {}
+  if ('python3' in given) {
+    const name = 'standard.interpreters.python3'
+    const entry = record(given.python3, name, ['path', 'realPath', 'version', 'runRoots'])
+    const missing = ['path', 'realPath', 'version', 'runRoots'].filter(key => !(key in entry))
+    if (missing.length) throw new Error(`${CONFIG_FILE}: ${name} lacks ${missing.join(', ')}`)
+    const { path: at, realPath, version, runRoots } = entry
+    if (!isAbsolutePath(at)) throw new Error(`${CONFIG_FILE}: ${name}.path must be an absolute path in normal form, such as /usr/bin/python3`)
+    if (!isAbsolutePath(realPath)) throw new Error(`${CONFIG_FILE}: ${name}.realPath must be an absolute path in normal form, such as /usr/bin/python3.12`)
+    if (typeof version !== 'string' || !PYTHON_VERSION.test(version)) {
+      throw new Error(`${CONFIG_FILE}: ${name}.version must be what --version prints, such as "Python 3.12.3"`)
+    }
+    if (!Array.isArray(runRoots) || !runRoots.length || !runRoots.every(isFile)) {
+      throw new Error(`${CONFIG_FILE}: ${name}.runRoots must be a list of one or more relative folder paths`)
+    }
+    if (runRoots.some(entersNever)) throw new Error(`${CONFIG_FILE}: ${name}.runRoots may not be under ${NEVER_ENTERED.join(', ')}`)
+    entries.python3 = { path: at, realPath, version, runRoots: [...runRoots] }
+  }
+  return entries
+}
+
+/** A name of `standard.generatedCommands`, as a generated block's marker writes it. */
+const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+/** The seconds a generated block's command may take: the guide runner's default and most. */
+export const COMMAND_TIMEOUT = { default: 60, max: 120 } as const
+
+/** Kit 0.1.1 part 2 (issue #315): `standard.generatedCommands`, `{ "<name>": { "command": "<run line>", "timeout": <s> }
+ * }`, `timeout` optional (COMMAND_TIMEOUT). Whether the run allowlist allows the command is the judging check's finding
+ * (standard.ts) and the runner's refusal (guides.ts), from the same plan as a guide's run line. */
+function generatedCommands(value: unknown): Record<string, GeneratedCommand> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${CONFIG_FILE}: standard.generatedCommands must be an object`)
+  const commands: Record<string, GeneratedCommand> = {}
+  for (const [name, item] of Object.entries(value)) {
+    if (!COMMAND_NAME.test(name)) throw new Error(`${CONFIG_FILE}: a standard.generatedCommands name is letters, digits, ., _ and -: ${JSON.stringify(name)}`)
+    const entry = record(item, `standard.generatedCommands.${name}`, ['command', 'timeout'])
+    const { command, timeout = COMMAND_TIMEOUT.default } = entry
+    if (typeof command !== 'string' || !command.trim() || /[\r\n]/.test(command)) {
+      throw new Error(`${CONFIG_FILE}: standard.generatedCommands.${name}.command must be one run line`)
+    }
+    if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout < 1 || timeout > COMMAND_TIMEOUT.max) {
+      throw new Error(`${CONFIG_FILE}: standard.generatedCommands.${name}.timeout must be a whole number of seconds from 1 to ${COMMAND_TIMEOUT.max}`)
+    }
+    commands[name] = { command: command.trim(), timeout }
+  }
+  return commands
 }
 
 /** Kit 0.1.1 part 1 (issue #312, #306): `standard.nestedPages`, held as `rootPages` is (names of real segments, never
@@ -247,17 +339,30 @@ function pythonTests(value: unknown): PythonTests {
  * never a folder or a symbolic link: a script that exists is a regular file under real folders. Security review S1
  * (finding M4): an entry may also pin `args`, a list of strings, and `cwd`, `.` or a relative folder path outside
  * node_modules, .git and .github. */
-function runEntries(repo: string, value: unknown): RunEntry[] {
+function runEntries(repo: string, value: unknown, interpreters: Interpreters | undefined): RunEntry[] {
   if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: standard.run must be a list of { "program", "script" } entries`)
   const entries: RunEntry[] = []
   for (const item of value) {
     const { program, script, ...pins } = record(item, 'a standard.run entry', ['program', 'script', 'args', 'cwd'])
-    if (typeof program !== 'string' || !RUN_PROGRAMS.includes(program)) {
-      throw new Error(`${CONFIG_FILE}: standard.run allows the program ${RUN_PROGRAMS.join(', ')} only, not ${JSON.stringify(program)}; another program waits for the security review S1`)
+    if (program !== 'node' && program !== 'python3') {
+      throw new Error(`${CONFIG_FILE}: standard.run allows the programs ${RUN_PROGRAMS.join(', ')} only, not ${JSON.stringify(program)}`)
     }
     if (!isFile(script)) throw new Error(`${CONFIG_FILE}: a standard.run script must be a relative file path`)
     if (entersNever(script)) throw new Error(`${CONFIG_FILE}: a standard.run script may not be under ${NEVER_ENTERED.join(', ')}: ${script}`)
-    const entry: RunEntry = { program: 'node', script }
+    // Kit 0.1.1 part 2 (issue #315; security review S1, section 3): python3 only through its interpreter entry, an
+    // allowlisted (interpreter, script, args, cwd) entry with every part pinned, and a .py script under a run root.
+    const interpreter = program === 'python3' ? interpreters?.python3 : undefined
+    if (program === 'python3') {
+      if (!interpreter) {
+        throw new Error(`${CONFIG_FILE}: standard.run names python3, which runs only through an interpreter entry (standard.interpreters.python3); this config has none`)
+      }
+      if (!('args' in pins) || !('cwd' in pins)) throw new Error(`${CONFIG_FILE}: a python3 entry of standard.run pins args and cwd: ${script}`)
+      if (!script.endsWith('.py')) throw new Error(`${CONFIG_FILE}: a python3 entry of standard.run runs a .py script: ${script}`)
+      if (!interpreter.runRoots.some(root => script.startsWith(`${root}/`))) {
+        throw new Error(`${CONFIG_FILE}: a python3 script lies under a run root of standard.interpreters.python3 (${interpreter.runRoots.join(', ')}): ${script}`)
+      }
+    }
+    const entry: RunEntry = { program, script }
     if ('args' in pins) {
       const { args } = pins
       if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string' && arg !== '')) {

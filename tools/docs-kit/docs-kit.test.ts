@@ -333,8 +333,8 @@ test('issue #302 (review M1 and L2 of PR #303): only the canonical copy rewrites
   })
 })
 
-test('issue #302: the canonical copy matches its lock, which records version 0.1.0 and no commit', () => {
-  assert.equal(KIT_VERSION, '0.1.0')
+test('issue #302: the canonical copy matches its lock, which records version 0.1.1 and no commit', () => {
+  assert.equal(KIT_VERSION, '0.1.1')
   assert.deepEqual(lockReport(kit).lines, [`DOCS-KIT lock: 0 problem(s) for ${lockedFiles(kit).files.length} file(s) of ${VERSION}`])
   assert.equal(readFileSync(path.join(kit, MANIFEST_FILE), 'utf8'), manifestOf(kit))
   assert.deepEqual(readLock(kit), { ...readLock(kit) as object, kit: KIT_NAME, version: KIT_VERSION, source: 'dashecorp/diagram-contracts', commit: null })

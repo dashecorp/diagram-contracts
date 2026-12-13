@@ -11,7 +11,8 @@ import path, { posix } from 'node:path'
 import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
-import { CONFIG_FILE, entersNever, fieldPagesOf, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type RunEntry, type StandardSettings } from './config.ts'
+import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type Interpreters,
+  type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER } from './decisions-ledger.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
@@ -707,9 +708,12 @@ const NODE_FLAG = '--disallow-code-generation-from-strings'
  * `doc:check=` block or marker (`check`: the checker's name and the snippet it reads, the block's body or the
  * paragraph after the marker). `title` is the name of its test in the guide runner (StandardSettings.guideRunner). */
 export type GuideStep = {
-  doc: string; line: number; title: string; role: 'run' | 'server' | 'check'; commands: { line: number; text: string }[]
+  doc: string; line: number; title: string; role: 'run' | 'server' | 'check' | 'generated'; commands: { line: number; text: string }[]
   cwd: string; timeout: number; output?: { lines: string[]; match: 'exact' | 'lines' }
   check?: { name: string; lines: { line: number; text: string }[]; options: Record<string, string> }
+  /** Kit 0.1.1 part 2 (issue #315): a generated block whose expected text is a command's output (role `generated`): the
+   * name of its `standard.generatedCommands` entry and the block's text between its markers. */
+  generated?: { name: string; text: string }
 }
 type GuideFinding = { line: number; message: string }
 
@@ -795,11 +799,12 @@ export function packageScripts(repo: string): Record<string, string> {
  * Everything else (`dotnet`, `git`, `npm ci`, `npm test`, an environment assignment) may appear only in a doc:ci block,
  * which CI matches and never runs. */
 export function runPlan(repo: string, cwd: string, line: string, scripts: Record<string, string> | undefined,
-  run: readonly RunEntry[] = standardSettingsOf(repo).run): { args: string[] } | { problem: string } {
+  run: readonly RunEntry[] = standardSettingsOf(repo).run, interpreters?: Interpreters): RunPlan | { problem: string } {
   const words = commandWords(line)
   if (typeof words === 'string') return { problem: words }
   const [program = '', ...rest] = words
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return { problem: `"${program}" sets an environment variable; the runner passes PATH only` }
+  if (program === 'python3') return pythonPlan(repo, cwd, rest, run, interpreters ?? standardSettingsOf(repo).interpreters ?? {})
   if (program === 'node') {
     const [script, ...args] = rest[0] === NODE_FLAG ? rest.slice(1) : rest
     if (script === undefined) return { problem: 'node runs a script: node <path> [arguments]' }
@@ -847,10 +852,48 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
     // refuses rather than run something other than what `npm run` does.
     const hooks = [`pre${name}`, `post${name}`].filter(hook => scriptOf(scripts, hook) !== undefined)
     if (hooks.length) return { problem: `npm run ${name} would also run ${hooks.join(' and ')}, which the runner does not; call the script with node` }
-    const expanded = runPlan(repo, '.', script, undefined, run)
+    const expanded = runPlan(repo, '.', script, undefined, run, interpreters)
     return 'problem' in expanded ? { problem: `npm run ${name} is "${script}", which the runner cannot run: ${expanded.problem}` } : expanded
   }
   return { problem: `${program} may appear only in a doc:ci block, which CI matches and never runs; a run line is node <script> or npm run <script>` }
+}
+
+/** What the runner starts for one run line: this Node with `args`, or (kit 0.1.1 part 2, issue #315) with `program`
+ * `python3`, the interpreter of `standard.interpreters.python3` with `args`, which start with INTERPRETER_FLAGS. */
+export type RunPlan = { args: string[]; program?: 'python3' }
+
+/** Kit 0.1.1 part 2 (issue #315; security review S1, section 3): the plan for `python3 [-I] [-B] <script> [args]`.
+ * Refused without an interpreter entry; the line may write `-I` and `-B` (each once) or leave them out, since the
+ * kit adds both, and any other option before the script is refused. The script is named relative to the block's
+ * directory, inside the repository and under no folder of NEVER_ENTERED, and an entry of the run allowlist names
+ * python3, that script, exactly the line's arguments and the block's directory. Every python3 entry pins both. */
+function pythonPlan(repo: string, cwd: string, rest: readonly string[], run: readonly RunEntry[], interpreters: Interpreters):
+  RunPlan | { problem: string } {
+  if (!interpreters.python3) {
+    return { problem: 'python3 runs only through an interpreter entry (standard.interpreters.python3 in docs-kit.config.json), which this config does not have' }
+  }
+  let at = 0
+  const seen = new Set<string>()
+  while (at < rest.length && INTERPRETER_FLAGS.includes(rest[at] ?? '') && !seen.has(rest[at] ?? '')) seen.add(rest[at++] ?? '')
+  const [script, ...args] = rest.slice(at)
+  if (script === undefined) return { problem: 'python3 runs a script: python3 <path> [arguments]' }
+  if (script.startsWith('-')) return { problem: `python3 takes no option before its script but ${INTERPRETER_FLAGS.join(' and ')} (${script}); the runner adds ${INTERPRETER_FLAGS.join(' ')}` }
+  const target = posix.join(cwd, script)
+  if (posix.isAbsolute(script) || !normalPath(target) || script.split('/').includes('..')) {
+    return { problem: `python3 runs a script inside the repository, named relative to the block's directory, not ${script}` }
+  }
+  if (entersNever(target)) return { problem: `python3 never runs a script under ${NEVER_ENTERED.join(', ')}: ${target}` }
+  const entries = run.filter(allowed => allowed.program === 'python3' && allowed.script === target)
+  if (!entries.length) return { problem: `python3 runs only a script the run allowlist names (standard.run in docs-kit.config.json), not ${target}` }
+  const exact = (allowed: RunEntry) => allowed.args !== undefined && allowed.args.length === args.length &&
+    allowed.args.every((arg, index) => arg === args[index]) && allowed.cwd === cwd
+  if (!entries.some(exact)) {
+    const where = (directory: string | undefined) => directory === '.' ? 'the repository root' : directory ?? 'anywhere'
+    const sets = entries.map(allowed => `${JSON.stringify(allowed.args)} from ${where(allowed.cwd)}`)
+    return { problem: `standard.run allows python3 ${target} only with ${sets.join(' or ')}, not ${JSON.stringify(args)} from ${where(cwd)}` }
+  }
+  if (entryInside(repo, target)?.isFile() !== true) return { problem: `no such script: ${target}` }
+  return { program: 'python3', args: [...INTERPRETER_FLAGS, script, ...args] }
 }
 
 // Slice 3d (issue #258; the owner's answers as recommended): a doc:ci line says "CI runs this command". all.ts matches it
@@ -1109,7 +1152,7 @@ function readGuideWith(std: Standard, file: string, text: string, status: string
         findings.push({ line, message: `the doc:run blocks of a page may take at most ${MAX_PAGE_SECONDS} s together (timeout times commands); up to here they take ${budget} s` })
       }
       for (const command of commands) {
-        const plan = runPlan(repo, cwd, command.text, scripts, std.settings.run)
+        const plan = runPlan(repo, cwd, command.text, scripts, std.settings.run, std.settings.interpreters ?? {})
         if ('problem' in plan) findings.push({ line: command.line, message: plan.problem })
       }
       previous.step = add(line, 'run', { commands, cwd, timeout })
@@ -1145,8 +1188,28 @@ function recordLines(file: string, steps: readonly GuideStep[]): Set<number> {
  * run's report. */
 export function guideSteps(repo: string, plugin: DocsPlugin): GuideStep[] {
   const std = standardOf(repo, plugin)
-  return livePages(std, ['guide', 'reference']).flatMap(page =>
-    readGuideWith(std, page.file, page.text, page.status, page.kind === 'guide' ? 'guide' : 'reference').steps)
+  return [...livePages(std, ['guide', 'reference']).flatMap(page =>
+    readGuideWith(std, page.file, page.text, page.status, page.kind === 'guide' ? 'guide' : 'reference').steps),
+  ...commandBlockSteps(std)]
+}
+
+/** Kit 0.1.1 part 2 (issue #315): one step per generated block that names a `standard.generatedCommands` entry, on
+ * every page the standard covers, in path and line order. The guide runner runs the command (guides.ts) and compares
+ * its output with the block; the judging check never runs it (checkDocsStandard only plans it), so a command cannot
+ * change the working tree before the check reads it. None without `generatedCommands`. */
+export function commandBlockSteps(std: Standard): GuideStep[] {
+  const commands = std.settings.generatedCommands
+  if (!commands || !Object.keys(commands).length) return []
+  const names = new Set(Object.keys(commands))
+  return standardPages(std.repo, std.settings).flatMap(file => {
+    const text = readFileSync(path.join(std.repo, file), 'utf8')
+    const blocks = scanGeneratedBlocks(std.repo, text, std.plugin.generated.source, new Map(), names).commands
+    return blocks.map(({ name, start, text: block }, index): GuideStep => ({
+      doc: file, line: start, title: `${file} generated block ${index + 1} (${name})`, role: 'generated',
+      commands: [{ line: start, text: commands[name]?.command ?? '' }], cwd: '.', timeout: commands[name]?.timeout ?? DEFAULT_TIMEOUT,
+      generated: { name, text: block },
+    }))
+  })
 }
 
 /** The draft and current covered pages of the given kinds, in page order, each with its status, kind and text. */
@@ -1478,16 +1541,44 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
   const pathRootSet = pathRoots(std)
   const { roots, generators } = readDocsConfig(std, message =>
     violations.push({ rule: 'DOCS-fields', file: settings.fields, line: 1, message }))
+  const commands = settings.generatedCommands ?? {}
+  const commandNames = new Set(Object.keys(commands))
+  const commandPlans = new Map<string, string | undefined>()
+  /** Why the runner would refuse a generatedCommands entry's command, or undefined; planned once per name. */
+  const commandProblem = (name: string): string | undefined => {
+    if (!commandPlans.has(name)) {
+      const plan = runPlan(repo, '.', commands[name]?.command ?? '', packageScripts(repo), settings.run, settings.interpreters ?? {})
+      commandPlans.set(name, 'problem' in plan ? plan.problem : undefined)
+    }
+    return commandPlans.get(name)
+  }
+  for (const name of commandNames) {
+    if (plugin.generated.source.generators.has(name)) {
+      violations.push({ rule: 'DOCS-blocks', file: CONFIG_FILE, line: 1,
+        message: `"${name}" is both a plugin generator and a standard.generatedCommands entry; one name runs one generator` })
+    }
+  }
   for (const file of files) {
     const text = readFileSync(path.join(repo, file), 'utf8')
     const report: Report = (rule, line, message) => violations.push({ rule, file, line, message })
     const page: Page = { file, text, fields: frontMatter(text, report) }
     // Generated blocks (numbers and tables) on every covered page, drafts and the root README included: a stale one
     // fails here, in the judging check, where the separate generated-blocks step only reports it.
-    const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks)
+    const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks, commandNames)
     for (const { index, message } of scan.problems) report('DOCS-blocks', index + 1, message)
     for (const { name, start } of scan.stale) {
       report('DOCS-blocks', start, `stale generated block "${name}"; run ${plugin.generated.write}`)
+    }
+    // Kit 0.1.1 part 2 (issue #315): a block of a generatedCommands entry is compared in the Tests step, where the guide
+    // runner runs its command; here its command is only planned, and a command the runner would refuse fails.
+    const pageCommands = scan.commands
+    for (const { name, start } of pageCommands) {
+      const problem = commandProblem(name)
+      if (problem !== undefined) report('DOCS-blocks', start, `generated block "${name}" runs "${commands[name]?.command ?? ''}", which the runner refuses: ${problem}`)
+    }
+    if (pageCommands.length > MAX_BLOCK_COMMANDS) {
+      report('DOCS-blocks', pageCommands[MAX_BLOCK_COMMANDS]?.start ?? 1,
+        `a page holds at most ${MAX_BLOCK_COMMANDS} generated blocks of standard.generatedCommands; this one holds ${pageCommands.length}`)
     }
     const wholePages = plugin.wholePages
     const whole = wholePages?.pages.get(file)

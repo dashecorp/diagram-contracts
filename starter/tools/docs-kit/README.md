@@ -5,11 +5,21 @@ The Docs Standard as one folder of code: the checks that hold a repository's doc
 `current` only when CI has a mechanism that keeps it true; the kit reads the docs, the workflow and the test reports
 and fails a pull request whose docs claim more than CI holds.
 
-- **Version:** 0.1.0. Every command prints it first; the lock records it.
+- **Version:** 0.1.1. Every command prints it first; the lock records it.
 - **Runtime:** Node 24 (tested on 24.22.3), which runs the `.ts` files by stripping their types. No package, no
   build step, no install: the kit imports only `node:` built-ins and its own files.
 - **Canonical copy:** `tools/docs-kit/` in dashecorp/diagram-contracts, where every fix is made and `tsc --strict`
   runs on it. Other repositories vendor a copy at a pinned commit (below).
+
+## Compatibility
+
+| Kit | Docs Standard guide | Node | Python |
+|---|---|---|---|
+| 0.1.0 | 0.1.1 | 24.22.3 | never started |
+| 0.1.1 | 0.1.1 | 24.22.3 | only through `standard.interpreters.python3`: an absolute path, its real path and its exact `--version` output, checked before every run, started with `-I -B`; tested with `/usr/bin/python3` → `/usr/bin/python3.12`, `Python 3.12.3` (ubuntu-24.04) |
+
+Kit 0.1.1 starts Python, so a consumer re-pins to it only after the security re-review of condition C8 approves it
+(`docs/security/docs-kit-review-0.1.1-changes.md` lists what that review covers).
 
 ## Commands
 
@@ -21,18 +31,18 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 
 | Command | What it does | Exit |
 |---|---|---|
-| `--version` | prints `docs-kit 0.1.0` | 0 |
+| `--version` | prints `docs-kit 0.1.1` | 0 |
 | `lock check` | holds the kit folder to its manifest and lock (below); reads no config, loads no plugin | 1 on any problem |
 | `lock check --vendored` | the same, for a vendored copy: also fails a lock whose `commit` is `null` | 1 on any problem |
 | `lock print` | prints the lock the kit's files give now | 0 |
 | `lock write` | writes the manifest and the lock again, in the canonical copy after a change; refused in a copy whose lock names a commit | 1 when refused |
 | `check` | the Docs Standard rules on every page the config covers; always ends with `DOCS: <n> violation(s) in <m> page(s)` | 1 on any finding, or when the page set matches no page (unless `allowEmpty`) |
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
-| `write` | the pages the plugin writes whole, then every stale generated block, written again | 1 when a block problem is left |
+| `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code | 1 when a block problem is left or a command is refused or fails |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
 | `evidence --junit <file>...` | every test a current decision names, every guide step, every `verified-by` marker (on references and guides) and the plugin's proven tests passed in the JUnit reports given (node:test's, or a runner that writes its dialect: Markers, below) | 1 on any problem or an empty report |
 
-Each command prints `docs-kit 0.1.0 <command>` first and ends with a count line. Exit 2 is misuse: unknown
+Each command prints `docs-kit 0.1.1 <command>` first and ends with a count line. Exit 2 is misuse: unknown
 arguments, no config file, or a config or plugin the kit refuses (the message goes to stderr).
 
 ## Config
@@ -55,6 +65,24 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     "guideRunner": "tools/docs-guides.test.ts",
     "nestedPages": ["spec/v0.1/standard.md"],
     "pythonTests": { "roots": ["kit"], "files": ["test_*.py"] }
+  }
+}
+```
+
+A consumer that runs a Python script adds an interpreter entry, pinned `python3` run entries and, for a block whose
+text a command prints, a `generatedCommands` entry (kit 0.1.1):
+
+```json
+{
+  "standard": {
+    "interpreters": {
+      "python3": { "path": "/usr/bin/python3", "realPath": "/usr/bin/python3.12", "version": "Python 3.12.3", "runRoots": ["kit"] }
+    },
+    "run": [
+      { "program": "python3", "script": "kit/brain.py", "args": ["check", "examples/night-garden"], "cwd": "." },
+      { "program": "python3", "script": "kit/brain.py", "args": ["fields"], "cwd": "." }
+    ],
+    "generatedCommands": { "spec-fields": { "command": "python3 kit/brain.py fields", "timeout": 30 } }
   }
 }
 ```
@@ -100,14 +128,39 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     its pattern, which narrows nothing, since `*y.py` matches the same files). Both lists are given and not empty; the
     kit has no default for either, so how narrow they are is the config's choice (Markers, below).
   - `run`: the run allowlist. A guide's `doc:run` line runs only `node <script>` (this Node, never a program found on
-    `PATH`) for a script listed here exactly, a regular file and never a folder or a link. No other program is allowed
-    in this version. An entry may pin `args`, the exact arguments a line passes (`[]` for none), and `cwd`, the one
+    `PATH`) or, with an interpreter entry, `python3 <script>` (below), for a script listed here exactly, a regular file
+    and never a folder or a link. No other program is allowed. An entry may pin `args`, the exact arguments a line passes (`[]` for none), and `cwd`, the one
     directory a block runs it from (`.` for the root); a line with other arguments or a block elsewhere is refused.
     Pin both whenever the script does more than check: `{ "program": "node", "script": "pipeline/brain-check.mjs",
     "args": [] }`. A script may be listed more than once, one entry per argument set, when every entry of it pins
     `args`; a line runs when one entry allows exactly its arguments from its directory. Two entries of one script with
     the same `args` are refused unless each pins its own `cwd`.
   - `guideRunner`: the test file that runs the guide steps (below); the evidence step looks for each step there.
+  - `interpreters` (optional, kit 0.1.1; without it nothing starts Python): `python3`, the only key, with four keys,
+    all required. `path` is the absolute path the runner starts from, never a name looked up on `PATH`. `realPath` is
+    the absolute path `path` must resolve to (realpath). `version` is the exact `--version` output, such as
+    `Python 3.12.3`. `runRoots` are the folders its scripts must lie under, by real path. Paths are in normal form,
+    with no `.` or `..`. A `python3` entry of `run` pins `args` and `cwd`, runs a `.py` script under a run root, and is
+    refused without this entry, as a `python3` line is. Before every run the runner checks four things. `path`
+    resolves to exactly `realPath`, a regular file. That file lies outside the repository, the temporary folder and
+    `RUNNER_TEMP`, each by real path. On POSIX it is owned by root with no group or other write bit. Started with
+    `-I -B --version`, it prints exactly `version`. The runner then starts `realPath` with `-I -B` before the script.
+    A line may write `-I` and `-B` or leave them out; any other option before the script is refused. The script's real
+    path must be the path the line names, with no link on the way, under a run root. The environment is `PATH`, plus
+    `HOME` and `TMPDIR` set to a new empty folder that is removed after the run. No `PYTHON*` variable and nothing
+    else of the test's environment passes. The timeout, the process-group kill and the 1 MiB output cap are this
+    Node's. A failure names the real path and the version.
+  - `generatedCommands` (optional, kit 0.1.1; none when absent): generated blocks whose text a command prints, by name,
+    `{ "command": "<run line>", "timeout": <seconds, 1 to 120, default 60> }`. A block `<!-- generated:<name> -->` …
+    `<!-- /generated:<name> -->` names one, as it names a plugin generator. A name may not be both. The command is
+    one run line, run from the repository root with the plan, runner, limits and environment of a guide's `doc:run`
+    line. `check` never runs it: it plans the command, fails a block whose command the runner would refuse, and allows
+    at most 20 such blocks on a page. The Tests step runs it: each block is a step of the guide runner, titled
+    `<page> generated block <n> (<name>)`, which passes only when the command exits 0 within its timeout and under the
+    output cap and prints the block's text (line endings and trailing newlines aside). `evidence` requires each one
+    passed, as it does a guide step. `write` runs each command once and writes its blocks; a refused or failed command
+    leaves them as they are. `report` knows the names and leaves the comparison to the Tests step. `scope` prints the
+    interpreter entry and every command on each pull request.
 
 ## The plugin
 
@@ -182,7 +235,7 @@ for (const step of guideSteps(repo, plugin)) test(...guideTest(repo, plugin, ste
 ```
 
 Each step runs with `PATH` as its only environment variable, no shell, a timeout and a 1 MiB output cap; a timeout
-kills its whole process group. A `doc:run` block holds at most 20 lines, and the blocks of one page take at most
+kills its whole process group. A `python3` step adds `HOME` and `TMPDIR`, a new empty folder (Config, `interpreters`). A `doc:run` block holds at most 20 lines, and the blocks of one page take at most
 600 s together (each block's `timeout` times its lines). A step that writes into the checkout is caught only by the
 clean-checkout proof after the tests (Vendor it, step 6), so that proof is required.
 
@@ -198,7 +251,7 @@ The kit folder holds two files of its own:
 ```json
 {
   "kit": "docs-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "sha256": "<SHA-256 of docs-kit.sha256>",
   "source": "dashecorp/diagram-contracts",
   "commit": null
@@ -314,12 +367,25 @@ these conditions for every repository that vendors it. The owner checks them in 
   an entry left unpinned must be harmless under any arguments and any directory inside the repository, which the owner
   confirms in the vendoring pull request. Every `scope` log's "guide steps this pull request runs" line is read in
   review.
-- **C7. `python3`.** Not available in this kit version (`standard.run` allows `node` only). It is enabled only through
-  the design below, which is due before C6 of the plan.
+- **C7. `python3`.** Built in kit 0.1.1 as the design below. It is enabled only through
+  `standard.interpreters.python3` (Config). The entry gives an absolute `path`, the `realPath` it must resolve to,
+  the exact `version` and the `runRoots`. Every `python3` entry of `standard.run` pins `args` and `cwd`. The kit
+  checks the real path, owner, write bits, location and version before every run, and it adds `-I -B`. The consumer's
+  workflow still pins the interpreter once before its tests (design, item 6), with the same values as the entry. The
+  same values appear in three places: the entry, the workflow pin, and this README's compatibility table for the
+  kit's own tests. A change to any one is a gated edit (C3). A `generatedCommands` command is a run line under the
+  same rules: its script and arguments are in `standard.run`, and it must be as harmless as C6 asks of any allowlisted
+  script.
 - **C8. Re-review** when the kit adds a program to the run allowlist, a server runner (slice 3e), a network call or an
   import outside its built-in allowlist, and before the kit's release, on the tree that is exported. Kit 0.1.1 part 1
   (markers on guides, Python test markers read as text, `nestedPages`, several argument sets per script) starts no new
-  program; part 2 (`python3`) brings the re-review.
+  program. Part 2 adds `python3` to the run allowlist and runs commands for generated blocks, so kit 0.1.1 needs the
+  re-review before any consumer re-pins to it. The list of what that review covers is in
+  `docs/security/docs-kit-review-0.1.1-changes.md` in dashecorp/diagram-contracts. In short: the interpreter checks
+  and the order they run in, the time between the check and the start, the cleaned environment, `-I -B`, the
+  script's real path under a run root, the config rules for `interpreters`, `run` and `generatedCommands`, command
+  blocks that run in the Tests step and never in `check`, `write` running commands, the `scope` lines, and the tests
+  and their skips.
 - **C9. Python test markers** (added with kit 0.1.1 part 1, not by S1). A consumer that names Python tests sets
   `pythonTests` to the folders and file name patterns of its own tests and nothing wider, runs those tests in its test
   step with a runner that writes the JUnit dialect of Markers (above) to a file outside the checkout, and passes that
@@ -327,29 +393,31 @@ these conditions for every repository that vendors it. The owner checks them in 
 
 ### A program other than `node`: the `python3` design (condition C7)
 
-The review's recommendation, not built in this version. A `PATH` lookup makes what runs depend on the runner image and
-on earlier steps, which no reviewer reads from the repository, so the interpreter is an absolute path in the config,
-checked by the kit:
+The review's recommendation (section 3), built in kit 0.1.1. A `PATH` lookup would make what runs depend on the runner
+image and on earlier steps, which no reviewer reads from the repository. So the interpreter is an absolute path in the
+config, checked by the kit. The entry lives in `standard.interpreters`, once, and is not repeated on each run entry:
 
 ```json
-{ "program": "python3", "interpreter": "/usr/bin/python3", "script": "kit/brain.py", "args": ["check", "brain"] }
+{ "interpreters": { "python3": { "path": "/usr/bin/python3", "realPath": "/usr/bin/python3.12", "version": "Python 3.12.3", "runRoots": ["kit"] } },
+  "run": [{ "program": "python3", "script": "kit/brain.py", "args": ["check", "brain"], "cwd": "." }] }
 ```
 
-1. `interpreter` is absolute, and its real path (`realpathSync`; `/usr/bin/python3` is a link to `python3.12` on the
-   runner) is a regular file.
+1. `path` is absolute, and its real path (`realpathSync`; `/usr/bin/python3` is a link to `python3.12` on the
+   runner) is exactly `realPath`, a regular file.
 2. That real path is outside the repository's real path, outside `os.tmpdir()` and `RUNNER_TEMP`, and on POSIX owned
    by root with no group or world write bit: a file the job cannot have written.
-3. The runner spawns the real path, never the name, with `-I` added by the kit as it adds
-   `--disallow-code-generation-from-strings` for `node`; a line may write `-I` or omit it, and any other option before
-   the script is refused.
-4. The environment stays `PATH` alone.
-5. The step's failure text and the `scope` log name the real path and `python3 --version`'s output.
+3. The runner spawns the real path, never the name, with `-I -B` added by the kit, as it adds
+   `--disallow-code-generation-from-strings` for `node`. A line may write `-I` and `-B` or omit them, and any other
+   option before the script is refused. The script's real path must be the path the line names, under a run root.
+4. The environment is `PATH`, plus `HOME` and `TMPDIR` set to a new empty folder. No `PYTHON*` variable passes.
+5. The step's failure text and the `scope` log name the real path and the version.
 6. The consumer's workflow pins the interpreter once, before the tests: `test "$(readlink -f /usr/bin/python3)" =
-   /usr/bin/python3.12 && /usr/bin/python3 --version | grep -Fx 'Python 3.12.3'` (the values of `ubuntu-24.04`).
+   /usr/bin/python3.12 && /usr/bin/python3 --version | grep -Fx 'Python 3.12.3'` (the values of `ubuntu-24.04`). The
+   kit also checks the version itself before every run, against `version`.
 
-The allowed programs become a table, `node` with `--disallow-code-generation-from-strings` and `python3` with `-I`;
-any other program is still refused. Until this lands and is re-reviewed (C8), no consumer runs a Python script from a
-guide.
+The allowed programs are a table: `node` with `--disallow-code-generation-from-strings`, and `python3` with `-I -B`
+only through its entry. Any other program is still refused, and so is `python3` without an entry. Until the
+re-review of C8 approves kit 0.1.1, no consumer runs a Python script from a guide.
 
 ## Licence
 
