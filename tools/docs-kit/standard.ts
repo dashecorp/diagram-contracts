@@ -11,12 +11,13 @@ import path, { posix } from 'node:path'
 import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
-import { CONFIG_FILE, entersNever, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type RunEntry, type StandardSettings } from './config.ts'
+import { CONFIG_FILE, entersNever, fieldPagesOf, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER } from './decisions-ledger.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
 import { linkProblems } from './links.ts'
 import { NO_PLUGIN, type DocsPlugin, type GuideChecker } from './plugin.ts'
+import { pythonTarget, pythonTestProblem } from './python-tests.ts'
 
 export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, triggerGap, workflowSteps, type CiCommand,
   type LiveStep, type WorkflowStep } from './ci-workflow.ts'
@@ -94,11 +95,13 @@ function orList(items: readonly string[]): string {
   return items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items.at(-1)}` : items[0] ?? ''
 }
 
-/** The pages the standard covers: the config's page set and every root page (StandardSettings.rootPages) that is a
- * file. */
+/** The pages the standard covers: the config's page set, every root page (StandardSettings.rootPages) that is a file,
+ * and (kit 0.1.1 part 1, issue #312) every nested page (StandardSettings.nestedPages) that is a regular file under real
+ * folders, even where the page set leaves it out: its fields are in the fields file, so the standard reads it. */
 export function standardPages(repo: string, settings: StandardSettings = standardSettingsOf(repo)): string[] {
   const pages = new Set(docsPages(repo))
   for (const page of settings.rootPages) if (entryAt(path.join(repo, page))?.isFile()) pages.add(page)
+  for (const page of settings.nestedPages ?? []) if (entryInside(repo, page)?.isFile()) pages.add(page)
   return [...pages].sort()
 }
 
@@ -558,10 +561,12 @@ function readDocsConfig({ repo, settings }: Standard, report: (message: string) 
     report('expected an object whose "pages" and "generators" are objects')
     return { roots, generators }
   }
+  // Kit 0.1.1 part 1 (issue #312): the nested pages take their keys from here too.
+  const fieldPages = fieldPagesOf(settings)
   for (const [page, keys] of Object.entries(pages)) {
-    if (!settings.rootPages.includes(page)) {
-      report(`only ${settings.rootPages.length > 1 ? `${settings.rootPages.slice(0, -1).join(', ')} and ${settings.rootPages.at(-1)}`
-        : settings.rootPages[0] ?? 'the root pages'} take their keys from here, not ${page}`)
+    if (!fieldPages.includes(page)) {
+      report(`only ${fieldPages.length > 1 ? `${fieldPages.slice(0, -1).join(', ')} and ${fieldPages.at(-1)}`
+        : fieldPages[0] ?? 'the root pages'} take their keys from here, not ${page}`)
       continue
     }
     if (!isObject(keys)) {
@@ -597,7 +602,7 @@ function coveredFields(std: Standard): { file: string; fields: Map<string, Field
   const { roots } = readDocsConfig(std, () => {})
   const pages: { file: string; fields: Map<string, Field> }[] = []
   for (const file of standardPages(repo, settings)) {
-    const fields = settings.rootPages.includes(file) ? roots.get(file) : frontMatter(readFileSync(path.join(repo, file), 'utf8'), () => {})
+    const fields = fieldPagesOf(settings).includes(file) ? roots.get(file) : frontMatter(readFileSync(path.join(repo, file), 'utf8'), () => {})
     if (fields) pages.push({ file, fields })
   }
   return pages
@@ -804,16 +809,25 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
       return { problem: `node runs a script inside the repository, named relative to the block's directory, not ${script}` }
     }
     if (entersNever(target)) return { problem: `node never runs a script under ${NEVER_ENTERED.join(', ')}: ${target}` }
-    const entry = run.find(allowed => allowed.program === 'node' && allowed.script === target)
+    const entries = run.filter(allowed => allowed.program === 'node' && allowed.script === target)
+    const [entry] = entries
     if (!entry) {
       return { problem: `node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not ${target}` }
     }
     // Security review S1 (issue #304, finding M4): an entry that pins its arguments or its directory allows only those.
-    if (entry.args && (entry.args.length !== args.length || entry.args.some((arg, index) => arg !== args[index]))) {
+    const argsHold = (allowed: RunEntry) => !allowed.args ||
+      (allowed.args.length === args.length && allowed.args.every((arg, index) => arg === args[index]))
+    const where = (directory: string) => directory === '.' ? 'the repository root' : directory
+    if (entries.length > 1) {
+      // Kit 0.1.1 part 1 (issue #312): a script listed more than once runs when one entry allows the line exactly.
+      if (!entries.some(allowed => argsHold(allowed) && (allowed.cwd === undefined || allowed.cwd === cwd))) {
+        const sets = entries.map(allowed => JSON.stringify(allowed.args) + (allowed.cwd === undefined ? '' : ` from ${where(allowed.cwd)}`))
+        return { problem: `standard.run allows ${target} only with the arguments ${sets.join(' or ')}, not ${JSON.stringify(args)} from ${where(cwd)}` }
+      }
+    } else if (!argsHold(entry)) {
       return { problem: `standard.run allows ${target} only with the arguments ${JSON.stringify(entry.args)}, not ${JSON.stringify(args)}` }
-    }
-    if (entry.cwd !== undefined && entry.cwd !== cwd) {
-      return { problem: `standard.run allows ${target} only from ${entry.cwd === '.' ? 'the repository root' : entry.cwd}, not from ${cwd}` }
+    } else if (entry.cwd !== undefined && entry.cwd !== cwd) {
+      return { problem: `standard.run allows ${target} only from ${where(entry.cwd)}, not from ${cwd}` }
     }
     if (entryInside(repo, target)?.isFile() !== true) return { problem: `no such script: ${target}` }
     return { args: [NODE_FLAG, script, ...args] }
@@ -1323,6 +1337,15 @@ export function readReference(repo: string, plugin: DocsPlugin, file: string, te
   return readReferenceWith(standardOf(repo, plugin), file, text, current)
 }
 
+/** Why a Python test a marker names is not one the kit can read as defined (python-tests.ts), or undefined: the file a
+ * regular file reached without a link, defining the class and method. */
+function pythonFileProblem({ repo }: Standard, test: { file: string; className: string; method: string }): string | undefined {
+  const name = `${test.file} > ${test.className}.${test.method}`
+  if (entryInside(repo, test.file)?.isFile() !== true) return `a verified-by marker names a Python test file that is not a regular file of the repository: ${name}`
+  const problem = pythonTestProblem(readFileSync(path.join(repo, test.file), 'utf8'), test.className, test.method)
+  return problem === undefined ? undefined : `a verified-by marker names a Python test the file does not define (${test.file} ${problem}): ${name}`
+}
+
 function readReferenceWith(std: Standard, file: string, text: string, current: boolean):
   { markers: VerifiedTest[]; attempted: number; findings: GuideFinding[] } {
   const { repo } = std
@@ -1376,12 +1399,23 @@ function readReferenceWith(std: Standard, file: string, text: string, current: b
   // Slice 4d (issue #278, review M2): a plugin may name another form of test and say whether it runs
   // (DocsPlugin.extraTests; the pilot's port contract helpers).
   const extra = std.plugin.extraTests
+  const python = std.settings.pythonTests
   for (const comment of comments) {
     const target = VERIFIED_BY.exec(comment.text)?.[1]
+    // Kit 0.1.1 part 1 (issue #312): `<file>.py > <Class>.<method>` names a Python test, read as text (python-tests.ts).
+    const pythonTest = target === undefined ? undefined : pythonTarget(target, python)
+    if (pythonTest !== undefined) {
+      const problem = 'problem' in pythonTest ? pythonTest.problem : pythonFileProblem(std, pythonTest)
+      if (problem !== undefined || 'problem' in pythonTest) findings.push({ line: comment.line + 1, message: problem ?? '' })
+      else if (!ending.has(comment)) findings.push({ line: comment.line + 1, message: 'a verified-by marker ends its paragraph, list item or table row' })
+      else markers.push({ doc: file, line: comment.line + 1, file: pythonTest.file, title: `${pythonTest.className}.${pythonTest.method}` })
+      continue
+    }
     const [, test, title] = std.testReference.exec(target ?? '') ?? extra?.reference.exec(target ?? '') ?? []
     if (!target || !test || !title) {
       findings.push({ line: comment.line + 1, message: 'a verified-by marker is <!-- verified-by: <test file> > <title> --> on one line, ' +
-        `the test file a .test.ts or .test.mjs under ${orList(std.settings.testRoots.map(root => `${root}/`))}` })
+        `the test file a .test.ts or .test.mjs under ${orList(std.settings.testRoots.map(root => `${root}/`))}` +
+        (python ? `, or a Python test <file> > <Class>.<method> under ${orList(python.roots.map(root => `${root}/`))}` : '') })
     } else if (!ending.has(comment)) {
       findings.push({ line: comment.line + 1, message: 'a verified-by marker ends its paragraph, list item or table row' })
     } else if (!normalPath(test) || (enforcement(std, target) !== 'test' && extra?.runs(repo, test, title) !== true)) {
@@ -1393,12 +1427,12 @@ function readReferenceWith(std: Standard, file: string, text: string, current: b
   return { markers, attempted: comments.length, findings: findings.sort((left, right) => left.line - right.line) }
 }
 
-/** The tests the verified-by markers of draft and current hand-written references name, in page order. The evidence
- * step holds each to the CI run's own test report. */
+/** The tests the verified-by markers of draft and current hand-written references and (kit 0.1.1 part 1, issue #312)
+ * of draft and current guides name, in page order. The evidence step holds each to the CI run's own test report. */
 export function referenceTests(repo: string, plugin: DocsPlugin): VerifiedTest[] {
   const std = standardOf(repo, plugin)
-  return livePages(std, ['reference']).filter(page => !page.fields.get('generated_by'))
-    .flatMap(page => readReferenceWith(std, page.file, page.text, page.status === 'current').markers)
+  return livePages(std, ['reference', 'guide']).filter(page => page.kind === 'guide' || !page.fields.get('generated_by'))
+    .flatMap(page => readReferenceWith(std, page.file, page.text, page.kind === 'reference' && page.status === 'current').markers)
 }
 
 /** The first line where a page differs from what its generator writes now, or undefined when it is the same (line
@@ -1466,6 +1500,18 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
         report('DOCS-fields', 1, `no entry in ${settings.fields}: add title, kind, status and owner there`)
         continue
       }
+    } else if (settings.nestedPages?.includes(file)) {
+      // Kit 0.1.1 part 1 (issue #312, #306): a nested page's fields live in one place, the fields file.
+      const entry = roots.get(file)
+      if (page.fields) {
+        report('DOCS-fields', 1, entry ? `this page has front matter and an entry in ${settings.fields}; its fields live in one place: remove the front matter`
+          : `standard.nestedPages names this page, so its fields live in ${settings.fields}: move its front matter there`)
+      }
+      page.fields = entry
+      if (!page.fields) {
+        report('DOCS-fields', 1, `no entry in ${settings.fields}: add title, kind, status and owner there`)
+        continue
+      }
     }
     fieldProblems(std, page, report)
     const status = page.fields?.get('status')
@@ -1479,8 +1525,11 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
       const guide = readGuideWith(std, file, text, held, kind)
       record = recordLines(file, guide.steps)
       for (const { line, message } of guide.findings) report('DOCS-guide', line, message)
-      if (kind === 'reference' && handWritten) {
-        for (const { line, message } of readReferenceWith(std, file, text, status?.value === 'current').findings) report('DOCS-verified', line, message)
+      // Kit 0.1.1 part 1 (issue #312): a guide's verified-by markers are read and held as a reference's are; a guide
+      // need not mark every block, so only a current reference is held to that.
+      if (handWritten) {
+        const every = kind === 'reference' && status?.value === 'current'
+        for (const { line, message } of readReferenceWith(std, file, text, every).findings) report('DOCS-verified', line, message)
       }
     } else if (kind !== 'guide') {
       // A role elsewhere would promise a check that never runs: only the blocks of draft and current guides and

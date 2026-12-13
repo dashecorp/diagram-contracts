@@ -218,6 +218,7 @@ explanations, limits and history behind them are in the [verification notes](not
   row is generated or ends with a `verified-by` marker naming a test that runs; headings, link-only lines,
   comment-only blocks and the one paragraph or table after a `doc:check=` marker are exempt. A draft's markers are
   checked too. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: DOCS-verified fails each broken reference fixture; the good current and draft references pass --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: a generated block and a doc:check= paragraph need no marker, and a marker inside a generated block is misplaced -->
+- A draft or current guide's markers are held and proven the same way, though a guide need not mark every block. <!-- verified-by: tools/docs-kit/consumer.test.ts > issue #312: a guide's verified-by markers are read, held and proven, and a guide need not mark every block -->
 - A marker may name a port contract test by the title an instance gives it; the evidence step requires that expanded
   title passed. <!-- verified-by: tools/verify/docs-evidence.test.ts > slice 4d: a verified-by marker names a port contract test by its expanded title, and the evidence step requires that title passed -->
 - **Existence** (`DOCS-exists`): in a current page a relative link to a missing file or anchor, or a backticked

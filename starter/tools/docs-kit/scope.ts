@@ -34,7 +34,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { standardSettingsOf, type StandardSettings } from './config.ts'
+import { fieldPagesOf, standardSettingsOf, type StandardSettings } from './config.ts'
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
@@ -297,8 +297,9 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   const start = mergeBase(repo, pr.base, pr.head)
   lines.push(...runLinesReport(guideRunLines(repo, plugin, changed, file => fileAt(repo, start, file))))
   const docs = scopedDocs(repo)
+  // Kit 0.1.1 part 1 (issue #312): a nested page whose fields live in the fields file is read as a root page is.
   const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, settings.fields), 'utf8'),
-    file => fileAt(repo, pr.head, file), settings)
+    file => fileAt(repo, pr.head, file), { fields: settings.fields, rootPages: fieldPagesOf(settings) })
   const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
   for (const doc of confirmed) lines.push(`DOCS scope: ${doc} re-confirmed in the pull request body`)
   for (const doc of drafts) lines.push(`DOCS scope: ${doc} describes a changed path; draft, not required`)
