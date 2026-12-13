@@ -199,7 +199,8 @@ explanations, limits and history behind them are in the [verification notes](not
   compound command never stands for one, nor does one after a command that may end the script or stop it failing
   (`exit` but with a literal non-zero status, `exec`, `return`, `trap`, `eval`, `source`, `.`, a `set` other than
   `-euxv` and `-o pipefail`), also as the condition of `if`, `elif`, `while` or `until`; after a program word that is an
-  expansion; after `alias`, `unalias`, `shopt`, `hash`, `enable` or a change to `PATH`, `IFS`, `BASH_ENV` or `ENV`; or
+  expansion (which does not count itself either, unless it is a path under a runner variable the step leaves alone,
+  without `.` or `..`); after a nameref or a write into a variable named by an expansion; after `alias`, `unalias`, `shopt`, `hash`, `enable` or a change to `PATH`, `IFS`, `BASH_ENV` or `ENV`; or
   one that calls a shell function the step defined. <!-- verified-by: tools/docs-kit/security.test.ts > issue #304 (S1 M1): a step GitHub skips, prints or lets fail is not live, and no command after an exit, exec or set +e counts --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3d: the live commands of a workflow, from one-line and multi-line runs, with their job, directory and environment --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3d: the shell reader keeps quotes, substitutions and expressions whole and never splits a redirection --> <!-- verified-by: tools/verify/docs-standard.test.ts > slice 3a: DOCS-guide fails each broken guide fixture; the good current and draft guides pass -->
 - **Checkers** (`doc:check=<name>`) hold a snippet to this repository's code: `event-envelope` to `newEvent()`,
   `contract-markers` to the contract reader, `scenario-table` to its pin and the citing tests, `delivery-attempts` to

@@ -76,7 +76,10 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     `-e`, `-u`, `-x`, `-v` and `-o errexit|nounset|pipefail|xtrace|verbose` does not count, nor does one that calls a
     shell function the step defined. The same holds when that command is the condition of `if`, `elif`, `while` or
     `until`, after a program word that is an expansion (`$CMD`, a backtick; `$RUNNER_TEMP/<path>`,
-    `$RUNNER_TOOL_CACHE/<path>` and `$GITHUB_WORKSPACE/<path>` are read while the step leaves the variable alone), after `alias`, `unalias`, `shopt`, `hash`
+    `$RUNNER_TOOL_CACHE/<path>` and `$GITHUB_WORKSPACE/<path>` without `.` or `..` are read while the step leaves the
+    variable alone; a program word the reader cannot name does not count itself either), after a nameref
+    (`declare -n`) or a `printf -v`, `read`, `mapfile`, `readarray` or `getopts` into an expansion or a runner variable,
+    after `alias`, `unalias`, `shopt`, `hash`
     or `enable`, and after a change to `PATH`, `IFS`, `BASH_ENV` or `ENV` (an assignment, or `export`, `declare`,
     `typeset`, `local`, `readonly` or `unset` of one); a command run with one of those set before it does not count.
   - `pathRoots`, `testRoots`: the first folders a backticked path and a named test file may start with.

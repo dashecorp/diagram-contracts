@@ -511,13 +511,21 @@ export function shellCommands(script: string): ShellCommand[] {
     // `PATH+=:x`) or through export, declare, typeset, local, readonly or unset. A command run with such a variable set
     // before it (`PATH=x node ...`) is guarded itself. One expansion is read: a path under a variable the runner sets
     // that the step has not touched (`"$RUNNER_TEMP/sdk/dotnet" build`), since a word with a `/` runs a file, never a
-    // builtin, a function or an alias.
-    if (/[$`]/.test(program) && !runnerPath(program, touched)) stopped = true
+    // builtin, a function or an alias. Final re-review (probe P11): a program the reader cannot name is guarded itself
+    // as well as what follows; a variable this command assigns in front of its program counts as touched already; the
+    // path has no `.` or `..` segment; and a nameref (`declare -n`) or a builtin that writes a variable named by an
+    // expansion or a runner variable (`printf -v "$x"`, `read`, `mapfile`, `readarray`, `getopts`) stops the reader.
+    const prefix = command.words.slice(0, at0 < 0 ? command.words.length : at0)
+    for (const word of prefix) if (RUNNER_VARIABLES.has(assignedName(word))) touched.add(assignedName(word))
+    if (/[$`]/.test(program) && !runnerPath(program, touched)) {
+      command.guarded = true
+      stopped = true
+    }
+    if (writesVariable(program, args)) stopped = true
     for (const word of command.words) {
       const name = assignedName(word) || word
       if (RUNNER_VARIABLES.has(name)) touched.add(name)
     }
-    const prefix = command.words.slice(0, at0 < 0 ? command.words.length : at0)
     const rebinds = prefix.some(word => SHELL_VARIABLES.has(assignedName(word)))
     if (rebinds && at0 < 0) stopped = true
     else if (rebinds) command.guarded = true
@@ -546,7 +554,24 @@ const RUNNER_VARIABLES = new Set(['RUNNER_TEMP', 'RUNNER_TOOL_CACHE', 'GITHUB_WO
 function runnerPath(program: string, touched: ReadonlySet<string>): boolean {
   const [, plain, braced] = /^(?:\$([A-Za-z_][A-Za-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\})(?:\/[A-Za-z0-9._+-]+)+$/.exec(program) ?? []
   const name = plain ?? braced ?? ''
-  return RUNNER_VARIABLES.has(name) && !touched.has(name)
+  const segments = program.split('/').slice(1)
+  return RUNNER_VARIABLES.has(name) && !touched.has(name) && segments.every(segment => segment !== '.' && segment !== '..')
+}
+
+/** Builtins that write a variable they are given by name. */
+const NAME_WRITERS = new Set(['read', 'mapfile', 'readarray', 'getopts'])
+/** Whether a command may write a variable the reader cannot follow: a nameref (`declare`, `typeset` or `local` with
+ * `-n`), or `printf -v`, `read`, `mapfile`, `readarray` or `getopts` whose target is an expansion or a runner
+ * variable. Words from a redirection on are not targets. */
+function writesVariable(program: string, args: readonly string[]): boolean {
+  const end = args.findIndex(arg => /^[0-9]*[<>]/.test(arg))
+  const words = end < 0 ? args : args.slice(0, end)
+  const target = (word: string) => /[$`]/.test(word) || RUNNER_VARIABLES.has(word)
+  if (['declare', 'typeset', 'local'].includes(program)) return words.some(word => /^-[A-Za-z]*n/.test(word))
+  if (program === 'printf') {
+    return words.some((word, index) => (word === '-v' && target(words[index + 1] ?? '')) || (/^-v./.test(word) && target(word.slice(2))))
+  }
+  return NAME_WRITERS.has(program) && words.some(word => !word.startsWith('-') && target(word))
 }
 /** Builtins that set, export or remove a variable. */
 const DECLARING = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'unset'])

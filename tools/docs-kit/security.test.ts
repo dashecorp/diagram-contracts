@@ -162,6 +162,21 @@ test('issue #304 (S1 M1): a step GitHub skips, prints or lets fail is not live, 
   // The plain if: form was read before and still is.
   assert.deepEqual(workflowSteps(HEAD + '      - if: false\n        run: node tools/gen.ts --check\n').map(step => step.live), [false])
   assert.deepEqual(shellCommands('exit 0\nnode a.ts').map(command => command.guarded), [false, true])
+  // Final re-review (probe P11): the runner-variable exception reads only a path it can name; a program it cannot name
+  // is guarded itself, not only what follows it.
+  const lastLive = (script: string) => shellCommands(script).at(-1)?.guarded === false
+  for (const script of ['"$RUNNER_TEMP/../work/bin/dotnet" build', 'RUNNER_TEMP=$PWD/work/bin "$RUNNER_TEMP/dotnet" build',
+    'RUNNER_TEMP=$PWD/work/bin\n"$RUNNER_TEMP/dotnet" build', 'read -r RUNNER_TEMP <<< "$PWD/work/bin"\n"$RUNNER_TEMP/dotnet" build',
+    'x=RUNNER_TEMP\nprintf -v "$x" %s "$PWD/work/bin"\n"$RUNNER_TEMP/dotnet" build',
+    'declare -n r=RUNNER_TEMP\nr=$PWD/work/bin\n"$RUNNER_TEMP/dotnet" build', '"${RUNNER_TEMP:+$PWD/work/bin}/dotnet" build',
+    '"$RUNNER_TEMP/./sdk/dotnet" build', '$CMD 0', 'mapfile -t RUNNER_TEMP < f\n"$RUNNER_TEMP/dotnet" build',
+    'getopts ab "$x"\n"$RUNNER_TEMP/dotnet" build']) {
+    assert.equal(lastLive(script), false, script)
+  }
+  for (const script of ['"$RUNNER_TEMP/sdk/dotnet" build', '"${RUNNER_TEMP}/sdk/dotnet" build',
+    'while read -r sum name url; do :; done < list\n"$RUNNER_TEMP/sdk/dotnet" build']) {
+    assert.equal(lastLive(script), true, script)
+  }
 })
 
 /** Copies the kit's shipped files and its lock and manifest into `target`, as a consumer vendors it. */
