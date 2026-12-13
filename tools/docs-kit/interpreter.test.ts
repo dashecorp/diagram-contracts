@@ -222,7 +222,7 @@ test('issue #315: the runner starts an interpreter only with -I -B first and a s
   })
 })
 
-test('issue #315: the interpreter\'s environment is PATH, HOME and TMPDIR alone: PYTHONPATH and the rest of the parent\'s are not passed', () => {
+test('issue #315: the environment of the interpreter is PATH, HOME and TMPDIR alone: PYTHONPATH and the rest of the parent environment are not passed', () => {
   const saved = { PYTHONPATH: process.env.PYTHONPATH, PYTHONHOME: process.env.PYTHONHOME, PYTHONSTARTUP: process.env.PYTHONSTARTUP }
   process.env.PYTHONPATH = '/planted'
   process.env.PYTHONHOME = '/planted'
@@ -273,7 +273,7 @@ test('issue #315: a generatedCommands entry is a name, one run line and a timeou
   })
 })
 
-test('issue #315: the judging check plans a command block\'s command and refuses one the run allowlist does not allow, without running it', async () => {
+test('issue #315: the judging check plans the command of a command block and refuses one the run allowlist does not allow, without running it', async () => {
   const blocks = (root: string) => checkDocsStandard(root, NO_PLUGIN).violations.filter(({ rule }) => rule === 'DOCS-blocks')
     .map(({ file, line, message }) => `${file}:${line}: ${message}`)
   // Allowed: the check runs nothing, so even a stale block passes here; the Tests step compares it.
@@ -298,7 +298,7 @@ test('issue #315: the judging check plans a command block\'s command and refuses
   })
 })
 
-test('issue #315: the Tests step runs a command block\'s command with the runner and its limits, and fails a stale block, an exit, a timeout and an overrun', async () => {
+test('issue #315: the Tests step runs the command of a command block with the runner and its limits, and fails a stale block, an exit, a timeout and an overrun', async () => {
   const commands = {
     fields: { command: 'node bin/table.mjs' }, slow: { command: 'node bin/slow.mjs', timeout: 1 },
     loud: { command: 'node bin/loud.mjs' }, fail: { command: 'node bin/fail.mjs' }, other: { command: 'node bin/other.mjs' },
@@ -332,7 +332,7 @@ test('issue #315: the Tests step runs a command block\'s command with the runner
   })
 })
 
-test('issue #315: the write command writes a command block from its command\'s output, and leaves it when the command fails', async () => {
+test('issue #315: the write command writes a command block from the output of its command, and leaves it when the command fails', async () => {
   const write = (root: string) => spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(KIT, 'docs-kit.ts'), 'write'],
     { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
   await withFolder(generatedFiles({ fields: { command: 'node bin/table.mjs' } }, 'stale'), root => {
