@@ -1,4 +1,4 @@
-// Docs Standard slice 2b (issue #250, owner decision M168), declared scope: a pull request that changes a path a
+// Docs Standard slice 2b (issue #250, an owner decision), declared scope: a pull request that changes a path a
 // current doc names in `describes` must change that doc too, or re-confirm it with a line
 // `docs-confirmed: <doc path>` in the pull request body (the plan's open question, answered: a body line, recorded by
 // this check, so no churn commits). A draft doc claims nothing CI keeps true, so it is only listed in the log as
@@ -26,7 +26,7 @@
 // changed run line (and, when package.json changes, every `npm run` line with its script) under one heading in the
 // log, so a reviewer sees what the pull request runs without reading each guide.
 //
-// Docs kit build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, section 2): moved into the
+// Docs kit build step C3 (issue #300; the owner's milestone C plan, section 2): moved into the
 // kit from the pilot's tools/verify/docs-scope.ts. The fields file and the root pages come from docs-kit.config.json
 // (StandardSettings), the guides' steps from the Docs Standard with the repository's plugin; the command that runs it
 // stays the repository's.
@@ -34,7 +34,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { standardSettingsOf, type StandardSettings } from './config.ts'
+import { fieldPagesOf, standardSettingsOf, type StandardSettings } from './config.ts'
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
@@ -297,8 +297,9 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   const start = mergeBase(repo, pr.base, pr.head)
   lines.push(...runLinesReport(guideRunLines(repo, plugin, changed, file => fileAt(repo, start, file))))
   const docs = scopedDocs(repo)
+  // Kit 0.1.1 part 1 (issue #312): a nested page whose fields live in the fields file is read as a root page is.
   const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, settings.fields), 'utf8'),
-    file => fileAt(repo, pr.head, file), settings)
+    file => fileAt(repo, pr.head, file), { fields: settings.fields, rootPages: fieldPagesOf(settings) })
   const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
   for (const doc of confirmed) lines.push(`DOCS scope: ${doc} re-confirmed in the pull request body`)
   for (const doc of drafts) lines.push(`DOCS scope: ${doc} describes a changed path; draft, not required`)

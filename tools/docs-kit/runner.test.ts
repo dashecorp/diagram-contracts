@@ -1,4 +1,4 @@
-// Docs kit build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 to 4): the kit's
+// Docs kit build step C3 (issue #300; the owner's milestone C plan, sections 2 to 4): the kit's
 // own tests of what moved in with this step, on small repositories of their own: the run allowlist of (program,
 // script) pairs and the folders no list may name (review L1 of PR #299), the guide runner, the record exemption kept
 // to the kit's own checkers (review L3), the workflow's `on:` block, and the evidence step's repeated reports and
@@ -62,7 +62,7 @@ test('issue #300: no settings list, path or run script may name node_modules, .g
       [{ run: [{ program: 'node', script: 'node_modules/p/cli.js' }] }, 'a standard.run script may not be under node_modules, .git, .github: node_modules/p/cli.js'],
       [{ run: [{ program: 'node', script: 'tools/.git/hooks.mjs' }] }, 'a standard.run script may not be under node_modules, .git, .github: tools/.git/hooks.mjs'],
       [{ run: [{ program: 'node', script: '.github/x.mjs' }] }, 'a standard.run script may not be under node_modules, .git, .github: .github/x.mjs'],
-      [{ run: [{ program: 'node', script: 'tools' }, { program: 'node', script: 'tools' }] }, 'standard.run lists tools twice'],
+      [{ run: [{ program: 'node', script: 'tools' }, { program: 'node', script: 'tools' }] }, 'standard.run lists tools twice; a script listed more than once pins args on every entry'],
       [{ run: [{ program: 'node', script: '../x.mjs' }] }, 'a standard.run script must be a relative file path'],
       [{ run: [{ program: 'node', script: 'tools/*.mjs' }] }, 'a standard.run script must be a relative file path'],
       [{ run: [{ program: 'python3', script: 'kit/brain.py' }] },

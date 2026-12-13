@@ -1,4 +1,4 @@
-// Docs Standard slice 4f (issue #283; claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5): the source
+// Docs Standard slice 4f (issue #283; the owner's slice 3 plan, section 5): the source
 // rules reference is current. Its rule table is generated from the register and the rule notes, each source rule is
 // named by its id in a paragraph that ends with the test asserting it, a backticked rule id on a current page must be
 // in the register (DOCS-exists), and its manifest example is a `ts doc:check=g3-manifest` step that G3's own reader

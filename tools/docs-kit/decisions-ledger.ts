@@ -1,4 +1,4 @@
-// Issue #286 (Docs Standard, owner question Q9 in claude-3 docs/plans/2026-12-11-docs-standard-slice3.md, section 5):
+// Issue #286 (Docs Standard, an owner question in the owner's slice 3 plan, section 5):
 // docs/decisions-log.md is a ledger. Its rows hold the owner's words as they were given, so the page is current when
 // no row is ever rewritten, and two checks hold that:
 //

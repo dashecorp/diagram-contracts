@@ -202,7 +202,7 @@ test('issue #298: the kit checks a whole repository loading no module outside it
     assert.equal(pilot, 'true true true')
     assert.equal(own, 'true true true')
     assert.deepEqual(loaded?.split(' '), ['ci-workflow.ts', 'config.ts', 'decisions-ledger.ts', 'decisions.ts', 'docs-check.ts',
-      'generated-blocks.ts', 'links.ts', 'plugin.ts', 'standard.ts', 'tables.ts'])
+      'generated-blocks.ts', 'links.ts', 'plugin.ts', 'python-tests.ts', 'standard.ts', 'tables.ts'])
     // Negative control: under the same hooks, the pilot's binding, which loads the plugin and through it TypeScript, is refused.
     const refused = runConfined(root, `await import(${JSON.stringify(pathToFileURL(path.resolve(kit, '../verify/docs-standard.ts')).href)})\n`)
     assert.notEqual(refused.status, 0)
