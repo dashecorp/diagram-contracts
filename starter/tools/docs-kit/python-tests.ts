@@ -76,12 +76,30 @@ export function pythonCode(source: string): string {
   return code
 }
 
-/** Whether the decorator lines right above `at` (the same indent, `@...`) hold one that keeps the test from running. */
+/** Whether the decorators right above `at` hold one that keeps the test from running. A decorator starts with `@` at
+ * `indent` and may run on over the lines its open brackets span (`@unittest.skip(`, its reason, then `)`). Walking up
+ * from `at`, a line at `indent` that is no `@` line and opens with no closing bracket, a line less indented, or a blank
+ * line ends the decorators; an `@` line counts with the lines below it when its brackets stay open until the last of
+ * them closes them. Strings and comments are blanked already, so their brackets do not count. A decorator read
+ * through a name (`S = unittest.skip('x')`, then `@S`) is not seen: see pythonTestProblem. */
 function notRunAbove(lines: readonly string[], at: number, indent: string): boolean {
+  let start = at
   for (let index = at - 1; index >= 0; index--) {
     const line = lines[index] ?? ''
-    if (!line.startsWith(indent + '@')) return false
-    if (NOT_RUN.test(line)) return true
+    if (!line.trim()) return false
+    if (!line.startsWith(indent + '@')) {
+      const deeper = line.startsWith(indent) && /^[ \t]/.test(line.slice(indent.length))
+      if (!deeper && !/^[)\]}]/.test(line.trimStart())) return false
+      continue
+    }
+    let depth = 0
+    for (const [offset, text] of lines.slice(index, start).entries()) {
+      if (offset > 0 && depth <= 0) return false
+      for (const char of text) depth += '([{'.includes(char) ? 1 : ')]}'.includes(char) ? -1 : 0
+    }
+    if (depth !== 0) return false
+    if (NOT_RUN.test(lines.slice(index, start).join('\n'))) return true
+    start = index
   }
   return false
 }
@@ -89,7 +107,10 @@ function notRunAbove(lines: readonly string[], at: number, indent: string): bool
 /** Why `source` does not define the test `<className>.<method>` as unittest runs it, or undefined when it does:
  * exactly one top-level `class <className>`, and in its body, at the body's own indent, a `def <method>(` (or `async
  * def`; the last one counts, as in Python). Neither the class nor the method may carry a skip or expectedFailure
- * decorator. A method the class inherits is not defined here, so a marker names the class that defines it. */
+ * decorator. A method the class inherits is not defined here, so a marker names the class that defines it.
+ * This is a static pre-check that the test exists, not proof that it runs: a skip applied through a name (`@S`), a
+ * later `test_x = None` or `del test_x`, or a skip inside the method passes here. The evidence step is the proof: it
+ * requires the test passed in the run's JUnit report. */
 export function pythonTestProblem(source: string, className: string, method: string): string | undefined {
   const lines = pythonCode(source.replace(/^\uFEFF/, '')).split(/\r?\n/)
   const header = new RegExp(`^class[ \\t]+${className}[ \\t]*[(:]`)

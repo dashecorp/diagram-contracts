@@ -240,6 +240,37 @@ test('issue #312: the kit reads a Python test file as text: the class at the top
   ] as const) {
     assert.equal(pythonTestProblem(PYTHON_TESTS, className, method), problem, `${className}.${method}`)
   }
+  // A skip decorator over several lines counts, with the brackets read from its @ line down; the method above it does not
+  // pass on its own decorator, and an unrelated multi-line decorator is no skip.
+  const multi = [
+    'class M(unittest.TestCase):',
+    '    @unittest.skip(',
+    '        "later, (once"',
+    '    )',
+    '    def test_multi(self):',
+    '        pass',
+    '    @unittest.skipIf(True,',
+    '                     "x")',
+    '    @other(',
+    '        1,',
+    '    )',
+    '    def test_stacked(self):',
+    '        pass',
+    '    @unittest.skip("x")',
+    '    def test_prev(self):',
+    '        pass',
+    '    @other(',
+    '        2)',
+    '    def test_after(self):',
+    '        pass',
+    '',
+  ].join('\n')
+  assert.equal(pythonTestProblem(multi, 'M', 'test_multi'), 'M.test_multi is marked skipped or expected to fail')
+  assert.equal(pythonTestProblem(multi, 'M', 'test_stacked'), 'M.test_stacked is marked skipped or expected to fail')
+  assert.equal(pythonTestProblem(multi, 'M', 'test_after'), undefined)
+  // Known static limits, left to the evidence step: a skip through a name, or the method removed after it is defined.
+  assert.equal(pythonTestProblem('S = unittest.skip("x")\nclass A:\n    @S\n    def test_b(self):\n        pass\n', 'A', 'test_b'), undefined)
+  assert.equal(pythonTestProblem('class A:\n    def test_b(self):\n        pass\n    test_b = None\n', 'A', 'test_b'), undefined)
   // A byte order mark and CRLF line endings read the same.
   assert.equal(pythonTestProblem('\uFEFFclass A(object):\r\n    def test_b(self):\r\n        pass\r\n', 'A', 'test_b'), undefined)
   assert.equal(pythonTestProblem('class A:\n\tdef test_b(self):\n\t\tpass\n', 'A', 'test_b'), undefined)
@@ -397,6 +428,10 @@ test('issue #312 (#306): standard.nestedPages is held as rootPages is, each a fi
       [['docs/.GIT/a.md'], 'standard.nestedPages may not name a page under node_modules, .git, .github: docs/.GIT/a.md'],
       [['.github/a.md'], 'standard.nestedPages may not name a page under node_modules, .git, .github: .github/a.md'],
       [['spec/a.md', 'spec/a.md'], 'standard.nestedPages lists spec/a.md twice'],
+      [['spec/a.md', 'Spec/A.MD'], 'standard.nestedPages lists Spec/A.MD twice'],
+      [['spec/a.txt'], 'standard.nestedPages holds Markdown pages (.md): spec/a.txt'],
+      [['spec/a.mdx'], 'standard.nestedPages holds Markdown pages (.md): spec/a.mdx'],
+      [['spec/md'], 'standard.nestedPages holds Markdown pages (.md): spec/md'],
       [['docs/folder.md'], 'a standard.nestedPages page must be a regular file, not a folder or a link: docs/folder.md'],
     ] as const) {
       writeFileSync(path.join(root, CONFIG_FILE), configText({ nestedPages }))

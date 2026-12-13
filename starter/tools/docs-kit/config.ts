@@ -33,7 +33,8 @@ export type StandardSettings = {
    * review S1 (issue #304, finding H1): a file directly under .github/workflows/ with a .yml or .yaml name (the only
    * place GitHub runs a workflow from), and a regular file reached through real folders when it exists. */
   workflow: string
-  /** The first folders a backticked path is always read under, besides every top-level folder of the repository. */  pathRoots: string[]
+  /** The first folders a backticked path is always read under, besides every top-level folder of the repository. */
+  pathRoots: string[]
   /** The first folders of a test file a page names (`<file> > <title>`). */
   testRoots: string[]
   /** Build step C3 (issue #300, the plan): the run allowlist, the (program, script) pairs a guide's run line may
@@ -197,8 +198,8 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
 
 /** Kit 0.1.1 part 1 (issue #312, #306): `standard.nestedPages`, held as `rootPages` is (names of real segments, never
  * through node_modules, .git or .github, compared without case and trailing dots), but each a relative file path below
- * the root: a page at the root belongs in `rootPages`. Listed once, and a regular file under real folders when it
- * exists. */
+ * the root: a page at the root belongs in `rootPages`. A Markdown page (`.md`, in any case), listed once (compared in
+ * lower case, as a case-insensitive file system reads it), and a regular file under real folders when it exists. */
 function nestedPages(repo: string, value: unknown, rootPages: readonly string[]): string[] {
   if (!Array.isArray(value) || !value.every(isFile)) throw new Error(`${CONFIG_FILE}: standard.nestedPages must be a list of relative file paths`)
   const pages: string[] = []
@@ -206,8 +207,10 @@ function nestedPages(repo: string, value: unknown, rootPages: readonly string[])
     if (!page.includes('/')) {
       throw new Error(`${CONFIG_FILE}: standard.nestedPages holds pages below the root; ${page} is at the root, so list it in rootPages`)
     }
+    if (!page.toLowerCase().endsWith('.md')) throw new Error(`${CONFIG_FILE}: standard.nestedPages holds Markdown pages (.md): ${page}`)
     if (entersNever(page)) throw new Error(`${CONFIG_FILE}: standard.nestedPages may not name a page under ${NEVER_ENTERED.join(', ')}: ${page}`)
-    if (pages.includes(page) || rootPages.includes(page)) throw new Error(`${CONFIG_FILE}: standard.nestedPages lists ${page} twice`)
+    const lower = page.toLowerCase()
+    if ([...pages, ...rootPages].some(other => other.toLowerCase() === lower)) throw new Error(`${CONFIG_FILE}: standard.nestedPages lists ${page} twice`)
     if (entryKind(repo, page) === 'other') throw new Error(`${CONFIG_FILE}: a standard.nestedPages page must be a regular file, not a folder or a link: ${page}`)
     pages.push(page)
   }
@@ -215,13 +218,14 @@ function nestedPages(repo: string, value: unknown, rootPages: readonly string[])
 }
 
 /** A file name pattern of `standard.pythonTests.files`: one segment of letters, digits, `.`, `_`, `-` and at most one
- * `*`, ending in `.py`, and not `*.py` alone. */
+ * `*`, ending in `.py`. `*.py` alone is refused only so that a config states which names it means; it is not a guard,
+ * since a pattern such as `*y.py` matches the same files. */
 const PYTHON_FILE_PATTERN = /^[A-Za-z0-9._-]*\*?[A-Za-z0-9._-]*\.py$/
 
 /** Kit 0.1.1 part 1 (issue #312): `standard.pythonTests`, `{ "roots": [...], "files": [...] }`, both lists given and
  * not empty. `roots` are held as `testRoots` are (names at the root, never node_modules, .git or .github); each of
- * `files` is a PYTHON_FILE_PATTERN that fixes part of the name, so no default and no pattern widens what a marker may
- * name beyond what the config says. */
+ * `files` is a PYTHON_FILE_PATTERN. The kit adds no default, so a marker names only files the config's own roots and
+ * patterns allow; how narrow those are is the config's choice (and its review's). */
 function pythonTests(value: unknown): PythonTests {
   const given = record(value, 'standard.pythonTests', ['roots', 'files'])
   const { roots, files } = given

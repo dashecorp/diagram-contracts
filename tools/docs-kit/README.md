@@ -69,9 +69,10 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
     page current (`generators`).
   - `rootPages`: pages GitHub shows every visitor, whose fields live in `fields` instead of front matter.
   - `nestedPages` (optional, none when absent): pages below the root whose fields also live in `fields`, for a page
-    that cannot carry front matter (one exported as it is). Each is a relative file path with at least one folder,
-    held as `rootPages` is: plain segments with no trailing dot, never through `node_modules`, `.git` or `.github` in
-    any letter case, listed once, and a regular file under real folders when it exists. The standard reads each such
+    that cannot carry front matter (one exported as it is). Each is a relative path of a `.md` page with at least one
+    folder, held as `rootPages` is: plain segments with no trailing dot, never through `node_modules`, `.git` or
+    `.github` in any letter case, listed once (compared in lower case), and a regular file under real folders when it
+    exists. The standard reads each such
     page even where `pages` leaves it out, with its fields from `fields`, and `scope` reads a change to its entry there
     as a change to the page. A page listed here that has front matter is refused (`DOCS-fields`), with or without an
     entry: its fields live in one place.
@@ -95,8 +96,9 @@ through `node_modules`, `.git` or `.github` (the workflow excepted). A key given
   - `pathRoots`, `testRoots`: the first folders a backticked path and a named test file may start with.
   - `pythonTests` (optional; without it no marker names a Python test): `roots`, the first folders a Python test file
     named by a `verified-by` marker may start with (names at the root, as in `testRoots`), and `files`, the patterns its
-    file name matches (one segment ending in `.py` with at most one `*`, never `*.py` alone). Both lists are given and
-    not empty; the kit has no default for either (Markers, below).
+    file name matches (one segment ending in `.py` with at most one `*`; `*.py` alone is refused so the config names
+    its pattern, which narrows nothing, since `*y.py` matches the same files). Both lists are given and not empty; the
+    kit has no default for either, so how narrow they are is the config's choice (Markers, below).
   - `run`: the run allowlist. A guide's `doc:run` line runs only `node <script>` (this Node, never a program found on
     `PATH`) for a script listed here exactly, a regular file and never a folder or a link. No other program is allowed
     in this version. An entry may pin `args`, the exact arguments a line passes (`[]` for none), and `cwd`, the one
@@ -146,7 +148,10 @@ A marker names a test in one of these forms:
   and never under a `fixtures` folder. The method starts with `test`. The kit never runs Python here: it reads the file
   as text, with strings and comments blanked, and requires exactly one top-level `class <Class>` whose own body
   defines `def <method>(` (or `async def`) at the body's indent, with no `skip`, `skipIf`, `skipUnless` or
-  `expectedFailure` decorator on either. A method the class inherits is named by the class that defines it.
+  `expectedFailure` decorator on either (a decorator may span lines; its brackets are followed). A method the class
+  inherits is named by the class that defines it. This reading only confirms the test exists: a skip through a name
+  (`S = unittest.skip(...)`, then `@S`), a later `test_x = None` or `del test_x`, or a skip inside the method passes
+  `check`. The `evidence` command is what proves the test ran and passed.
 - a form the plugin adds (`extraTests`).
 
 For a Python test, `evidence` reads a JUnit report in node:test's dialect: one `<testcase>` per test with `name` (the
