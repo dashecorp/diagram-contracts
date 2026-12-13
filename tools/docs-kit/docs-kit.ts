@@ -1,4 +1,4 @@
-// Docs kit build step C4 (issue #302; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 and 5): the
+// Docs kit build step C4 (issue #302; the owner's milestone C plan, sections 2 and 5): the
 // kit's one command. Run it from the repository root, which holds docs-kit.config.json:
 //
 //   node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command> [options]

@@ -1,4 +1,4 @@
-// Docs kit build step C4 (issue #302; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, sections 2 and 3.2): the
+// Docs kit build step C4 (issue #302; the owner's milestone C plan, sections 2 and 3.2): the
 // kit's own tests of its command (docs-kit.ts) and its lock (lock.ts). The first copies the kit alone, as a consumer
 // vendors it, into a new folder with the fixture repository fixtures/kit-alone, and runs every command there: each
 // must print its version line and its count line, exit as expected and write nothing to stderr, so a module error or a

@@ -105,7 +105,7 @@ function flowList(value: string): string[] | undefined {
   return inner === undefined ? undefined : inner.split(',').map(unquote).filter(Boolean)
 }
 
-/** Build step C3 (issue #300; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, section 9, "path-filtered
+/** Build step C3 (issue #300; the owner's milestone C plan, section 9, "path-filtered
  * workflows"): why the workflow's live steps do not run on every pull request, read from its `on:` block, or undefined
  * when they do. They do when the workflow has a `pull_request` trigger with no `paths:`, `paths-ignore:`, `branches:`
  * or `branches-ignore:` filter and, if it names `types:`, at least opened, synchronize and reopened; and its `push`

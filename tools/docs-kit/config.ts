@@ -37,7 +37,7 @@ export type StandardSettings = {
   pathRoots: string[]
   /** The first folders of a test file a page names (`<file> > <title>`). */
   testRoots: string[]
-  /** Build step C3 (issue #300, the plan's Q6): the run allowlist, the (program, script) pairs a guide's run line may
+  /** Build step C3 (issue #300, the plan): the run allowlist, the (program, script) pairs a guide's run line may
    * start; a script, not a folder. */
   run: RunEntry[]
   /** The test file whose tests run the guide steps; the evidence step finds each step there by its title. */
@@ -56,7 +56,7 @@ export type RunEntry = { program: 'node'; script: string; args?: string[]; cwd?:
  * be found through PATH, which a checked-out file or an earlier step could shadow. The plan names two ways: an
  * absolute interpreter path given in the config (taken from the workflow), or a PATH lookup whose resolved path is
  * checked (outside the repository and the runner's temporary folder) and recorded in the step's test. Until S1 rules,
- * the config refuses every other program, so the plan's `python3 -I kit/brain.py` (Q6) waits for that ruling. */
+ * the config refuses every other program, so the plan's `python3 -I kit/brain.py` waits for that ruling. */
 export const RUN_PROGRAMS: readonly string[] = ['node']
 
 /** Folders no settings list, path or run script may pass through: installed packages, git's own folder and the

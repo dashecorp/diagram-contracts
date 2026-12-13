@@ -1,4 +1,4 @@
-// Docs kit build step C4 (issue #302; claude-3 docs/plans/2026-12-12-docs-standard-kit.md, section 3.2): the kit's
+// Docs kit build step C4 (issue #302; the owner's milestone C plan, section 3.2): the kit's
 // version and its lock, modelled on the brain-site kit's kit.lock and manifest. The kit folder holds two files of its
 // own besides its code:
 //
