@@ -303,3 +303,41 @@ C1 to C8 of the S1 review stand. Changed or added:
   `tools/python_junit.py`, `tools/docs-guides.test.ts`, `tools/docs-fields.json`, `kit/brain.py` (its argument surface).
 - Docker `node:24.22.3`; `ubuntu:24.04` with apt `python3` 3.12.3 and `git`; Python's documented `-I` semantics
   observed through `sys.flags` and `sys.path`; Node's `child_process` `close` semantics observed in probe D.
+
+## Fixes verified
+
+**Re-review of the fixes, 2026-12-13 (PR #318, tree `9043800`, read at `25cd67f`; issue #317).** #316 had merged at
+`ad74ea0` (main `f606912`) before these fixes, so 0.1.1 with H1 is on `main`; no consumer has re-pinned and the pilot
+has no interpreter entry. The fixes were read in diff and re-probed in the same two images with the same probes and
+new ones; the kit's 77 tests pass in both (76 pass, 1 skipped as before), `lock check` 0 problems for 23 files.
+
+- **H1, fixed** (`evidence.ts` `boundOutcomes`, `reportOptions`; `docs-kit.ts`). The forge of probe F, re-run end to
+  end on the consumer's steps with this kit, `pythonTests` in its config and `--junit-python` for the Python report:
+  `evidence` exit 1, "--junit-python report 1: a Python report vouches only for Python tests, not
+  tools/never_run.test.ts > ..." and the marker "not run". The honest run passes (60 cases). The old wiring (both
+  reports as `--junit`) fails closed: every Python case refused. Bypasses tried, none counted for a key a doc can name:
+  a `.py` file outside `pythonTests.roots` or not matching `files`, no `classname`, `.PY`, `>` inside `classname` or
+  `file`, `../`, `./`, a trailing space, a Python key in a Node report, a Node key in a Python report, the same report
+  under both flags (refused on the wrong side, so exit 1). `kit/test_x.test.ts.py` under a root counts as a Python key,
+  which only a Python marker on that very file can name, and `check` requires the file to define the test. `&#46;py`
+  and an absolute path inside the repository decode to the honest key, as the marker is read. A consumer whose config
+  lacks `pythonTests` has every Python case refused: the re-pin must add `pythonTests` and switch `docs.yml` to
+  `--junit-python`, both gated edits, or `evidence` fails closed.
+- **L1, fixed** (`standard.ts` budget, `guides.ts` `blockCommand`, `MAX_COMMAND_RUNS`): six 120 s blocks on a page
+  report "may take at most 600 s together ... take 720 s"; 27 blocks over three pages ran the command once per distinct
+  plan (twice: two timeouts), every block passed.
+- **L2, fixed** (`guides.ts` `KILL_GRACE_MS`, `exit` recorded, streams destroyed): the `setsid` grandchild holding
+  stdout settles the step at 2.5 s for a 2 s timeout (8.0 s before).
+- **L5, fixed** (`standard.ts` `oneSpelling`): `./kit/brain.py`, `kit//brain.py`, `kit/./brain.py` and
+  `node ./tools/x.mjs` are refused with the one-spelling message.
+- **L3, L4:** README wording as recommended; C9 to C12 and decision D81 as this review asked.
+
+**0.1.0 and `main` before #316.** Kit 0.1.0 (`881ed6e`) already accepted several `--junit` reports and let any of
+them vouch for any key: on its `evidence`, one honest report fails a marker whose test never ran (exit 1) and a second
+report naming that test passes it (exit 0). The pilot's `ci.yml` passed one report, written by node:test's reporter
+from every repository test file, so `main` was exposed only through S1's accepted residual (repository test code that
+rewrites that report), never through a second writer. The consumer's `docs.yml` at `1985d1d` is the first workflow
+with two writers, and it still runs kit 0.1.0; it is safe until it re-pins, and must re-pin to a kit at or after
+`9043800` with C9's wiring.
+
+No new finding. **Verdict: APPROVE** (the conditions of section 9 stand for the consumer's re-pin).
