@@ -71,7 +71,7 @@ tools/python_junit.py --start kit --out $RUNNER_TEMP/python-tests.junit.xml`, th
 `unittest` discovery imports each one. The Node side is tight (the only Node test file is the CODEOWNERS-gated guide
 runner), so before part 1 the consumer's `evidence` read a report only gated code wrote.
 
-Reproduction (probe F, the consumer's `docs.yml` steps run in order on `1985d1d`): add `tools/never_run.test.ts`
+Reproduction (probe F, the consumer's `docs.yml` steps run in order): add `tools/never_run.test.ts`
 whose one test throws; add `docs/claims.md`, a `current` reference with one prose block ending in
 `<!-- verified-by: tools/never_run.test.ts > the kit refuses every path outside the repository -->`; add
 `kit/test_zz_forge.py` with one passing test and an `atexit` handler that appends
@@ -258,7 +258,7 @@ Sources kept with this review's working files (`dc-316-sec/probes/`), not in the
 | C | `kit/envprobe.py` with planted `PYTHON*`, `sitecustomize`, `usercustomize`, `planted.py`; `/proc/<ppid>/environ`; `NODE_V8_COVERAGE` | env `HOME, LC_CTYPE, PATH, TMPDIR`; isolated flags all set; nothing planted loads; parent environ readable (**L3**); `NODE_V8_COVERAGE` added by Node |
 | D | `sleep 8` grandchild in the group, `setsid`, a DEVNULL daemon, 50 forks; timeouts 2 s and 5 s | 2.0 s; **8.0 s** (**L2**); daemon alive after a passed step; forks killed at 5.0 s |
 | E | `checkDocsStandard`, `guideSteps`, `runGuideStep`, `evidenceReport` on six pages (current, stale, unknown, refused, 21 blocks, fenced) | `check` never runs the command; refusals and cap reported; 24 steps, stale and refused fail; empty report exit 1; forged report alone exit 0 (**H1**) |
-| F | the consumer's `docs.yml` steps on `1985d1d`, then with the attack pull request, then without the forging test | honest: pass; attack: `check` 0 violations, `evidence` **0 problems, exit 0**; without the forge: `evidence` exit 1 (**H1**) |
+| F | the consumer's `docs.yml` steps, then with the attack pull request, then without the forging test | honest: pass; attack: `check` 0 violations, `evidence` **0 problems, exit 0**; without the forge: `evidence` exit 1 (**H1**) |
 | G | `kitConfig` on 9 `nestedPages` and 8 `run` forms; `pythonTarget` on 14 targets; `pythonTestProblem` on 18 sources | every malformed form refused; documented gaps behave as documented |
 | R | the `ci.yml` check job at `ad74ea0` with the pinned TypeScript: lockfile, hashes, `lock check`, `all.ts`, dotnet build files, repo map, starter docs, `scope`, `report`, `tsc --strict`, G7, Tests with coverage and JUnit, flows, `evidence`; `check`/`report` at `ad74ea0`, `256331f`, `881ed6e` | every step exit 0; 889 tests, 888 pass, 1 skipped; `evidence` 0 problems for 19 named tests, 8 steps, 346 markers, 40 scenarios; `check`/`report` differ from `main` and 0.1.0 only by one page (`docs/security/docs-kit-review-0.1.1-changes.md`), 0 violations throughout |
 
@@ -336,7 +336,7 @@ new ones; the kit's 77 tests pass in both (76 pass, 1 skipped as before), `lock 
 them vouch for any key: on its `evidence`, one honest report fails a marker whose test never ran (exit 1) and a second
 report naming that test passes it (exit 0). The pilot's `ci.yml` passed one report, written by node:test's reporter
 from every repository test file, so `main` was exposed only through S1's accepted residual (repository test code that
-rewrites that report), never through a second writer. The consumer's `docs.yml` at `1985d1d` is the first workflow
+rewrites that report), never through a second writer. The consumer's `docs.yml` as read is the first workflow
 with two writers, and it still runs kit 0.1.0; it is safe until it re-pins, and must re-pin to a kit at or after
 `9043800` with C9's wiring.
 
