@@ -8,7 +8,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { REPORT_ONLY_RULES, liveCiCommands, workflowSteps } from '../docs-kit/ci-workflow.ts'
-import { generators } from './docs-generators.ts'
+import { DOCS_CHECKS_FAIL, generators } from './docs-generators.ts'
 import { checkDocsStandard, type GatedContracts } from './docs-standard.ts'
 import { configuredKind, ruleIds } from './engine/rule-register.ts'
 
@@ -102,7 +102,7 @@ test('issue #282: ci.yml checks the brain at its pinned revision and kit commit;
     .map(command => command.words.includes('--require-current-release')), [true])
 })
 
-test('issue #282: the gates table lists every registered rule once, by gate, and the report-only DOCS rules apart', () => {
+test('issue #321: the gates table lists every registered rule once, by gate, and the six docs checks with the rules CI fails on', () => {
   const rows = generate('verification-gates').split('\n').slice(2).map(row => {
     const [, gate = '', count = '', ids = ''] = /^\| ([^|]+) \| (\d+): ([^|]+) \|$/.exec(row) ?? []
     return { gate, count: Number(count), ids: ids.split(', ') }
@@ -114,26 +114,26 @@ test('issue #282: the gates table lists every registered rule once, by gate, and
   const kind = configuredKind('tools/verify')
   for (const id of rows.flatMap(row => row.ids)) assert.equal(id.endsWith(' (worker)'), kind(id.replace(/^`([^`]+)`.*$/, '$1')) === 'worker', id)
   assert.deepEqual(rows.map(row => row.gate), ['G1', 'G2', 'G3', 'G4', 'G6', 'G7', 'G8', 'DOTNET', 'DOTNET-TESTS', 'PARITY', 'BUILD-FILES',
-    'DOCS, report-only in CI', 'DOCS, fails CI'])
-  assert.deepEqual(rows.find(row => row.gate === 'DOCS, report-only in CI')?.ids, REPORT_ONLY_RULES.map(id => `\`${id}\``))
-  // The report-only rules are the ones ci.yml runs without --fail, and all.ts, which fails on the others, is a live step.
-  // Issue #302: the six checks run in one live step, the docs kit's `report` command, which takes no --fail; no live
-  // step runs one of their own commands with --fail.
+    'DOCS, fails CI'])
+  const fails = rows.find(row => row.gate === 'DOCS, fails CI')?.ids ?? []
+  for (const id of REPORT_ONLY_RULES) assert.ok(fails.includes(`\`${id}\``), id)
+  // Issue #321 (owner yes, 2026-12-13): the six always-on checks run in one live step, docs-checks.ts with --fail, which
+  // exits 1 on a finding (overdue reviews stay report-only); no live step runs the kit's report command, which never
+  // fails, or one of the six checks' own commands.
   const commands = liveCiCommands(read(CI))
   const scripts: Record<string, string> = {
     'DOCS-frontmatter': 'frontmatter.ts', 'DOCS-links': 'links.ts', 'DOCS-generated': 'generated-blocks.ts',
     'DOCS-line-numbers': 'generated-blocks.ts', 'DOCS-freshness': 'freshness.ts', 'DOCS-diagrams': 'diagrams.ts',
   }
   assert.deepEqual(Object.keys(scripts), REPORT_ONLY_RULES)
-  const report = 'node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts report'
-  assert.equal(commands.filter(command => command.words.join(' ') === report).length, 1)
+  assert.equal(commands.filter(command => command.words.join(' ') === DOCS_CHECKS_FAIL).length, 1)
+  assert.ok(commands.every(command => !(command.words.includes('tools/docs-kit/docs-kit.ts') && command.words.includes('report'))))
   for (const [rule, script] of Object.entries(scripts)) {
     assert.ok(commands.every(command => !command.words.includes(`tools/verify/${script}`) && !command.words.includes(`tools/docs-kit/${script}`)), rule)
   }
   assert.ok(commands.some(command => command.words.join(' ') === 'node --disallow-code-generation-from-strings tools/verify/all.ts'))
-  // Issue #286: the decision records check still only reports (now inside the report step); DOCS-decisions fails CI
-  // through the decisions log's decision-ledger check, a step of the Tests step, so it is listed with the rules CI
-  // fails on.
+  // Issue #286: the decision records check runs inside the docs checks step (issue #321: with --fail); DOCS-decisions
+  // also fails CI through the decisions log's decision-ledger check, a step of the Tests step.
   assert.ok(commands.every(command => !command.words.includes('tools/verify/decisions.ts')))
   assert.ok(rows.find(row => row.gate === 'DOCS, fails CI')?.ids.includes('`DOCS-decisions`'))
   assert.match(read('docs/decisions-log.md'), /^<!-- doc:check=decision-ledger -->$/m)
