@@ -25,10 +25,13 @@ const RUNNER = [
   "import test from 'node:test'",
   '',
   "import { loadPlugin } from '../vendor/docs-kit/docs-kit.ts'",
-  "import { guideTest } from '../vendor/docs-kit/guides.ts'",
+  "import { guideTest, isGuideRunner } from '../vendor/docs-kit/guides.ts'",
   "import { guideSteps } from '../vendor/docs-kit/standard.ts'",
   '',
   "const repo = path.resolve(import.meta.dirname, '..')",
+  "test('this file is the guide runner the config names', () => {",
+  "  if (!isGuideRunner(repo, import.meta.filename)) throw new Error('standard.guideRunner names another file')",
+  '})',
   'const plugin = await loadPlugin(repo)',
   'for (const step of guideSteps(repo, plugin)) test(...guideTest(repo, plugin, step))',
   '',
@@ -103,6 +106,8 @@ test('issue #302: the kit alone, vendored into a repository of its own, runs eve
 
     expect(['--version'], 0, [VERSION])
     expect(['lock', 'check'], 0, [`${VERSION} lock check`, `DOCS-KIT lock: 0 problem(s) for ${files} file(s) of ${VERSION}`])
+    // Security review S1 (issue #304, M3): the consumer's form, which also requires the recorded commit.
+    expect(['lock', 'check', '--vendored'], 0, [`${VERSION} lock check`, `DOCS-KIT lock: 0 problem(s) for ${files} file(s) of ${VERSION}`])
     expect(['lock', 'print'], 0, [`${VERSION} lock print`, ...readFileSync(lockFile, 'utf8').split('\n').filter(Boolean)])
     // Review M1 of PR #303: a copy pinned at a commit never rewrites its own lock.
     const written = kitCommand(root, 'lock', 'write')
@@ -145,8 +150,9 @@ test('issue #302: the kit alone, vendored into a repository of its own, runs eve
       'checks/guides.test.ts'])
     assert.equal(tests.status, 0, tests.stderr + tests.lines.join('\n'))
     assert.match(readFileSync(report, 'utf8'), /<testcase name="docs\/guide\.md step 1 \(run\)"[^>]*\/>/)
+    assert.match(readFileSync(report, 'utf8'), /<testcase name="this file is the guide runner the config names"[^>]*\/>/)
     expect(['evidence', '--junit', report], 0, [`${VERSION} evidence`,
-      'DOCS evidence: 0 problem(s) for 0 named test(s), 1 guide step(s) and 0 verified-by marker(s) in 1 reported test case(s)'])
+      'DOCS evidence: 0 problem(s) for 0 named test(s), 1 guide step(s) and 0 verified-by marker(s) in 2 reported test case(s)'])
     // Negative control: a report without the step fails it.
     writeFileSync(report, '<testsuites>\n<testcase name="another" file="checks/other.test.ts"/>\n</testsuites>\n')
     const missing = kitCommand(root, 'evidence', '--junit', report)

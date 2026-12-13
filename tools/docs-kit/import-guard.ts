@@ -30,7 +30,23 @@ export type Specifier = { line: number; kind: 'static' | 'dynamic' | 'require' |
 /** The one import() whose specifier is not a literal: in this kit file, with exactly this name as its argument. */
 export const PLUGIN_IMPORT = { file: 'docs-kit.ts', argument: 'pluginUrl' } as const
 
-const LOADERS = new Set(['getBuiltinModule', 'createRequire'])
+// One string, split, so this file holds no string that is a loader's name itself (see importSpecifiers).
+const LOADERS = new Set('getBuiltinModule createRequire'.split(' '))
+
+/** Security review S1 (issue #304, finding L1): the built-ins a kit file may import, an allowlist rather than a
+ * denylist, so `node:vm`, `node:worker_threads` or `node:inspector` cannot come in unseen. Only the guide runner and
+ * the scope command start a process (`node:child_process`). The kit's own tests, which are not shipped, may also use
+ * the test runner, assertions and child processes. */
+const BUILTINS: readonly string[] = ['node:crypto', 'node:fs', 'node:os', 'node:path', 'node:url', 'node:util']
+const PROCESS_FILES: readonly string[] = ['guides.ts', 'scope.ts']
+const TEST_BUILTINS: readonly string[] = ['node:assert/strict', 'node:child_process', 'node:test']
+
+/** The built-ins `file` (relative to the kit) may import. */
+function builtinsOf(file: string): string[] {
+  const extra = file.endsWith('.test.ts') ? TEST_BUILTINS : PROCESS_FILES.includes(file) ? ['node:child_process'] : []
+  return [...BUILTINS, ...extra].sort()
+}
+const builtinAllowed = (file: string, value: string): boolean => builtinsOf(file).includes(value)
 const CONTROL = new Set(['if', 'for', 'while', 'with'])
 
 // A number reads as a name too, so a `/` after it divides.
@@ -182,7 +198,10 @@ export function importSpecifiers(text: string, file = 'input'): Specifier[] {
   for (const [index, token] of tokens.entries()) {
     const before = tokens[index - 1]
     const next = tokens[index + 1]
-    if (token.kind === 'name' && LOADERS.has(token.text)) {
+    // Security review S1 (finding L1): a property read by a string with a loader's name (`process['getBuiltinModule']`)
+    // counts as the name.
+    const indexed = token.kind === 'string' && before?.kind === 'punct' && before.text === '['
+    if ((token.kind === 'name' || indexed) && LOADERS.has(token.text)) {
       specifiers.push({ line: token.line, kind: 'loader', value: token.text })
       continue
     }
@@ -218,7 +237,10 @@ function specifierProblem(kit: string, file: string, specifier: Specifier): stri
   if (kind === 'require') return 'require() is not allowed in the kit; use a static import'
   if (kind === 'loader') return `${value ?? ''} loads modules at run time; the kit uses static imports only`
   if (value === undefined) return 'an import() whose specifier is not a string literal cannot be checked'
-  if (value.startsWith('node:')) return value === 'node:module' ? 'node:module can load code outside the kit' : undefined
+  if (value.startsWith('node:')) {
+    if (value === 'node:module') return 'node:module can load code outside the kit'
+    return builtinAllowed(file, value) ? undefined : `${value} is not a built-in this kit file may import (${builtinsOf(file).join(', ')})`
+  }
   if (!value.startsWith('./') && !value.startsWith('../')) return `"${value}" is a package or a path outside the kit`
   const target = path.resolve(kit, path.dirname(file), value)
   const relative = path.relative(kit, target)

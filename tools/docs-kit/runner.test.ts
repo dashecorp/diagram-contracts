@@ -69,7 +69,7 @@ test('issue #300: no settings list, path or run script may name node_modules, .g
         'standard.run allows the program node only, not "python3"; another program waits for the security review S1'],
       [{ run: [{ program: '/usr/bin/node', script: 'x.mjs' }] },
         'standard.run allows the program node only, not "/usr/bin/node"; another program waits for the security review S1'],
-      [{ run: [{ program: 'node', script: 'x.mjs', args: ['-I'] }] }, 'unknown key(s) in a standard.run entry: args'],
+      [{ run: [{ program: 'node', script: 'x.mjs', flags: ['-I'] }] }, 'unknown key(s) in a standard.run entry: flags'],
       [{ run: ['node x.mjs'] }, 'a standard.run entry must be an object'],
     ] as const) {
       writeFileSync(path.join(root, CONFIG_FILE), config(standard))

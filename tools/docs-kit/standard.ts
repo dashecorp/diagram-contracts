@@ -11,7 +11,7 @@ import path, { posix } from 'node:path'
 import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
-import { entersNever, NEVER_ENTERED, readJsonFile, standardSettingsOf, type RunEntry, type StandardSettings } from './config.ts'
+import { CONFIG_FILE, entersNever, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER } from './decisions-ledger.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
@@ -692,6 +692,10 @@ const INLINE_COMMAND = /^(?:node|npm|npx|dotnet|git|bash|sh) /
 const SHELL_CHARACTERS = /[|&;<>$\\`(){}*?~]/
 const DEFAULT_TIMEOUT = 60
 const MAX_TIMEOUT = 120
+/** Security review S1 (issue #304, finding L3): the most lines a doc:run block holds, and the most seconds the doc:run
+ * blocks of one page may take together (each block's timeout times its lines). */
+export const MAX_BLOCK_COMMANDS = 20
+export const MAX_PAGE_SECONDS = 600
 const NODE_FLAG = '--disallow-code-generation-from-strings'
 
 /** One step CI runs from a guide: a `doc:run` block (its lines, in order, each must exit 0), a `doc:server` block or a
@@ -800,8 +804,16 @@ export function runPlan(repo: string, cwd: string, line: string, scripts: Record
       return { problem: `node runs a script inside the repository, named relative to the block's directory, not ${script}` }
     }
     if (entersNever(target)) return { problem: `node never runs a script under ${NEVER_ENTERED.join(', ')}: ${target}` }
-    if (!run.some(entry => entry.program === 'node' && entry.script === target)) {
+    const entry = run.find(allowed => allowed.program === 'node' && allowed.script === target)
+    if (!entry) {
       return { problem: `node runs only a script the run allowlist names (standard.run in docs-kit.config.json), not ${target}` }
+    }
+    // Security review S1 (issue #304, finding M4): an entry that pins its arguments or its directory allows only those.
+    if (entry.args && (entry.args.length !== args.length || entry.args.some((arg, index) => arg !== args[index]))) {
+      return { problem: `standard.run allows ${target} only with the arguments ${JSON.stringify(entry.args)}, not ${JSON.stringify(args)}` }
+    }
+    if (entry.cwd !== undefined && entry.cwd !== cwd) {
+      return { problem: `standard.run allows ${target} only from ${entry.cwd === '.' ? 'the repository root' : entry.cwd}, not from ${cwd}` }
     }
     if (entryInside(repo, target)?.isFile() !== true) return { problem: `no such script: ${target}` }
     return { args: [NODE_FLAG, script, ...args] }
@@ -962,7 +974,9 @@ function readGuideWith(std: Standard, file: string, text: string, status: string
     return commands
   }
   let previous: { fence: (typeof fences)[number]; step?: GuideStep } | undefined
-  const add = (line: number, role: GuideStep['role'], fields: Partial<GuideStep> = {}) => {
+  let budget = 0
+  let overBudget = false
+  const add =(line: number, role: GuideStep['role'], fields: Partial<GuideStep> = {}) => {
     const step: GuideStep = { doc: file, line, title: `${file} step ${steps.length + 1} (${role})`, role, commands: [], cwd: '.',
       timeout: DEFAULT_TIMEOUT, ...fields }
     steps.push(step)
@@ -1070,6 +1084,16 @@ function readGuideWith(std: Standard, file: string, text: string, status: string
         timeout = DEFAULT_TIMEOUT
       }
       const commands = blockCommands(fence, line, role)
+      // Security review S1 (finding L3): a block's lines and a page's run time are bounded, so a page cannot buy an
+      // unbounded test timeout.
+      if (commands.length > MAX_BLOCK_COMMANDS) {
+        findings.push({ line, message: `a doc:run block holds at most ${MAX_BLOCK_COMMANDS} commands; this one holds ${commands.length}` })
+      }
+      budget += timeout * commands.length
+      if (budget > MAX_PAGE_SECONDS && !overBudget) {
+        overBudget = true
+        findings.push({ line, message: `the doc:run blocks of a page may take at most ${MAX_PAGE_SECONDS} s together (timeout times commands); up to here they take ${budget} s` })
+      }
       for (const command of commands) {
         const plan = runPlan(repo, cwd, command.text, scripts, std.settings.run)
         if ('problem' in plan) findings.push({ line: command.line, message: plan.problem })
@@ -1487,11 +1511,18 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
   return { pages: files.length, violations }
 }
 
-/** The lines the judging check prints: one per finding and a count, or nothing for a tree without docs. */
+/** The lines the judging check prints: one per finding, and always the count. Security review S1 (issue #304, finding
+ * M2): a page set that matches no page fails, as the report-only checks do (docs-check.ts), unless the config sets
+ * `allowEmpty: true`, so a mistyped `include` cannot judge nothing and pass. */
 export function docsReport(repo: string, plugin: DocsPlugin): { lines: string[]; exitCode: number } {
   const { pages, violations } = checkDocsStandard(repo, plugin)
-  if (pages === 0) return { lines: [], exitCode: 0 }
   const lines = violations.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
+  const config = kitConfig(repo)
+  const empty = !config.pages.allowEmpty && docsPages(repo).length === 0
+  if (empty) {
+    const source = config.source === 'config' ? CONFIG_FILE : `the default page set (no ${CONFIG_FILE})`
+    lines.push(`DOCS: the page set from ${source} matches no page; set "allowEmpty": true in ${CONFIG_FILE} if that is meant`)
+  }
   lines.push(`DOCS: ${violations.length} violation(s) in ${pages} page(s)`)
-  return { lines, exitCode: violations.length ? 1 : 0 }
+  return { lines, exitCode: violations.length || empty ? 1 : 0 }
 }

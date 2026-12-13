@@ -43,7 +43,7 @@ export function checkDocsStandard(repo: string, gated: GatedContracts): { pages:
   return checkWith(repo, pilotPlugin(gated))
 }
 
-/** The lines all.ts prints: one per finding and a count, or nothing for a tree without docs. */
+/** The lines all.ts prints: one per finding and always a count; a tree without docs fails (security review S1, M2). */
 export function docsReport(repo: string, gated: GatedContracts): { lines: string[]; exitCode: number } {
   return reportWith(repo, pilotPlugin(gated))
 }

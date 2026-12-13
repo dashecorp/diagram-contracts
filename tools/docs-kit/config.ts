@@ -29,7 +29,9 @@ export type StandardSettings = {
   /** Pages at the root that GitHub shows every visitor: their fields live in `fields`, not in front matter. Each one
    * that exists is read with the page set. */
   rootPages: string[]
-  /** The workflow whose live steps hold a generated page's check and a guide's doc:ci lines. Read, never run. */
+  /** The workflow whose live steps hold a generated page's check and a guide's doc:ci lines. Read, never run. Security
+   * review S1 (issue #304, finding H1): a file directly under .github/workflows/ with a .yml or .yaml name (the only
+   * place GitHub runs a workflow from), and a regular file reached through real folders when it exists. */
   workflow: string
   /** The first folders a backticked path is always read under, besides every top-level folder of the repository. */
   pathRoots: string[]
@@ -45,8 +47,10 @@ export type StandardSettings = {
 /** One entry of the run allowlist: a guide's line `node <script> [arguments]` (or `npm run` of a package script that
  * is one) runs only when `script`, its path from the repository root, is listed with `program` `node`. `node` is this
  * Node (process.execPath), never a program looked up on PATH. No other program is allowed in this kit version (see
- * RUN_PROGRAMS). */
-export type RunEntry = { program: 'node'; script: string }
+ * RUN_PROGRAMS). Security review S1 (issue #304, finding M4): `args`, when given, is the exact list of arguments a line
+ * must pass after the script (`[]` for none), and `cwd`, when given, the one directory a block may run it from (`.`
+ * for the repository root); a line with other arguments, or a block in another directory, is refused. */
+export type RunEntry = { program: 'node'; script: string; args?: string[]; cwd?: string }
 
 /** The programs a run entry may name. Note for the security review S1 (plan section 4): any program but `node` would
  * be found through PATH, which a checked-out file or an earlier step could shadow. The plan names two ways: an
@@ -58,6 +62,10 @@ export const RUN_PROGRAMS: readonly string[] = ['node']
 /** Folders no settings list, path or run script may pass through: installed packages, git's own folder and the
  * workflows, which a run step must never reach (review L1 of PR #299). */
 export const NEVER_ENTERED: readonly string[] = ['node_modules', '.git', '.github']
+
+/** Security review S1 (issue #304, finding H1): where `standard.workflow` may point, the folder GitHub runs workflows
+ * from and nothing under it. */
+export const WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/
 
 /** Whether a relative `/`-separated path passes through a folder of NEVER_ENTERED. Build step C4 (review L2 of PR
  * #301): a segment is compared in lower case and without trailing dots and spaces, the forms a case-insensitive file
@@ -147,6 +155,13 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
     const entry = given[key]
     if (!isFile(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} must be a relative file path`)
     if (key !== 'workflow' && entersNever(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} may not be under ${NEVER_ENTERED.join(', ')}`)
+    // Security review S1 (finding H1): a YAML file elsewhere is one GitHub never runs, so it cannot stand for CI.
+    if (key === 'workflow' && !WORKFLOW_PATH.test(entry)) {
+      throw new Error(`${CONFIG_FILE}: standard.workflow must be a .yml or .yaml file directly under .github/workflows/, where GitHub runs it: ${entry}`)
+    }
+    if (key === 'workflow' && entryKind(repo, entry) === 'other') {
+      throw new Error(`${CONFIG_FILE}: standard.workflow must be a regular file, not a folder or a link: ${entry}`)
+    }
     return entry
   }
   const folders = (key: 'rootPages' | 'pathRoots' | 'testRoots'): string[] => {
@@ -163,12 +178,14 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
 
 /** The run allowlist (StandardSettings.run): a list of `{ "program": "node", "script": "<path>" }`, each script a
  * relative file path outside node_modules, .git and .github, listed once, and (build step C4, review L8 of PR #301)
- * never a folder or a symbolic link: a script that exists is a regular file under real folders. */
+ * never a folder or a symbolic link: a script that exists is a regular file under real folders. Security review S1
+ * (finding M4): an entry may also pin `args`, a list of strings, and `cwd`, `.` or a relative folder path outside
+ * node_modules, .git and .github. */
 function runEntries(repo: string, value: unknown): RunEntry[] {
   if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: standard.run must be a list of { "program", "script" } entries`)
   const entries: RunEntry[] = []
   for (const item of value) {
-    const { program, script } = record(item, 'a standard.run entry', ['program', 'script'])
+    const { program, script, ...pins } = record(item, 'a standard.run entry', ['program', 'script', 'args', 'cwd'])
     if (typeof program !== 'string' || !RUN_PROGRAMS.includes(program)) {
       throw new Error(`${CONFIG_FILE}: standard.run allows the program ${RUN_PROGRAMS.join(', ')} only, not ${JSON.stringify(program)}; another program waits for the security review S1`)
     }
@@ -176,7 +193,21 @@ function runEntries(repo: string, value: unknown): RunEntry[] {
     if (entersNever(script)) throw new Error(`${CONFIG_FILE}: a standard.run script may not be under ${NEVER_ENTERED.join(', ')}: ${script}`)
     if (entries.some(other => other.script === script)) throw new Error(`${CONFIG_FILE}: standard.run lists ${script} twice`)
     if (entryKind(repo, script) === 'other') throw new Error(`${CONFIG_FILE}: a standard.run script must be a regular file, not a folder or a link: ${script}`)
-    entries.push({ program: 'node', script })
+    const entry: RunEntry = { program: 'node', script }
+    if ('args' in pins) {
+      const { args } = pins
+      if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string' && arg !== '')) {
+        throw new Error(`${CONFIG_FILE}: the args of standard.run ${script} must be a list of non-empty strings`)
+      }
+      entry.args = [...args]
+    }
+    if ('cwd' in pins) {
+      const { cwd } = pins
+      if (cwd !== '.' && !isFile(cwd)) throw new Error(`${CONFIG_FILE}: the cwd of standard.run ${script} must be . or a relative folder path`)
+      if (entersNever(cwd)) throw new Error(`${CONFIG_FILE}: the cwd of standard.run ${script} may not be under ${NEVER_ENTERED.join(', ')}`)
+      entry.cwd = cwd
+    }
+    entries.push(entry)
   }
   return entries
 }

@@ -5,7 +5,8 @@ import { checkRepositoryContainers } from './engine/containers.ts'
 import { configuredDotnet } from './configured-dotnet.ts'
 import { configuredNode } from './configured-node.ts'
 import { configuredRules } from './engine/rule-register.ts'
-import { docsReport, gatedContracts } from './docs-standard.ts'
+import { kitConfig } from '../docs-kit/config.ts'
+import { docsReport, gatedContracts, standardPages } from './docs-standard.ts'
 import type { loadRepositoryConfig } from './repository-config.ts'
 
 /** Production command composition for a validated repository. Both reports use the same policy. */
@@ -29,8 +30,11 @@ export function configuredVerification(policy: ReturnType<typeof loadRepositoryC
     const inventory = existsSync(path.join(repo, '.git')) || existsSync(path.join(repo, library.roots.apps))
       ? checkRepositoryContainers(repo, library) : []
     for (const finding of inventory) print(finding)
-    // The Docs Standard (issue #239): design rules only, so the switch drops none. A tree without docs adds no lines.
-    const docs = docsReport(repo, gatedContracts(library))
+    // The Docs Standard (issue #239): design rules only, so the switch drops none. A detached tree with no
+    // docs-kit.config.json and no page adds no lines. Security review S1 (issue #304, finding M2): the kit's report
+    // fails a page set that matches no page, so a repository with a config file is held to it.
+    const detached = kitConfig(repo).source === 'default' && standardPages(repo).length === 0
+    const docs = detached ? { lines: [], exitCode: 0 } : docsReport(repo, gatedContracts(library))
     for (const line of docs.lines) print(line)
     if (without !== null) print(droppedLine(without, result.dropped + managed.dropped))
     return Math.max(result.exitCode, managed.exitCode, inventory.length ? 1 : 0, docs.exitCode)
