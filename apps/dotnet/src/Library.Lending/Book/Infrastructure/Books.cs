@@ -51,7 +51,7 @@ internal static class BookRows
     }
 }
 
-// books.ts: reads and writes only the book owner's table through the capability.
+// Reads and writes only the book owner's table through the capability.
 internal sealed class BooksAdapter : Books
 {
     private readonly OwnerSql _db;

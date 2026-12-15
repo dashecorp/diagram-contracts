@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Library.Commons;
 
-// flow-recorder.ts: one message of a recorded flow (G5), a log line without flow and seq, which
+// One message of a recorded flow (G5), a log line without flow and seq, which
 // the writer in Library/Main.cs adds. A component, or "actor" for a call from outside the app.
 public sealed record FlowMessage(
     string Sender,

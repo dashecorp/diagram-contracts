@@ -4,7 +4,7 @@ using PatronId = Library.Lending.Patron.PatronId;
 
 namespace Library.Lending.DailySheet;
 
-// sheets.ts: the daily sheet's queries and the adapter that writes its two tables. The write's WHERE
+// The daily sheet's queries and the adapter that writes its two tables. The write's WHERE
 // clause is the one-way rule: only an active hold or an open checkout may move.
 public interface DailysheetQueries
 {

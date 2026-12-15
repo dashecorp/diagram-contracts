@@ -5,7 +5,7 @@ using PatronId = Library.Lending.Patron.PatronId;
 
 namespace Library.Lending.Book;
 
-// book.ts: the book union. An unchanged transition returns the same instance, so the handler knows
+// The book union. An unchanged transition returns the same instance, so the handler knows
 // there is nothing to save.
 internal abstract record LendingBook(
     BookId BookId,

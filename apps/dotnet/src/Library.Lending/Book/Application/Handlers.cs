@@ -7,11 +7,10 @@ using PatronId = Library.Lending.Patron.PatronId;
 
 namespace Library.Lending.Book;
 
-// handlers.ts: the book follows the patron's events; a transition that changes nothing is not saved.
+// The book follows the patron's events; a transition that changes nothing is not saved.
 internal static class BookHandlers
 {
-    // The application layer names only its port; the lending root wires the adapter, as Node's
-    // book/index.ts does.
+    // The application layer names only its port; the lending root wires the adapter.
     public static void Register(Books books, Bus bus, Clock clock, IdGenerator ids)
     {
         ApplicationPorts ports = new ApplicationPorts(

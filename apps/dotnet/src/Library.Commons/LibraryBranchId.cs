@@ -14,11 +14,11 @@ public sealed record LibraryBranchId
         Result<string, ValidationError> trimmed = Results.TrimmedNonEmpty("libraryBranchId", input);
         if (!trimmed.IsOk)
         {
-            return Result<LibraryBranchId, ValidationError>.Err(trimmed.Error);
+            return trimmed.Error;
         }
 
         // The value is branded only after the input has been validated.
-        return Result<LibraryBranchId, ValidationError>.Ok(new LibraryBranchId(trimmed.Value));
+        return new LibraryBranchId(trimmed.Value);
     }
 
     public override string ToString() => Value;

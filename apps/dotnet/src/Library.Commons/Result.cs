@@ -29,6 +29,12 @@ public sealed class Result<T, TError>
     public static Result<T, TError> Ok(T value) => new(true, value, default);
 
     public static Result<T, TError> Err(TError error) => new(false, default, error);
+
+    // A method that returns a Result returns the value or the rejection itself; the declared return
+    // type says which is which, so no call site repeats Result<T, TError>. A rejection stays a value.
+    public static implicit operator Result<T, TError>(T value) => Ok(value);
+
+    public static implicit operator Result<T, TError>(TError error) => Err(error);
 }
 
 public static class Results
@@ -38,11 +44,10 @@ public static class Results
         string trimmed = input.Trim();
         if (trimmed.Length == 0)
         {
-            return Result<string, ValidationError>.Err(
-                new ValidationError(field, $"{field} must not be empty"));
+            return new ValidationError(field, $"{field} must not be empty");
         }
 
-        return Result<string, ValidationError>.Ok(trimmed);
+        return trimmed;
     }
 
     // For a value read back from storage: a stored value that fails its own check is corrupt data,

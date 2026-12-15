@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Lending.Patron;
 
-// publish.ts: one builder for every patron event. The command takes its correlation id first; a
+// One builder for every patron event. The command takes its correlation id first; a
 // handler event carries the cause's correlation and causation ids.
 internal static class PatronPublish
 {

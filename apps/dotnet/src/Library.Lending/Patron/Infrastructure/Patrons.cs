@@ -3,7 +3,7 @@ using Library.Commons;
 
 namespace Library.Lending.Patron;
 
-// patrons.ts: the shared row helpers read and write the patron owner's two child tables. Both the
+// The shared row helpers read and write the patron owner's two child tables. Both the
 // aggregate adapter and the query adapter use them, so the ORDER BY book_id is in one place.
 internal static class PatronRows
 {
@@ -60,7 +60,7 @@ internal static class PatronRows
     }
 }
 
-// patrons.ts: the adapter reads and writes only the patron owner's three tables through the
+// The adapter reads and writes only the patron owner's three tables through the
 // capability. A stored value passes its own domain check on the way out.
 internal sealed class PatronsAdapter : Patrons
 {

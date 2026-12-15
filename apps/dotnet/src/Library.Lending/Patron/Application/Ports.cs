@@ -3,7 +3,7 @@ using Library.Commons;
 
 namespace Library.Lending.Patron;
 
-// ports.ts: the patron component talks to the outside only through these ports.
+// The patron component talks to the outside only through these ports.
 internal interface Patrons
 {
     LendingPatron? Find(PatronId patronId);

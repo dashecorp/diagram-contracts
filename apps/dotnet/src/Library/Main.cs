@@ -5,7 +5,7 @@ using Library.Lending;
 
 namespace Library;
 
-// main.ts: the one place that knows both modules, so neither module has to know the other's database.
+// The one place that knows both modules, so neither module has to know the other's database.
 public sealed record LibraryDependencies(
     string CatalogueDatabase,
     string LendingDatabase,
@@ -14,7 +14,7 @@ public sealed record LibraryDependencies(
     string? FlowLogDirectory = null,
     FlowRecorder? LiveRecorder = null);
 
-// Node's type Library: the name Library already means the namespace here.
+// Not named Library: that name is already the namespace.
 public interface LibraryApp : IDisposable
 {
     CatalogueFacade Catalogue { get; }
@@ -177,8 +177,8 @@ public static class LibraryMain
             _recorder.StartFlow(flow);
         }
 
-        // Node's close() order: lending first, the reverse of opening. The finally is C#'s own (Node's
-        // close() has none): the catalogue still closes when the lending close throws.
+        // Lending closes first, the reverse of opening. The finally makes the catalogue close even when
+        // the lending close throws.
         public void Dispose()
         {
             try
@@ -192,8 +192,8 @@ public static class LibraryMain
         }
     }
 
-    // flow-recorder.ts's switching recorder: forwards to the current flow's log, or nowhere before
-    // RecordFlow. The log writer is private to this file, as Node's openFlowLog keeps its writer.
+    // Forwards to the current flow's log, or nowhere before RecordFlow. The log writer is private to
+    // this file: it is the app's only file writer (D50).
     private sealed class SwitchingFlowRecorder : FlowRecorder
     {
         private readonly string? _directory;
@@ -225,7 +225,7 @@ public static class LibraryMain
             string dotnet = Path.Combine(_directory, "dotnet");
             Directory.CreateDirectory(dotnet);
             string path = Path.Combine(dotnet, flow + ".jsonl");
-            // Truncate at once, as Node's openFlowLog does, so an old run's lines never mix in.
+            // Truncate at once, so an old run's lines never mix in.
             File.WriteAllText(path, string.Empty);
             _current = new FlowLogRecorder(flow, path);
         }

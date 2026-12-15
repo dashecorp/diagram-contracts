@@ -3,7 +3,7 @@ using PatronId = Library.Lending.Patron.PatronId;
 
 namespace Library.Lending.DailySheet;
 
-// ports.ts: the daily sheet only stores rows; it has no clock and publishes nothing.
+// The daily sheet only stores rows; it has no clock and publishes nothing.
 internal interface Sheet
 {
     void SaveHold(SheetHold hold);

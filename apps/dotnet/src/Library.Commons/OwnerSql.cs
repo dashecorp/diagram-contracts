@@ -56,7 +56,7 @@ internal sealed class OwnerSqlCapability : OwnerSql
     }
 }
 
-// The runtime half of G4, ported from the Node port's owner-sql.ts. Every comparison is ASCII and
+// The runtime half of G4. Every comparison is ASCII and
 // ordinal (P9-2 design review D8: lower-casing with the current culture turns JOIN into "joın" under
 // tr-TR, and the table checks would then miss it).
 internal static class SqlCheck
