@@ -4,7 +4,7 @@ kind: guide
 status: draft
 owner: lead
 describes: [apps, docs/architecture, tools/verify, brain/references.json]
-updated: by hand 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
+updated: by hand 2026-12-15 by Claude (the Linux note under Commands, #342); before that 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
 checked_on: 2026-12-02
 review_by: 2027-01-01
 ---
@@ -116,6 +116,10 @@ npm test                     # Node tests
 The C# build and test commands are CI's `dotnet` job in `.github/workflows/ci.yml` (the reviewed SDK
 10.0.404, a locked restore from a local feed of exactly the pinned packages, then `dotnet exec` of the
 test assembly with the exact count from `tools/verify/expected-tests.json`).
+
+The gates run on Linux, as in CI. They open each configuration directory beneath a held descriptor through
+`/proc/self/fd`, which macOS does not have, so on a Mac `npm run verify` and `tools/verify/repo-map.ts` stop with
+`ENOENT` on `/dev/fd/<n>/tools` (`tools/verify/engine/config-snapshot.ts`). On a Mac, rely on CI.
 
 `npm run verify` prints one `design vs code: <diagram> N/M edges built` line per diagram for each app;
 an edge that is designed but not built yet is counted, not failed.
