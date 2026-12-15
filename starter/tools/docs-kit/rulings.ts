@@ -1,0 +1,86 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+
+import { entryKind } from './config.ts'
+import { markdownBody } from './docs-check.ts'
+import { isDate } from './review-dates.ts'
+import type { Field } from './schema.ts'
+import type { DocsViolation } from './standard.ts'
+import { tableCells } from './tables.ts'
+
+const header = ['Id', 'Date', 'Speaker', 'Words', 'Source']
+const rulingId = /^R[1-9]\d*$/
+
+function rulingTable(text: string, problem: (line: number, message: string) => void) {
+  const lines = markdownBody(text)
+  const start = lines.findIndex(line => line.trimStart().startsWith('|'))
+  const cells = tableCells(lines[start] ?? '')
+  if (cells.length !== header.length || !header.every((name, i) => cells[i] === name)) {
+    problem(Math.max(1, start + 1), 'expected the rulings table | Id | Date | Speaker | Words | Source |')
+  }
+  const divider = tableCells(lines[start + 1] ?? '')
+  if (divider.length !== header.length || !divider.every(cell => /^:?-{1,}:?$/.test(cell))) {
+    problem(start + 2, 'expected a five-column table delimiter')
+  }
+  const rows: { text: string; line: number }[] = []
+  let ended = false
+  for (let i = start + 2; i < lines.length; i++) {
+    const row = lines[i] ?? ''
+    if (!row.trimStart().startsWith('|')) {
+      if (!ended && row.trim()) problem(i + 1, 'a ruling row starts with a pipe')
+      ended = true
+    } else {
+      if (ended) problem(i + 1, 'all ruling rows belong in one table')
+      else rows.push({ text: row, line: i + 1 })
+    }
+  }
+  return rows
+}
+
+export function readRulings(repo: string, file: string, violations: DocsViolation[]): Set<string> {
+  const report = (line: number, message: string) => violations.push({ rule: 'DOCS-fields', file, line, message })
+  const ids = new Set<string>()
+  if (entryKind(repo, file) !== 'file') {
+    report(1, 'the configured rulings log must be a regular file under real folders')
+    return ids
+  }
+  let previous = 0n
+  for (const row of rulingTable(readFileSync(path.join(repo, file), 'utf8'), report)) {
+    const cells = tableCells(row.text)
+    const [id = '', date = '', speaker, words = '', source] = cells
+    if (cells.length !== 5 || !rulingId.test(id) || !isDate(date) || !speaker ||
+      !/^".*\S.*"$/.test(words) || !source) {
+      report(row.line, 'expected a ruling id, YYYY-MM-DD date, speaker, nonempty double-quoted words and source')
+      continue
+    }
+    const correction = /^"Corrects (R[1-9]\d*):/.exec(words)
+    if (/^"Corrects\s+R\d/.test(words) && !ids.has(correction?.[1] ?? '')) {
+      report(row.line, 'a correction starts with Corrects R<n>: naming an earlier ruling')
+    }
+    const number = BigInt(id.slice(1))
+    if (number <= previous) report(row.line, 'ruling ids must be unique and increasing')
+    previous = number
+    ids.add(id)
+  }
+  return ids
+}
+
+export function rulingReferences(fields: Map<string, Field>, ids: Set<string>,
+  report: (rule: string, line: number, message: string) => void): void {
+  const refs = fields.get('rulings')
+  if (!refs || fields.has('kind') || fields.get('type')?.value !== 'adr') return
+  const list = refs.value.slice(1, -1).trim()
+  const names = refs.items ?? (list ? list.split(',').map(name => name.trim().replace(/^(['"])(.*)\1$/, '$2')) : [])
+  if (!refs.list || names.some(name => !ids.has(name))) {
+    report('DOCS-fields', refs.line, 'rulings must be a list of existing ruling ids: ' + refs.value)
+  }
+}
+
+export function rulingAppendProblems(file: string, before: string, after: string): DocsViolation[] {
+  const old = rulingTable(before, () => {})
+  const now = rulingTable(after, () => {})
+  const first = old.findIndex((row, i) => row.text !== now[i]?.text)
+  if (first < 0) return []
+  return [{ rule: 'DOCS-append-only', file, line: now[first]?.line ?? old[first]?.line ?? 1,
+    message: 'existing ruling rows must remain identical and in order; append a correction in a new row' }]
+}

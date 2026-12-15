@@ -34,10 +34,11 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { fieldPagesOf, INTERPRETER_FLAGS, standardSettingsOf, type StandardSettings } from './config.ts'
+import { CONFIG_FILE, parseJson, rulingsPath, fieldPagesOf, INTERPRETER_FLAGS, standardSettingsOf, type StandardSettings } from './config.ts'
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
+import { rulingAppendProblems } from './rulings.ts'
 import { frontMatter, normalizeFields } from './schema.ts'
 import { guideSteps, packageScripts, readGuide, scopedDocs, scriptOf, type DocsViolation, type ScopedDoc } from './standard.ts'
 
@@ -320,10 +321,22 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   if (unused > 0) lines.push(`DOCS scope: ${unused} docs-confirmed: line(s) in the body confirmed nothing (no doc named, or not a doc this pull request requires)`)
   for (const { file, line, message } of problems) lines.push(`DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
-  const ledger = appendOnlyProblems(fileAt(repo, start, LOG), fileAt(repo, pr.head, LOG))
+  const compare = (oldFile: string, file: string, check: (before: string, after: string) => DocsViolation[]) =>
+    check(fileAt(repo, start, oldFile), fileAt(repo, pr.head, file))
+  const ledger = compare(LOG, LOG, appendOnlyProblems)
   for (const { file, line, message } of ledger) lines.push(`DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS decisions log: ${ledger.length} problem(s); rows are only appended, and an existing row only gains a supersession marker`)
-  return { lines, exitCode: problems.length || ledger.length ? 1 : 0 }
+  // A PR can move the log or remove its config in the same commit that changes its rows.
+  let previous = settings.rulings
+  if (changed.includes(CONFIG_FILE)) {
+    const config = parseJson(fileAt(repo, start, CONFIG_FILE) || '{}')
+    const standard = isObject(config) ? config.standard : undefined
+    previous = isObject(standard) && 'rulings' in standard ? rulingsPath(standard.rulings) : undefined
+  }
+  const file = settings.rulings ?? previous
+  const rulings = file ? compare(previous ?? file, file, (before, after) => rulingAppendProblems(file, before, after)) : []
+  for (const finding of rulings) lines.push(`DOCS ${file}:${finding.line}: [${finding.rule}] ${finding.message}`)
+  return { lines, exitCode: problems.length || ledger.length || rulings.length ? 1 : 0 }
 }
 
 /** The report for the GitHub event in `eventFile` (in CI, `$GITHUB_EVENT_PATH`): a pull request's report, or a note for

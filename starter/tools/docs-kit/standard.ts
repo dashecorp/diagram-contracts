@@ -18,11 +18,12 @@ import { pageDiagrams } from './diagrams.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import type { Outcome } from './evidence.ts'
 import { scanGeneratedBlocks, type GeneratedTarget } from './generated-blocks.ts'
+import { readRulings, rulingReferences } from './rulings.ts'
 import { CheckInventory } from './inventory.ts'
 import { linkProblems } from './links.ts'
 import { NO_PLUGIN, type DocsPlugin, type GuideChecker } from './plugin.ts'
 import { pythonTarget, pythonTestProblem } from './python-tests.ts'
-import { frontMatter, normalizeFields, type Field } from './schema.ts'
+import { frontMatter, normalizeFields, sidecarFields, type Field } from './schema.ts'
 
 export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, triggerGap, workflowSteps, type CiCommand,
   type LiveStep, type WorkflowStep } from './ci-workflow.ts'
@@ -571,13 +572,7 @@ function readDocsConfig({ repo, settings }: Standard, report: (message: string) 
       report(`${page}: expected an object of front matter keys`)
       continue
     }
-    const map = new Map<string, Field>()
-    for (const [key, value] of Object.entries(keys)) {
-      const text = Array.isArray(value) ? `[${value.map(String).join(', ')}]` : typeof value === 'string' ? value : ''
-      if (!text) report(`${page}: ${key} must be a string or a list of strings`)
-      map.set(key, { value: text, line: 1, list: Array.isArray(value) && value.every(item => typeof item === 'string') })
-    }
-    roots.set(page, map)
+    roots.set(page, sidecarFields(keys, message => report(`${page}: ${message}`)))
   }
   for (const [name, entry] of Object.entries(generated)) {
     const covered = isObject(entry) && Array.isArray(entry.pages)
@@ -1567,6 +1562,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
   const workflow = { steps: gap ? [] : liveRunSteps(workflowText), gap }
   const blocks = new Map<string, string>()
   const violations: DocsViolation[] = []
+  const rulings = settings.rulings ? readRulings(repo, settings.rulings, violations) : undefined
   const current: string[] = []
   const pathRootSet = pathRoots(std)
   const { roots, generators } = readDocsConfig(std, message =>
@@ -1635,6 +1631,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
         if (!inventory) continue
       }
     }
+    if (rulings && page.fields) rulingReferences(page.fields, rulings, report)
     fieldProblems(std, page, report, inventory)
     const generated = page.fields?.get('generated_by')
     // Observed whether or not it is claimed: an unclaimed whole-page generator fails as undeclared.

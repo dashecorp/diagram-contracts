@@ -5,9 +5,20 @@ export const RECORD_TYPES = ['architecture', 'adr', 'proposal', 'guide', 'runboo
   'research', 'security', 'register', 'postmortem', 'contract', 'illustration', 'working-paper']
 const MADR = ['proposed', 'accepted', 'rejected', 'deprecated', 'superseded']
 const LIFECYCLES = ['draft', 'active', 'archived']
-export type Field = { value: string; line: number; list?: boolean }
+export type Field = { value: string; line: number; list?: boolean; items?: string[] }
 type Fields = Map<string, Field>
 type Problem = (line: number, message: string) => void
+
+export function sidecarFields(keys: Record<string, unknown>, report: (message: string) => void): Fields {
+  const fields: Fields = new Map()
+  for (const [key, value] of Object.entries(keys)) {
+    const text = Array.isArray(value) ? `[${value.map(String).join(', ')}]` : typeof value === 'string' ? value : ''
+    if (!text) report(`${key} must be a string or a list of strings`)
+    const list = Array.isArray(value) && value.every((item): item is string => typeof item === 'string')
+    fields.set(key, { value: text, line: 1, list, ...(list && { items: value }) })
+  }
+  return fields
+}
 
 export function normalizeFields(fields: Fields, extra: readonly string[] = [], problem: Problem = () => {}): Fields {
   const keys = ['type', 'lifecycle', 'form', 'audience', 'maintenance', 'compliance_refs']
