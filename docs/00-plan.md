@@ -39,7 +39,8 @@ improved, and first-pass quality is measured per job ([worker](experiments/worke
 
 Order (D18): the J06 pilot slice, then CI and going public, then P9 and P10 (the same diagrams
 over .NET and Java), then J07. The other phases follow. Changed by D54: after the demo, M1, P7 and
-P3's runtime layer come before P10, and P10 reads the original Java only.
+P3's runtime layer come before P10, and P10 reads the original Java only. Changed again by D90: a Java app built by the
+worker from the contracts only runs now, on the current slice ([#353](https://github.com/dashecorp/diagram-contracts/issues/353)).
 
 | # | Phase | Done when |
 |---|---|---|
@@ -54,7 +55,7 @@ P3's runtime layer come before P10, and P10 reads the original Java only.
 | P7 | PostgreSQL adapter: one schema and one role per module, two app instances in the race test (if the `pg` review is approved) | Same tests green on PostgreSQL |
 | P8 | Walkthrough script, "break the architecture" demo, provenance and review-effort table; a live view (D21): each backend streams the G5 event log over Server-Sent Events in one shared JSON format, and one static viewer shows it live or replays a recorded run | Owner dry run; the same viewer shows a TypeScript and a C# run |
 | P9 | Same diagrams, second language (D14): C#/.NET port of the pilot slice; a C# extractor feeding the same comparer; the .NET SDK, MSTest and Microsoft.Data.Sqlite reviewed and approved (D24, D27), installed in the worker VM with the lead's pinned build files (#51); built and tested in CI by the required `dotnet` job (#57, infra#906) | "design vs code" reported for TypeScript and C# from one set of contracts; the .NET pilot tests green |
-| P10 | Same diagrams, third language (D14, narrowed by D54): a Java extractor feeding the same comparer, run read only on the original `ddd-by-examples/library`, on the JDK's own compiler API (D24); no Java port, so JUnit and sqlite-jdbc (D27) stay approved but unused | "design vs code" reported for TypeScript and C#, and for the original Java next to them, from one set of contracts |
+| P10 | Same diagrams, third language (D14, narrowed by D54, widened by D90): a Java extractor feeding the same comparer, run read only on the original `ddd-by-examples/library`, on the JDK's own compiler API (D24); and a Java port of the pilot slice that the worker builds from the contracts only, with JUnit and sqlite-jdbc (D27) | "design vs code" reported for TypeScript, C# and the Java port, and for the original Java next to them, from one set of contracts; the worker's results compared with the C# port's in the worker records |
 
 ## AI discoverability (D51)
 
