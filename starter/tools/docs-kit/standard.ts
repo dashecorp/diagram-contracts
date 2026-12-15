@@ -1709,11 +1709,10 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     }
     if (status?.value !== 'current') continue
     current.push(file)
-    if (!inventory) {
-      const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
-        ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
-      if (reason) report('DOCS-current', status.line, reason)
-    }
+    // DOCS-current runs with or without an inventory: the inventory adds obligations, it never removes this one.
+    const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
+      ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
+    if (reason) report('DOCS-current', status.line, reason)
     for (const { line, target } of missingPaths(repo, text, pathRootSet)) {
       if (!record.has(line)) report('DOCS-exists', line, `names a missing path: ${target}`)
     }

@@ -204,7 +204,8 @@ test('all six claims pass on their own targets and the per-page results have sta
 test('check consumes the actual guide runner report for a command-generated block', () => {
   const f = fixture()
   f.config({ inventory: 'claims.json', generatedCommands: { greeting: { command: 'node hello.mjs' } } })
-  f.write(page, header('type: contract\nlifecycle: active') + '<!-- generated:greeting -->\nhello\n<!-- /generated:greeting -->')
+  // A draft: a current contract would also need a contract reader (DOCS-current), which this test is not about.
+  f.write(page, header('type: contract\nlifecycle: draft') + '<!-- generated:greeting -->\nhello\n<!-- /generated:greeting -->')
   assert.deepEqual(guideSteps(f.root, NO_PLUGIN), [])
   f.inventory([claim('generated', 'greeting')])
   const moduleUrl = (file: string) => {
@@ -238,4 +239,13 @@ test('a whole-page generator needs a claim, and a claimed one without a checker 
   f.inventory([...claims, claim('generated', 'hello.mjs')])
   assert.ok(!f.errors().includes('undeclared generated "hello.mjs"'))
   assert.match(f.errors(), /generated "hello\.mjs": no whole-page checker for this generator/)
+})
+
+test('an inventory never switches DOCS-current off: a current decision without enforced_by still fails', () => {
+  const f = fixture()
+  f.write(page, header(['kind: decision', 'status: current'].join('\n')))
+  f.inventory([])
+  const current = f.check().violations.filter(v => v.rule === 'DOCS-current')
+  assert.equal(current.length, 1)
+  assert.match(current[0]?.message ?? '', /enforced_by/)
 })
