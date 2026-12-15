@@ -4,8 +4,9 @@ using PatronId = Library.Lending.Patron.PatronId;
 
 namespace Library.Lending.DailySheet;
 
-// The two status vocabularies and the rows the daily sheet stores. A branded status is a
-// record so the value equals another one with the same text, without an enum (the port has none).
+// The two status vocabularies and the rows the daily sheet stores. Each status is an enumeration
+// class, not an enum: only its named values exist (a cast integer cannot make another), and a status
+// equals another with the same text.
 public sealed record HoldStatus
 {
     private HoldStatus(string value)

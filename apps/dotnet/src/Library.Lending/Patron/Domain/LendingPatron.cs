@@ -5,6 +5,9 @@ using Library.Commons;
 namespace Library.Lending.Patron;
 
 // The patron aggregate, PatronType, Hold, and the hold policies.
+
+// An enumeration class, not an enum: Regular and Researcher are the only values (a cast integer
+// cannot make a third), and Of is the one way in from text.
 public sealed record PatronType
 {
     private PatronType(string value)

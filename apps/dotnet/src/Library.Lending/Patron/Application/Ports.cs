@@ -25,6 +25,8 @@ internal sealed record ApplicationPorts(
 
 public sealed record CreatePatronInput(PatronType PatronType);
 
+// HoldDays is any JSON number, as in the Node app, so both apps refuse a fraction or an out-of-range
+// value the same way: after the correlation id is taken (W9), as a ValidationError on holdDays (S11).
 public sealed record PlaceOnHoldInput(PatronId PatronId, BookId BookId, double? HoldDays);
 
 public sealed record RejectedHoldInput(ValidationError Error) : PlaceOnHoldRejection;
