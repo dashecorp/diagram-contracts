@@ -39,49 +39,75 @@ function reviewProblem(owner: string, checkedOn: string, reviewBy: string): stri
   return undefined
 }
 
+export function pageDiagrams(file: string, text: string, today: string, readContract = NO_READER,
+  onContract?: (name: string, line: number, problem?: string) => void) {
+  const { lines, fences } = scanMarkdown(text)
+  const problems: string[] = []
+  const overdue: { file: string; line: number; reviewBy: string }[] = []
+  const report = (line: number, message: string) => problems.push(`${file}:${line}: ${message}`)
+  for (const fence of fences) {
+    // Mermaid is the only diagram language used in the covered pages.
+    if (fence.info.split(/\s/, 1)[0] !== 'mermaid') continue
+    const { start, end, closed, body } = fence
+    const first = problems.length
+    if (!closed) report(start + 1, 'unclosed Mermaid fence')
+    const content = body.map(line => line.trim())
+    const header = content.findIndex(line => line && !line.startsWith('%%'))
+    const type = content[header]?.split(/[\s;]/, 1)[0] ?? ''
+    if (!TYPES.has(type)) {
+      report(header < 0 ? start + 1 : start + 2 + header, 'expected a known Mermaid diagram type')
+    }
+
+    const hasContract = content.some(line => CONTRACT.test(line))
+    let hasIllustrative = false
+    for (const [index, marker] of content.entries()) {
+      if (!ILLUSTRATIVE.test(marker)) continue
+      const line = start + 2 + index
+      if (hasIllustrative) {
+        report(line, 'duplicate illustrative marker')
+        continue
+      }
+      hasIllustrative = true
+      if (hasContract) report(line, 'diagram has both contract and illustrative markers')
+      const [, owner, checkedOn, reviewBy] = FIELDS.exec(marker) ?? []
+      if (!owner || !checkedOn || !reviewBy) {
+        report(line, 'expected %% illustrative: owner=<role>; checked_on=YYYY-MM-DD; review_by=YYYY-MM-DD')
+        continue
+      }
+      const problem = reviewProblem(owner, checkedOn, reviewBy)
+      if (problem) report(line, problem)
+      else if (reviewBy < today) overdue.push({ file, line, reviewBy })
+    }
+    if (!hasContract && !hasIllustrative) report(start + 1, 'missing contract or illustrative marker')
+    if (!hasContract) continue
+    if (closed) {
+      try {
+        const problem = readContract(file, lines.slice(start, end).join('\n'))
+        if (problem) report(start + problem.line, problem.message)
+      } catch (error) {
+        if (!onContract) throw error
+        report(start + 1, `contract reader failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    if (onContract) {
+      const markers = content.filter(line => CONTRACT.test(line))
+      for (const marker of markers) {
+        const name = /^%%\s*contract:\s*(.+)$/i.exec(marker)?.[1] ?? ''
+        const problem = markers.length > 1 ? 'multiple contract markers in one diagram' : problems[first]
+        onContract(name, start + 1, problem)
+      }
+    }
+  }
+  return { problems, overdue }
+}
+
 export function checkDiagrams(repo: string, today = new Date().toISOString().slice(0, 10), readContract = NO_READER) {
   const problems: string[] = []
   const overdue: { file: string; line: number; reviewBy: string }[] = []
   for (const file of docsPages(repo, true)) {
-    const { lines, fences } = scanMarkdown(readFileSync(path.join(repo, file), 'utf8'))
-    const report = (line: number, message: string) => problems.push(`${file}:${line}: ${message}`)
-    for (const fence of fences) {
-      // Mermaid is the only diagram language used in the covered pages.
-      if (fence.info.split(/\s/, 1)[0] !== 'mermaid') continue
-      const { start, end, closed, body } = fence
-      if (!closed) report(start + 1, 'unclosed Mermaid fence')
-      const content = body.map(line => line.trim())
-      const header = content.findIndex(line => line && !line.startsWith('%%'))
-      const type = content[header]?.split(/[\s;]/, 1)[0] ?? ''
-      if (!TYPES.has(type)) {
-        report(header < 0 ? start + 1 : start + 2 + header, 'expected a known Mermaid diagram type')
-      }
-
-      const hasContract = content.some(line => CONTRACT.test(line))
-      let hasIllustrative = false
-      for (const [index, marker] of content.entries()) {
-        if (!ILLUSTRATIVE.test(marker)) continue
-        const line = start + 2 + index
-        if (hasIllustrative) {
-          report(line, 'duplicate illustrative marker')
-          continue
-        }
-        hasIllustrative = true
-        if (hasContract) report(line, 'diagram has both contract and illustrative markers')
-        const [, owner, checkedOn, reviewBy] = FIELDS.exec(marker) ?? []
-        if (!owner || !checkedOn || !reviewBy) {
-          report(line, 'expected %% illustrative: owner=<role>; checked_on=YYYY-MM-DD; review_by=YYYY-MM-DD')
-          continue
-        }
-        const problem = reviewProblem(owner, checkedOn, reviewBy)
-        if (problem) report(line, problem)
-        else if (reviewBy < today) overdue.push({ file, line, reviewBy })
-      }
-      if (!hasContract && !hasIllustrative) report(start + 1, 'missing contract or illustrative marker')
-      if (!hasContract || !closed) continue
-      const problem = readContract(file, lines.slice(start, end).join('\n'))
-      if (problem) report(start + problem.line, problem.message)
-    }
+    const page = pageDiagrams(file, readFileSync(path.join(repo, file), 'utf8'), today, readContract)
+    problems.push(...page.problems)
+    overdue.push(...page.overdue)
   }
   return { problems, overdue }
 }

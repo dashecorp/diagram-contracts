@@ -26,6 +26,7 @@ export type PageSet = { include: string[]; exclude: string[]; allowEmpty?: boole
  * excepted, which lives under .github). */
 export type StandardSettings = {
   types?: string[]
+  inventory?: string
   /** The JSON file that holds the root pages' fields (`pages`) and the generators map (`generators`). */
   fields: string
   /** Pages at the root that GitHub shows every visitor: their fields live in `fields`, not in front matter. Each one
@@ -82,7 +83,7 @@ export const INTERPRETER_FLAGS: readonly string[] = ['-I', '-B']
 
 /** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312; part 2, issue #315): every other key is
  * required. */
-export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types']
+export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types', 'inventory']
 
 /** The pages whose fields live in the fields file, not in front matter: the root pages, then the nested pages. */
 export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nestedPages'>): string[] =>
@@ -196,7 +197,7 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
   if (missing.length) {
     throw new Error(`${CONFIG_FILE}: standard lacks ${missing.join(', ')}; a config gives every key, so no default of the pilot applies`)
   }
-  const file = (key: 'fields' | 'workflow' | 'guideRunner'): string => {
+  const file = (key: 'fields' | 'workflow' | 'guideRunner' | 'inventory'): string => {
     const entry = given[key]
     if (!isFile(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} must be a relative file path`)
     if (key !== 'workflow' && entersNever(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} may not be under ${NEVER_ENTERED.join(', ')}`)
@@ -221,6 +222,7 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
     fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
     testRoots: folders('testRoots'), run: runEntries(repo, given.run, interpreters), guideRunner: file('guideRunner'),
   }
+  if ('inventory' in given) settings.inventory = file('inventory')
   if ('types' in given) {
     const types = given.types
     if (!Array.isArray(types) || !types.every((name: unknown): name is string =>

@@ -29,7 +29,7 @@ import { CONFIG_FILE, entryKind, kitConfig, standardSettingsOf } from './config.
 import { decisionsCheck } from './decisions.ts'
 import { diagramsCheck, UNRECOGNIZED_CONTRACT, type ContractReader } from './diagrams.ts'
 import { runDocsCheck, type DocsCheck } from './docs-check.ts'
-import { evidenceReport, reportOptions } from './evidence.ts'
+import { boundOutcomes, evidenceReport, reportOptions } from './evidence.ts'
 import { freshnessCheck } from './freshness.ts'
 import { frontmatterCheck } from './frontmatter.ts'
 import { generatedBlocksCheck } from './generated-blocks.ts'
@@ -44,6 +44,7 @@ const KIT = import.meta.dirname
 const USAGE = [
   'Usage: node <kit>/docs-kit.ts <command>, from the repository root',
   '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> | --junit-python <file> ...] | lock print|check [--vendored]|write',
+  '  with standard.inventory: check [--junit <file> | --junit-python <file> ...]',
 ].join('\n')
 
 /** What a command prints and its exit code. */
@@ -187,24 +188,36 @@ export async function main(args: readonly string[]): Promise<number> {
     }
     return print(lockReport(KIT, vendored))
   }
-  if ((command === 'check' || command === 'report' || command === 'write') && rest.length) {
+  if ((command === 'report' || command === 'write') && rest.length) {
     console.log(USAGE)
     return 2
   }
   // Misuse is found before the config is read or the plugin loaded.
   const option = command === 'scope' ? singleOption('--event', USAGE, rest) : undefined
-  const reports = command === 'evidence' ? reportOptions(USAGE, rest) : undefined
-  if ((command === 'scope' && option === undefined) || (command === 'evidence' && reports === undefined)) return 2
+  const takesReports = command === 'evidence' || (command === 'check' && rest.length > 0)
+  const reports = takesReports ? reportOptions(USAGE, rest) : undefined
+  if ((command === 'scope' && option === undefined) || (takesReports && reports === undefined)) return 2
   const repo = repository()
+  const read = (files: readonly string[]) => files.map(file => readFileSync(file, 'utf8'))
+  if (command === 'check' && reports && !kitConfig(repo).standard?.inventory) {
+    console.log(USAGE)
+    return 2
+  }
   const plugin = await loadPlugin(repo)
   if (command === 'check') {
-    standardSettingsOf(repo)
-    return print(docsReport(repo, plugin))
+    const settings = standardSettingsOf(repo)
+    if (!reports) return print(docsReport(repo, plugin))
+    const { outcomes, problems } = boundOutcomes([
+      ...read(reports.node).map(xml => ({ xml, kind: 'node' as const })),
+      ...read(reports.python).map(xml => ({ xml, kind: 'python' as const })),
+    ], repo, settings.pythonTests)
+    for (const problem of problems) console.log(problem)
+    const result = print(docsReport(repo, plugin, outcomes))
+    return problems.length ? 1 : result
   }
   if (command === 'report') return report(repo, plugin)
   if (command === 'write') return await write(repo, plugin)
   if (command === 'scope' && option !== undefined) return print(eventReport(repo, plugin, option))
-  const read = (files: readonly string[]) => files.map(file => readFileSync(file, 'utf8'))
   return print(evidenceReport(repo, plugin, read(reports?.node ?? []), read(reports?.python ?? [])))
 }
 

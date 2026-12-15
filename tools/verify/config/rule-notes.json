@@ -405,6 +405,11 @@
       "id": "DOCS-append-only",
       "summary": "On a pull request, docs/decisions-log.md's decision rows at the merge base and at the head are compared: rows are only added after the last row, and an existing row changes only by appending <br>**Superseded by D2** or <br>**Superseded in part by D2 (scope)** to its Decision cell. A deleted, reordered, inserted or edited row, or an appended marker in another form, fails the declared-scope step (the docs kit's scope step). Text outside the rows may change. On a push: nothing",
       "motivatedBy": "issue #286 (the decisions log current through an append-only check, owner question Q9)"
+    },
+    {
+      "id": "DOCS-inventory",
+      "summary": "Only where docs-kit.config.json sets standard.inventory: the reviewed inventory file lists each claim CI must check as page, check and target (contract-diagram, guide-steps, describes, generated, enforced, verified-by). Every claim must find its target and pass, a named test or guide step only with passing JUnit evidence; every such target found in a page needs a claim; a contract page needs at least one. A malformed file, an unknown check, a duplicate claim, a missing or undeclared target or a failed check fails the docs kit's check command. Without the setting: nothing",
+      "motivatedBy": "issue #329 (Docs Standard v0.2: the check inventory, owner decision on the v0.2 plan, 2026-12-15)"
     }
   ]
 }
