@@ -30,6 +30,7 @@ import { decisionsCheck } from './decisions.ts'
 import { diagramsCheck, UNRECOGNIZED_CONTRACT, type ContractReader } from './diagrams.ts'
 import { runDocsCheck, type DocsCheck } from './docs-check.ts'
 import { boundOutcomes, evidenceReport, reportOptions } from './evidence.ts'
+import { fixPages } from './fix.ts'
 import { freshnessCheck } from './freshness.ts'
 import { frontmatterCheck } from './frontmatter.ts'
 import { generatedBlocksCheck } from './generated-blocks.ts'
@@ -43,7 +44,7 @@ import { docsReport, packageScripts, runPlan, singleOption, writeWholePages } fr
 const KIT = import.meta.dirname
 const USAGE = [
   'Usage: node <kit>/docs-kit.ts <command>, from the repository root',
-  '  --version | check | report | write | scope --event <file> | evidence --junit <file> [--junit <file> | --junit-python <file> ...] | lock print|check [--vendored]|write',
+  '  --version | check | report | write | fix --to v0.2 [--write] | scope --event <file> | evidence --junit <file> [--junit <file> | --junit-python <file> ...] | lock print|check [--vendored]|write',
   '  with standard.inventory: check [--junit <file> | --junit-python <file> ...]',
 ].join('\n')
 
@@ -164,7 +165,7 @@ export async function main(args: readonly string[]): Promise<number> {
     console.log(`${KIT_NAME} ${KIT_VERSION}`)
     return 0
   }
-  const known = ['check', 'report', 'write', 'scope', 'evidence', 'lock']
+  const known = ['check', 'report', 'write', 'scope', 'evidence', 'lock', 'fix']
   if (!known.includes(command)) {
     console.log(USAGE)
     return 2
@@ -197,6 +198,14 @@ export async function main(args: readonly string[]): Promise<number> {
   const takesReports = command === 'evidence' || (command === 'check' && rest.length > 0)
   const reports = takesReports ? reportOptions(USAGE, rest) : undefined
   if ((command === 'scope' && option === undefined) || (takesReports && reports === undefined)) return 2
+  if (command === 'fix') {
+    if (rest[0] !== '--to' || rest[1] !== 'v0.2' || (rest.length !== 2 && !(rest.length === 3 && rest[2] === '--write'))) {
+      console.log(USAGE)
+      return 2
+    }
+    for (const line of fixPages(repository(), rest.length === 3)) console.log(line)
+    return 0
+  }
   const repo = repository()
   const read = (files: readonly string[]) => files.map(file => readFileSync(file, 'utf8'))
   if (command === 'check' && reports && !kitConfig(repo).standard?.inventory) {

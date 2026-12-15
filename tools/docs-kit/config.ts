@@ -27,6 +27,7 @@ export type PageSet = { include: string[]; exclude: string[]; allowEmpty?: boole
 export type StandardSettings = {
   types?: string[]
   inventory?: string
+  rulings?: string
   /** The JSON file that holds the root pages' fields (`pages`) and the generators map (`generators`). */
   fields: string
   /** Pages at the root that GitHub shows every visitor: their fields live in `fields`, not in front matter. Each one
@@ -83,7 +84,7 @@ export const INTERPRETER_FLAGS: readonly string[] = ['-I', '-B']
 
 /** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312; part 2, issue #315): every other key is
  * required. */
-export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types', 'inventory']
+export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types', 'inventory', 'rulings']
 
 /** The pages whose fields live in the fields file, not in front matter: the root pages, then the nested pages. */
 export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nestedPages'>): string[] =>
@@ -190,6 +191,13 @@ function pluginFile(repo: string, value: unknown): string {
   return value
 }
 
+export function rulingsPath(value: unknown): string {
+  if (!isFile(value) || entersNever(value) || !value.endsWith('.md')) {
+    throw new Error(`${CONFIG_FILE}: standard.rulings must be a relative Markdown path outside ${NEVER_ENTERED.join(', ')}`)
+  }
+  return value
+}
+
 function standardSettings(repo: string, value: unknown): StandardSettings {
   const keys = Object.keys(DEFAULT_STANDARD)
   const given = record(value, 'standard', [...keys, ...OPTIONAL_STANDARD_KEYS])
@@ -222,6 +230,7 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
     fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
     testRoots: folders('testRoots'), run: runEntries(repo, given.run, interpreters), guideRunner: file('guideRunner'),
   }
+  if ('rulings' in given) settings.rulings = rulingsPath(given.rulings)
   if ('inventory' in given) settings.inventory = file('inventory')
   if ('types' in given) {
     const types = given.types

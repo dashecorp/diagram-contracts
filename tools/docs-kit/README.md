@@ -539,6 +539,41 @@ The allowed programs are a table: `node` with `--disallow-code-generation-from-s
 only through its entry. Any other program is still refused, and so is `python3` without an entry. Until the
 re-review of C8 approves kit 0.1.1, no consumer runs a Python script from a guide.
 
+## Owner rulings log
+
+Set `standard.rulings` to a repository-relative Markdown path, such as `docs/rulings.md`. Give the file one table.
+Use a positive, increasing ruling number, a calendar date, the speaker, their exact words in double quotes, and a
+source message ID or link. Append a correction with a reference to the earlier ruling.
+
+| Id | Date | Speaker | Words | Source |
+| --- | --- | --- | --- | --- |
+| R1 | 2026-12-01 | Owner | "Keep the review notes." | message-123 |
+| R2 | 2026-12-02 | Owner | "Corrects R1: Keep the signed review notes." | message-129 |
+
+An ADR can cite both entries with `rulings: [R1, R2]`. With the log configured, `check` validates the table and
+ADR references under `DOCS-fields`. On a pull request, `scope` compares the rows at the merge base and head.
+Editing, removing, inserting among, or reordering existing rows fails `DOCS-append-only`.
+
+## Moving pages to v0.2 (fix)
+
+Run the preview from the repository root.
+
+```sh
+node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts fix --to v0.2
+```
+
+The plan lists each covered v0.1 page and its proposed fields. Adding `--write` applies the mechanical changes.
+Pages with external fields change in the configured fields JSON file. Markdown bodies and unrelated fields are preserved.
+
+A decision becomes an ADR. Current decisions map to accepted, superseded decisions keep superseded status and their
+successor, and draft decisions map to proposed. Historical decisions map to accepted with an archived lifecycle.
+Other kinds keep their names as record types. Current pages become active, drafts stay draft, and superseded and
+historical pages become archived.
+
+Both modes list pages that need an author to identify a current contract's or decision's inventory claims, choose a
+guide's tutorial or how-to form, or resolve an existing type field. Resolve each skipped page by hand and run
+`docs-kit.ts check` on the result.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE): copyright (c) 2026 Stig-Johnny Stoebakk, the copyright of dashecorp/diagram-contracts,
