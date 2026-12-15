@@ -23,7 +23,8 @@ function frontmatterProblem(text: string): string | undefined {
     const trimmed = value?.trim()
     if (key && trimmed && !/^(?:#|(?:""|'')(?:[ \t]+#|$))/.test(trimmed)) present.add(key)
   }
-  const required = present.has('type') ? ['title', 'lifecycle'] : REQUIRED_KEYS
+  // `kind` marks a v0.1 page even when it carries an older `type`; a page without `kind` but with `type` is v0.2.
+  const required = present.has('type') && !present.has('kind') ? ['title', 'lifecycle'] : REQUIRED_KEYS
   const missing = required.filter(key => !present.has(key))
   return missing.length ? `missing key(s): ${missing.join(', ')}` : undefined
 }

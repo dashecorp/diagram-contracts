@@ -64,6 +64,8 @@ test('v0.1 pages keep their rules and cannot mix either vocabulary', () => repos
     set({ ...legacy, [key]: 'unexpected' })
     assert.deepEqual(findings(root), [])
   }
+  set({ ...legacy, type: 'security-review' })
+  assert.deepEqual(checkFrontmatter(root), [], 'the front matter check also reads a page with kind as v0.1')
   set({ ...legacy, lifecycle: 'active' })
   assert.match(findings(root)[0]?.message ?? '', /cannot mix v0.1 kind with v0.2 lifecycle/)
   set({ ...draft, status: 'draft' })
