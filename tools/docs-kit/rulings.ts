@@ -68,7 +68,12 @@ export function readRulings(repo: string, file: string, violations: DocsViolatio
 export function rulingReferences(fields: Map<string, Field>, ids: Set<string>,
   report: (rule: string, line: number, message: string) => void): void {
   const refs = fields.get('rulings')
-  if (!refs || fields.has('kind') || fields.get('type')?.value !== 'adr') return
+  if (!refs || fields.has('kind')) return
+  // #335: an ADR or a proposal may rest on rulings; on any other type the field would go unchecked, so it is refused.
+  if (!['adr', 'proposal'].includes(fields.get('type')?.value ?? '')) {
+    report('DOCS-fields', refs.line, 'rulings belongs on an adr or a proposal')
+    return
+  }
   const list = refs.value.slice(1, -1).trim()
   const names = refs.items ?? (list ? list.split(',').map(name => name.trim().replace(/^(['"])(.*)\1$/, '$2')) : [])
   if (!refs.list || names.some(name => !ids.has(name))) {
