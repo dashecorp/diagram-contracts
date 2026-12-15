@@ -28,6 +28,7 @@ public sealed record BookId
     public override string ToString() => Value;
 }
 
+// An enumeration class, not an enum, for the reason above: a cast integer cannot make a third type.
 public sealed record BookType
 {
     private BookType(string value)

@@ -20,9 +20,11 @@ internal static class PlaceOnHoldUseCase
     {
         // Take the correlation id before validating anything, in the same order as the Node app.
         string correlationId = ports.Ids.Next();
-        if (input.HoldDays is double holdDays && !IsWholeNumberOfDays(holdDays))
+        int? days = null;
+        if (input.HoldDays is double requested)
         {
-            return Rejected();
+            if (!IsWholeNumberOfDays(requested)) return Rejected();
+            days = (int)requested;
         }
 
         LendingPatron? patron = ports.Patrons.Find(input.PatronId);
@@ -47,15 +49,12 @@ internal static class PlaceOnHoldUseCase
 
         // Compute the end after the book check, in the same order as the Node app.
         long? till = null;
-        if (input.HoldDays is double days)
+        if (days is int holdDays)
         {
             long now = ports.Clock.Now();
-            if (days > (Events.MaxSafeInteger - now) / Day)
-            {
-                return Rejected();
-            }
-
-            till = now + (long)days * Day;
+            // Events carry Till only inside the safe-integer range both apps share (Event.cs).
+            if (holdDays > (Events.MaxSafeInteger - now) / Day) return Rejected();
+            till = now + holdDays * Day;
         }
 
         Result<HoldPlacement, HoldRejection> placed = LendingPatron.PlaceOnHold(patron, book, till);
@@ -86,8 +85,8 @@ internal static class PlaceOnHoldUseCase
     private static Result<BookPlacedOnHold, PlaceOnHoldRejection> Rejected()
     {
         return new RejectedHoldInput(new ValidationError(
-                "holdDays",
-                "holdDays must be a whole number from 1 to " + MaximumHoldDays.ToString(CultureInfo.InvariantCulture)));
+            "holdDays",
+            "holdDays must be a whole number from 1 to " + MaximumHoldDays.ToString(CultureInfo.InvariantCulture)));
     }
 
     private static bool IsWholeNumberOfDays(double value)
