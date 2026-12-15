@@ -38,6 +38,7 @@ import { fieldPagesOf, INTERPRETER_FLAGS, standardSettingsOf, type StandardSetti
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
+import { frontMatter, normalizeFields } from './schema.ts'
 import { guideSteps, packageScripts, readGuide, scopedDocs, scriptOf, type DocsViolation, type ScopedDoc } from './standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/
@@ -68,7 +69,7 @@ export function contentOf(text: string): string {
   if (lines[0] === '---') {
     const end = lines.indexOf('---', 1)
     for (let index = 1; index < end; index++) {
-      if (/^status:/.test(lines[index] ?? '')) lines[index] = ''
+      if (/^(?:status|lifecycle):/.test(lines[index] ?? '')) lines[index] = ''
     }
   }
   return lines.join('\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\s+/g, '')
@@ -95,14 +96,8 @@ export type BaseView = {
 
 /** The `status:` value in a page's front matter, or undefined. */
 export function statusIn(text: string): string | undefined {
-  const lines = text.split(/\r?\n/)
-  if (lines[0] !== '---') return undefined
-  for (const line of lines.slice(1)) {
-    if (line === '---') return undefined
-    const status = /^status:\s*(\S+)\s*$/.exec(line)?.[1]
-    if (status) return status
-  }
-  return undefined
+  const fields = frontMatter(text)
+  return fields && normalizeFields(fields).get('status')?.value
 }
 
 /** The root pages' entries in a docs config text ('' or unreadable: none). */
@@ -118,7 +113,7 @@ function rootEntries(text: string): Record<string, unknown> {
 /** A root page's config entry without its status, as text to compare. */
 function entryContent(entry: unknown): string {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return JSON.stringify(entry ?? null)
-  const { status: _status, ...rest } = entry as Record<string, unknown>
+  const { status: _status, lifecycle: _lifecycle, ...rest } = entry as Record<string, unknown>
   return JSON.stringify(rest)
 }
 
@@ -137,8 +132,9 @@ export function baseView(changed: readonly string[], before: (file: string) => s
   return { edited, statusOnly, changedContent: doc => contentOf(before(doc)) !== contentOf(head(doc)), status: doc => {
     if (!rootPages.includes(doc)) return statusIn(before(doc))
     const entry = old[doc]
-    const status = entry !== null && typeof entry === 'object' ? (entry as { status?: unknown }).status : undefined
-    return typeof status === 'string' ? status : undefined
+    if (!entry || typeof entry !== 'object') return undefined
+    const fields = new Map(Object.entries(entry).map(([key, value]) => [key, { value: String(value), line: 1 }] as const))
+    return normalizeFields(fields).get('status')?.value
   } }
 }
 

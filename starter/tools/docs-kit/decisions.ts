@@ -1,6 +1,7 @@
 // Issue #197: a supersession is recorded at both ends so the decision it changes can be read on its own.
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { frontMatter, normalizeFields } from './schema.ts'
 
 import { markdownPages, type DocsCheck } from './docs-check.ts'
 
@@ -31,6 +32,8 @@ function adrRecord(id: string, file: string, lines: string[]): Decision {
       }
     }
   }
+  const fields = frontMatter(lines.join('\n'))
+  if (fields?.has('type') && record.status !== 'superseded') record.status = normalizeFields(fields).get('status')?.value ?? ''
   return record
 }
 

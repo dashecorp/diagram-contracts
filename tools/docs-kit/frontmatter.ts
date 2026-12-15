@@ -23,7 +23,8 @@ function frontmatterProblem(text: string): string | undefined {
     const trimmed = value?.trim()
     if (key && trimmed && !/^(?:#|(?:""|'')(?:[ \t]+#|$))/.test(trimmed)) present.add(key)
   }
-  const missing = REQUIRED_KEYS.filter(key => !present.has(key))
+  const required = present.has('type') ? ['title', 'lifecycle'] : REQUIRED_KEYS
+  const missing = required.filter(key => !present.has(key))
   return missing.length ? `missing key(s): ${missing.join(', ')}` : undefined
 }
 

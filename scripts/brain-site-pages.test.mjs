@@ -1156,6 +1156,18 @@ test('a superseded page says so under its badge and links its successor', (t) =>
 });
 
 
+test('a v0.2 ADR shows its MADR status separately from its lifecycle and is indexed by type', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(join(f.root, 'docs/brain-site.md'), [
+    '---', 'title: Site decision', 'owner: lead', 'type: adr', 'lifecycle: draft', 'status: proposed', '---', '# Site decision',
+  ].join('\n'));
+  f.generate();
+  const page = f.page('docs/brain-site.md');
+  assert.ok(page.includes('| Type | adr |\n| Lifecycle | draft |\n| Status | proposed |'));
+  assert.ok(page.includes(statusBadge('draft')));
+  assert.ok(f.page('docs/index.md').includes('### ADRs, draft'));
+});
+
 test('a doc page drops front matter, its H1, HTML comments and empty anchors, and keeps code as written', (t) => {
   const f = contractsFixture(t);
   writeFileSync(join(f.root, 'docs/zz-test.md'), [
