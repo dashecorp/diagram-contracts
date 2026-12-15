@@ -97,3 +97,15 @@ test('PR scope allows appends and protects the merge-base rows against edits, re
   put('rulings.md', header)
   assert.equal(pullRequestReport(root, NO_PLUGIN, { base, head: commit(), body: '' }).exitCode, 1)
 })
+
+test('a proposal may cite rulings that must exist, and any other type may not carry the field (#335)', () => {
+  const { put, problems } = fixture()
+  put('rulings.md', header + row + '\n' + correction)
+  const page = (type: string, refs: string) => `---\ntitle: Page\nowner: team\ntype: ${type}\nlifecycle: draft\nrulings: ${refs}\n---\n`
+  put('adr.md', page('proposal', '[R1]'))
+  assert.deepEqual(problems(), [])
+  put('adr.md', page('proposal', '[R9]'))
+  assert.ok(problems().some(p => p.rule === 'DOCS-fields' && /existing ruling ids/.test(p.message)))
+  put('adr.md', page('research', '[R1]'))
+  assert.ok(problems().some(p => p.rule === 'DOCS-fields' && /belongs on an adr or a proposal/.test(p.message)))
+})

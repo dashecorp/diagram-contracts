@@ -550,7 +550,7 @@ source message ID or link. Append a correction with a reference to the earlier r
 | R1 | 2026-12-01 | Owner | "Keep the review notes." | message-123 |
 | R2 | 2026-12-02 | Owner | "Corrects R1: Keep the signed review notes." | message-129 |
 
-An ADR can cite both entries with `rulings: [R1, R2]`. With the log configured, `check` validates the table and
+An ADR or a proposal can cite both entries with `rulings: [R1, R2]`; on any other type the field is refused. With the log configured, `check` validates the table and
 ADR references under `DOCS-fields`. On a pull request, `scope` compares the rows at the merge base and head.
 Editing, removing, inserting among, or reordering existing rows fails `DOCS-append-only`.
 
