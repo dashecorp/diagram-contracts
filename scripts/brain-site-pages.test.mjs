@@ -1319,7 +1319,7 @@ test('a <br> and a <details> block become Markdown with the same content; in cod
   // The real docs: the decisions log's superseded rows and the repository map's file lists.
   const log = f.page('docs/decisions-log.md');
   assert.match(log, /\| D23 \| Three ports under one set of diagrams · \*\*Superseded in part by D54 \(Java\)\*\* \|/);
-  assert.match(log, /\| D54 \| How a peer review's six points enter the plan · \*\*Supersedes D23, D26, 0007 \(Java\)\*\* \|/);
+  assert.match(log, /\| D54 \| How a peer review's six points enter the plan · \*\*Supersedes D23, D26, 0007 \(Java\)\*\* · \*\*Superseded in part by D90 \(Java port\)\*\* \|/);
   const map = f.page('docs/repo-map.md');
   assert.ok(map.includes('**.NET / Library.Catalogue**'));
   assert.doesNotMatch(map, /<\/?(?:details|summary)>/);
