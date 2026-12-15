@@ -32,7 +32,9 @@ export const DOC_STATUSES = ['draft', 'current', 'superseded', 'historical'] as 
 /** The rule ids the kit's checks report under. A repository's plugin adds its own gates' ids (DocsPlugin.ruleIds). */
 export const KIT_RULE_IDS: readonly string[] = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-decisions', 'DOCS-generated', 'DOCS-line-numbers',
   'DOCS-freshness', 'DOCS-diagrams', 'DOCS-fields', 'DOCS-scope', 'DOCS-current', 'DOCS-exists', 'DOCS-blocks', 'DOCS-guide',
-  'DOCS-verified', 'DOCS-append-only', 'DOCS-inventory']
+  'DOCS-verified', 'DOCS-append-only']
+/** Registered only where a repository configures `standard.inventory`, so a repository without one keeps its register. */
+export const INVENTORY_RULE_ID = 'DOCS-inventory'
 /** The kit's own named checkers. */
 const KIT_CHECKERS: Readonly<Record<string, GuideChecker>> = { 'decision-ledger': DECISION_LEDGER }
 const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
@@ -88,7 +90,7 @@ export function standardOf(repo: string, plugin: DocsPlugin = NO_PLUGIN): Standa
   const testFile = `(?:${folderAlternatives(settings.testRoots)})\\/(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]+\\.test\\.(?:ts|mjs)`
   return {
     repo, settings, plugin, checkers,
-    ruleIds: [...new Set([...KIT_RULE_IDS.filter(id => id !== 'DOCS-inventory' || settings.inventory), ...plugin.ruleIds])],
+    ruleIds: [...new Set([...KIT_RULE_IDS, ...settings.inventory ? [INVENTORY_RULE_ID] : [], ...plugin.ruleIds])],
     testReference: new RegExp(`^(${testFile}) > (\\S.*)$`),
     checkerFiles: [new RegExp(`^${testFile}$`), WORKFLOW_FILE, ...plugin.checkerFiles ?? []],
   }
@@ -1636,7 +1638,8 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     }
     fieldProblems(std, page, report, inventory)
     const generated = page.fields?.get('generated_by')
-    if (inventory && generated && inventory.declares(file, 'generated', generated.value)) {
+    // Observed whether or not it is claimed: an unclaimed whole-page generator fails as undeclared.
+    if (inventory && generated) {
       const reason = whole && wholePages?.generator === generated.value ? problem?.message : 'no whole-page checker for this generator'
       inventory.observe(file, 'generated', generated.value, generated.line, reason)
     }

@@ -229,3 +229,12 @@ test('check consumes the actual guide runner report for a command-generated bloc
   assert.match(checked.stdout, /generated "greeting": passed/)
   assert.equal(run(cli, 'check', '--junit-python', 'cases.xml').status, 1)
 })
+
+test('a whole-page generator needs a claim, and a claimed one without a checker fails', () => {
+  const f = fixture()
+  f.write(page, header(fields + '\ngenerated_by: hello.mjs') + body)
+  assert.match(f.errors(), /undeclared generated "hello\.mjs"/)
+  f.inventory([...claims, claim('generated', 'hello.mjs')])
+  assert.ok(!f.errors().includes('undeclared generated "hello.mjs"'))
+  assert.match(f.errors(), /generated "hello\.mjs": no whole-page checker for this generator/)
+})
