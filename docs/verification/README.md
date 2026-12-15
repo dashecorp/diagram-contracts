@@ -44,11 +44,11 @@ overdue reviews stay report-only. <!-- verified-by: tools/verify/verification-re
 | DOTNET-TESTS | 1: `CS-test-reads-only` |
 | PARITY | 3: `PARITY-unreadable`, `PARITY-missing`, `PARITY-exception` |
 | BUILD-FILES | 14: `NET-ancestor`, `NET-tree`, `NET-pin`, `NET-project`, `NET-lock`, `CS-sqlite-extension`, `CS-unsafe`, `CS-collection-expressions`, `CS-params-span`, `CS-unreadable-code`, `CS-internals`, `CS-synchronous`, `CS-reflection`, `CS-sql-placement` |
-| DOCS, fails CI | 15: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only` |
+| DOCS, fails CI | 16: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only`, `DOCS-inventory` |
 <!-- /generated:verification-gates -->
 
 <!-- generated:rule-kinds -->
-**Rule kinds (D52):** 78 design and 3 worker rules.
+**Rule kinds (D52):** 79 design and 3 worker rules.
 <!-- /generated:rule-kinds -->
 
 With `--without worker`, all.ts leaves out the worker rules' findings, says how many it dropped, and still fails on a
