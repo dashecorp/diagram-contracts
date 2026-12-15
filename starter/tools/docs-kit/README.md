@@ -66,6 +66,52 @@ ADR status records the decision independently of the page's lifecycle.
 A page with `kind` is read as v0.1, even when it carries other keys such as an older `type` or `audience`.
 A page with both `kind` and `lifecycle` fails `DOCS-fields`: it must be one vocabulary or the other.
 
+## Check inventory (v0.2)
+
+Set `standard.inventory` in `docs-kit.config.json` to the repository-relative path of a reviewed JSON file,
+for example `"inventory": "docs-claims.json"`. Omit the setting to keep the v0.1 check selection and output.
+The inventory can bind checks to any standard page, including root and nested pages with sidecar fields.
+
+```json
+{
+  "version": 1,
+  "claims": [
+    { "page": "docs/loans.md", "check": "contract-diagram", "target": "loans" },
+    { "page": "docs/quickstart.md", "check": "guide-steps" },
+    { "page": "docs/quickstart.md", "check": "describes", "target": "bin/library.mjs" },
+    { "page": "docs/limits.md", "check": "generated", "target": "loan-limits" },
+    { "page": "docs/limits.md", "check": "verified-by", "target": "tests/loans.test.ts > rejects a sixth loan" },
+    { "page": "docs/adr/limits.md", "check": "enforced", "target": "LOAN-limit" }
+  ]
+}
+```
+
+| Check ID | Target | What must pass |
+|---|---|---|
+| `contract-diagram` | Name after `%% contract:` in a Mermaid fence | The fence passes the diagram checker and the plugin's `contractReader`. On a current contract, the plugin's page-level contract check also applies when provided. |
+| `guide-steps` | Omit, or use `"steps"` | The page has a runnable step. Its guide blocks pass validation and every runnable step passes in the configured guide runner's JUnit report. |
+| `describes` | One path in the page's `describes` field | The path is in normal form and exists in the repository. |
+| `generated` | Generator ID in a generated block | Every matching block equals the plugin generator's output. A `generatedCommands` block requires a passing guide runner case. A claim can also bind `generated_by` to the plugin's whole-page comparison. |
+| `enforced` | Rule ID or full `<file> > <title>` in `enforced_by` | The enforcement checker resolves the rule ID and rejects report-only rules. A named test must have a runnable definition and passing JUnit evidence. |
+| `verified-by` | Full test reference as written in the marker | The marker ends the prose block, names a runnable test and has passing evidence from that test's runner. |
+
+| Rule ID | Failure |
+|---|---|
+| `DOCS-inventory` | Invalid or duplicate claim, missing or out-of-scope page, missing target, failed check, missing run, undeclared target or contract page without a claim. |
+
+`check` compares the file and the pages in both directions. Each listed claim must find its target and pass.
+Each marked contract diagram, runnable step set, described path, generated block, verified-by marker and current
+decision's enforcement entry needs a matching claim. A `type: contract` or `kind: contract` page needs at least one.
+One claim covers all occurrences of its target on that page. Keep marker changes and their inventory edits together
+for review.
+
+Run the repository's tests first. Pass their JUnit reports to the judging command, for example
+`node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts check --junit node.xml`.
+Use `--junit-python python.xml` for the Python runner. Either flag can repeat. Static claims need no report.
+For a claim that needs runtime evidence, an absent case or any skipped, todo or failed run fails the claim.
+The output lists pages and claims in stable order, with the UTC check date and the commit from `GITHUB_SHA`
+when available. A page with claims earns `verified` when all its claims pass.
+
 ## Commands
 
 Run every command from the repository root, where `docs-kit.config.json` lies:

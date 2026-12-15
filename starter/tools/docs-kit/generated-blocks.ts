@@ -37,6 +37,9 @@ function proseProblems(lines: string[], { projectSourceLink }: GeneratorSource, 
   }
 }
 
+/** Positive evidence for a claim: an opening marker alone cannot prove its contents were compared. */
+export type GeneratedTarget = { name: string; matched: boolean }
+
 type BlockScan = {
   /** Problems with the page's generated blocks, at 0-based line indexes. */
   problems: { index: number; message: string }[]
@@ -55,7 +58,7 @@ type BlockScan = {
  * whose name is one of `commands` (kit 0.1.1 part 2, issue #315: the names of the config's generatedCommands) and no
  * generator's is listed in `commands`, not compared; a name that is both is a problem. */
 export function scanGeneratedBlocks(repo: string, text: string, { generators }: GeneratorSource, cache = new Map<string, string>(),
-  commands: ReadonlySet<string> = new Set()): BlockScan {
+  commands: ReadonlySet<string> = new Set(), targets?: Map<number, GeneratedTarget>): BlockScan {
   const lines = text.split('\n')
   const prose = markdownBody(text)
   const markers = maskCodeSpans(prose.join('\n')).replace(COMMENT, comment =>
@@ -70,6 +73,7 @@ export function scanGeneratedBlocks(repo: string, text: string, { generators }: 
     if (!name) continue
     prose[index] = ''
     if (!closing) {
+      targets?.set(index + 1, { name, matched: false })
       if (open) problems.push({ index: open.index, message: `unclosed generated block "${open.name}"` })
       open = { index, name }
       if (generators.has(name) && commands.has(name)) {
@@ -102,6 +106,7 @@ export function scanGeneratedBlocks(repo: string, text: string, { generators }: 
     }
     const actual = lines.slice(start + 1, index).map(line => line.replace(/\r$/, '')).join('\n')
     if (actual !== expected) stale.push({ name, start: start + 1, end: index, expected })
+    else targets?.set(start + 1, { name, matched: true })
   }
   if (open) problems.push({ index: open.index, message: `unclosed generated block "${open.name}"` })
   return { problems, stale, prose, commands: commandBlocks }

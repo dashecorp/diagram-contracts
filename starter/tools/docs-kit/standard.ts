@@ -14,8 +14,11 @@ import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAs
 import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type Interpreters,
   type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER } from './decisions-ledger.ts'
+import { pageDiagrams } from './diagrams.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
-import { scanGeneratedBlocks } from './generated-blocks.ts'
+import type { Outcome } from './evidence.ts'
+import { scanGeneratedBlocks, type GeneratedTarget } from './generated-blocks.ts'
+import { CheckInventory } from './inventory.ts'
 import { linkProblems } from './links.ts'
 import { NO_PLUGIN, type DocsPlugin, type GuideChecker } from './plugin.ts'
 import { pythonTarget, pythonTestProblem } from './python-tests.ts'
@@ -29,7 +32,7 @@ export const DOC_STATUSES = ['draft', 'current', 'superseded', 'historical'] as 
 /** The rule ids the kit's checks report under. A repository's plugin adds its own gates' ids (DocsPlugin.ruleIds). */
 export const KIT_RULE_IDS: readonly string[] = ['DOCS-frontmatter', 'DOCS-links', 'DOCS-decisions', 'DOCS-generated', 'DOCS-line-numbers',
   'DOCS-freshness', 'DOCS-diagrams', 'DOCS-fields', 'DOCS-scope', 'DOCS-current', 'DOCS-exists', 'DOCS-blocks', 'DOCS-guide',
-  'DOCS-verified', 'DOCS-append-only']
+  'DOCS-verified', 'DOCS-append-only', 'DOCS-inventory']
 /** The kit's own named checkers. */
 const KIT_CHECKERS: Readonly<Record<string, GuideChecker>> = { 'decision-ledger': DECISION_LEDGER }
 const NEEDS_DESCRIBES = new Set(['reference', 'guide', 'illustration'])
@@ -85,7 +88,7 @@ export function standardOf(repo: string, plugin: DocsPlugin = NO_PLUGIN): Standa
   const testFile = `(?:${folderAlternatives(settings.testRoots)})\\/(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]+\\.test\\.(?:ts|mjs)`
   return {
     repo, settings, plugin, checkers,
-    ruleIds: [...new Set([...KIT_RULE_IDS, ...plugin.ruleIds])],
+    ruleIds: [...new Set([...KIT_RULE_IDS.filter(id => id !== 'DOCS-inventory' || settings.inventory), ...plugin.ruleIds])],
     testReference: new RegExp(`^(${testFile}) > (\\S.*)$`),
     checkerFiles: [new RegExp(`^${testFile}$`), WORKFLOW_FILE, ...plugin.checkerFiles ?? []],
   }
@@ -345,7 +348,7 @@ function notCurrent(std: Standard, page: Page, kind: string, generators: Map<str
   }
 }
 
-function fieldProblems(std: Standard, page: Page, report: Report): void {
+function fieldProblems(std: Standard, page: Page, report: Report, inventory?: CheckInventory): void {
   const { repo } = std
   const fields = page.fields
   if (!fields) {
@@ -376,17 +379,29 @@ function fieldProblems(std: Standard, page: Page, report: Report): void {
     report('DOCS-scope', kind.line, `a ${kind.value} names the paths it describes in \`describes\``)
   }
   for (const target of entries(describes?.value ?? '')) {
-    if (!normalPath(target)) report('DOCS-scope', describes?.line ?? 1, `describes a path not in normal form (${NORMAL_FORM}): ${target}`)
-    else if (!exists(repo, target)) report('DOCS-scope', describes?.line ?? 1, `describes a missing path: ${target}`)
+    const problem = !normalPath(target) ? `describes a path not in normal form (${NORMAL_FORM}): ${target}`
+      : !exists(repo, target) ? `describes a missing path: ${target}` : undefined
+    const line = describes?.line ?? 1
+    if (problem) report('DOCS-scope', line, problem)
+    inventory?.observe(page.file, 'describes', target, line, problem)
   }
   const enforcedBy = fields.get('enforced_by')
   for (const target of entries(enforcedBy?.value ?? '')) {
     const file = std.ruleIds.includes(target) ? undefined : std.testReference.exec(target)?.[1] ?? target
+    const line = enforcedBy?.line ?? 1
+    let problem: string | undefined
     if (file !== undefined && !normalPath(file)) {
-      report('DOCS-scope', enforcedBy?.line ?? 1, `enforced_by names a path not in normal form (${NORMAL_FORM}): ${target}`)
-    } else if (!enforcement(std, target)) {
-      report('DOCS-scope', enforcedBy?.line ?? 1,
-        `enforced_by names no registered rule, no test that runs (\`<file> > <title>\`) and no checker, test or workflow file: ${target}`)
+      problem = `enforced_by names a path not in normal form (${NORMAL_FORM}): ${target}`
+    }
+    const binding = problem ? undefined : enforcement(std, target)
+    if (!problem && !binding) {
+      problem = `enforced_by names no registered rule, no test that runs (\`<file> > <title>\`) and no checker, test or workflow file: ${target}`
+    }
+    if (problem) report('DOCS-scope', line, problem)
+    if (inventory && (inventory.declares(page.file, 'enforced', target) || (kind?.value === 'decision' && status?.value === 'current'))) {
+      const weak = binding === 'file' ? 'enforcement needs a rule id or a named test'
+        : REPORT_ONLY_RULES.includes(target) ? 'rule runs report-only' : undefined
+      inventory.observe(page.file, 'enforced', target, line, problem ?? weak, binding === 'test' ? target : undefined)
     }
   }
   const generatedBy = fields.get('generated_by')
@@ -1188,6 +1203,12 @@ function recordLines(file: string, steps: readonly GuideStep[]): Set<number> {
  * run's report. */
 export function guideSteps(repo: string, plugin: DocsPlugin): GuideStep[] {
   const std = standardOf(repo, plugin)
+  if (std.settings.inventory) {
+    const inventory = new CheckInventory(repo, std.settings.inventory)
+    const steps = standardPages(repo, std.settings).filter(file => inventory.declares(file, 'guide-steps', 'steps'))
+      .flatMap(file => readGuideWith(std, file, readFileSync(path.join(repo, file), 'utf8'), 'draft').steps)
+    return [...steps, ...commandBlockSteps(std, inventory)]
+  }
   return [...livePages(std, ['guide', 'reference']).flatMap(page =>
     readGuideWith(std, page.file, page.text, page.status, page.kind === 'guide' ? 'guide' : 'reference').steps),
   ...commandBlockSteps(std)]
@@ -1197,7 +1218,7 @@ export function guideSteps(repo: string, plugin: DocsPlugin): GuideStep[] {
  * every page the standard covers, in path and line order. The guide runner runs the command (guides.ts) and compares
  * its output with the block; the judging check never runs it (checkDocsStandard only plans it), so a command cannot
  * change the working tree before the check reads it. None without `generatedCommands`. */
-export function commandBlockSteps(std: Standard): GuideStep[] {
+export function commandBlockSteps(std: Standard, inventory?: CheckInventory): GuideStep[] {
   const commands = std.settings.generatedCommands
   if (!commands || !Object.keys(commands).length) return []
   const names = new Set(Object.keys(commands))
@@ -1205,12 +1226,14 @@ export function commandBlockSteps(std: Standard): GuideStep[] {
     const text = readFileSync(path.join(std.repo, file), 'utf8')
     const blocks = scanGeneratedBlocks(std.repo, text, std.plugin.generated.source, new Map(), names).commands
     return blocks.map(({ name, start, text: block }, index): GuideStep => ({
-      doc: file, line: start, title: `${file} generated block ${index + 1} (${name})`, role: 'generated',
+      doc: file, line: start, title: generatedStepTitle(file, index, name), role: 'generated',
       commands: [{ line: start, text: commands[name]?.command ?? '' }], cwd: '.', timeout: commands[name]?.timeout ?? DEFAULT_TIMEOUT,
       generated: { name, text: block },
-    }))
+    })).filter(step => !inventory || inventory.declares(file, 'generated', step.generated?.name ?? ''))
   })
 }
+
+const generatedStepTitle = (file: string, index: number, name: string) => `${file} generated block ${index + 1} (${name})`
 
 /** The draft and current covered pages of the given kinds, in page order, each with its status, kind and text. */
 function livePages(std: Standard, kinds: readonly string[]) {
@@ -1407,7 +1430,7 @@ function pythonFileProblem({ repo }: Standard, test: { file: string; className: 
   return problem === undefined ? undefined : `a verified-by marker names a Python test the file does not define (${test.file} ${problem}): ${name}`
 }
 
-function readReferenceWith(std: Standard, file: string, text: string, current: boolean):
+function readReferenceWith(std: Standard, file: string, text: string, current: boolean, inventory?: CheckInventory):
   { markers: VerifiedTest[]; attempted: number; findings: GuideFinding[] } {
   const { repo } = std
   const findings: GuideFinding[] = []
@@ -1463,27 +1486,33 @@ function readReferenceWith(std: Standard, file: string, text: string, current: b
   const python = std.settings.pythonTests
   for (const comment of comments) {
     const target = VERIFIED_BY.exec(comment.text)?.[1]
-    // Kit 0.1.1 part 1 (issue #312): `<file>.py > <Class>.<method>` names a Python test, read as text (python-tests.ts).
+    const line = comment.line + 1
+    let problem: string | undefined
+    let test: { file: string; title: string } | undefined
+    const misplaced = 'a verified-by marker ends its paragraph, list item or table row'
     const pythonTest = target === undefined ? undefined : pythonTarget(target, python)
     if (pythonTest !== undefined) {
-      const problem = 'problem' in pythonTest ? pythonTest.problem : pythonFileProblem(std, pythonTest)
-      if (problem !== undefined || 'problem' in pythonTest) findings.push({ line: comment.line + 1, message: problem ?? '' })
-      else if (!ending.has(comment)) findings.push({ line: comment.line + 1, message: 'a verified-by marker ends its paragraph, list item or table row' })
-      else markers.push({ doc: file, line: comment.line + 1, file: pythonTest.file, title: `${pythonTest.className}.${pythonTest.method}` })
-      continue
-    }
-    const [, test, title] = std.testReference.exec(target ?? '') ?? extra?.reference.exec(target ?? '') ?? []
-    if (!target || !test || !title) {
-      findings.push({ line: comment.line + 1, message: 'a verified-by marker is <!-- verified-by: <test file> > <title> --> on one line, ' +
-        `the test file a .test.ts or .test.mjs under ${orList(std.settings.testRoots.map(root => `${root}/`))}` +
-        (python ? `, or a Python test <file> > <Class>.<method> under ${orList(python.roots.map(root => `${root}/`))}` : '') })
-    } else if (!ending.has(comment)) {
-      findings.push({ line: comment.line + 1, message: 'a verified-by marker ends its paragraph, list item or table row' })
-    } else if (!normalPath(test) || (enforcement(std, target) !== 'test' && extra?.runs(repo, test, title) !== true)) {
-      findings.push({ line: comment.line + 1, message: `a verified-by marker names no test that runs (a test( or it( with this exact title, not skipped, outside fixtures): ${target}` })
+      if ('problem' in pythonTest) problem = pythonTest.problem
+      else {
+        problem = pythonFileProblem(std, pythonTest)
+        test = { file: pythonTest.file, title: `${pythonTest.className}.${pythonTest.method}` }
+      }
+      if (!problem && !ending.has(comment)) problem = misplaced
     } else {
-      markers.push({ doc: file, line: comment.line + 1, file: test, title })
+      const [, testFile, title] = std.testReference.exec(target ?? '') ?? extra?.reference.exec(target ?? '') ?? []
+      if (!target || !testFile || !title) {
+        problem = 'a verified-by marker is <!-- verified-by: <test file> > <title> --> on one line, ' +
+          `the test file a .test.ts or .test.mjs under ${orList(std.settings.testRoots.map(root => `${root}/`))}` +
+          (python ? `, or a Python test <file> > <Class>.<method> under ${orList(python.roots.map(root => `${root}/`))}` : '')
+      } else if (!ending.has(comment)) {
+        problem = misplaced
+      } else if (!normalPath(testFile) || (enforcement(std, target) !== 'test' && extra?.runs(repo, testFile, title) !== true)) {
+        problem = `a verified-by marker names no test that runs (a test( or it( with this exact title, not skipped, outside fixtures): ${target}`
+      } else test = { file: testFile, title }
     }
+    if (problem !== undefined) findings.push({ line, message: problem })
+    else if (test) markers.push({ doc: file, line, ...test })
+    inventory?.observe(file, 'verified-by', target ?? comment.text, line, problem, test && `${test.file} > ${test.title}`)
   }
   return { markers, attempted: comments.length, findings: findings.sort((left, right) => left.line - right.line) }
 }
@@ -1527,10 +1556,12 @@ export function writeWholePages(repo: string, plugin: DocsPlugin): string[] {
 }
 
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
-export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: number; violations: DocsViolation[] } {
+export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>):
+  { pages: number; violations: DocsViolation[]; inventoryLines?: string[] } {
   const std = standardOf(repo, plugin)
   const { settings } = std
   const files = standardPages(repo, settings)
+  const inventory = settings.inventory ? new CheckInventory(repo, settings.inventory, outcomes) : undefined
   const { text: workflowText, gap } = workflowOf(std)
   const workflow = { steps: gap ? [] : liveRunSteps(workflowText), gap }
   const blocks = new Map<string, string>()
@@ -1562,7 +1593,8 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
     const page: Page = { file, text, fields: frontMatter(text, report) }
     // Generated blocks (numbers and tables) on every covered page, drafts and the root README included: a stale one
     // fails here, in the judging check, where the separate generated-blocks step only reports it.
-    const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks, commandNames)
+    const generatedTargets = inventory ? new Map<number, GeneratedTarget>() : undefined
+    const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks, commandNames, generatedTargets)
     for (const { index, message } of scan.problems) report('DOCS-blocks', index + 1, message)
     for (const { name, start } of scan.stale) {
       report('DOCS-blocks', start, `stale generated block "${name}"; run ${plugin.generated.write}`)
@@ -1587,7 +1619,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
       page.fields = roots.get(file)
       if (!page.fields) {
         report('DOCS-fields', 1, `no entry in ${settings.fields}: add title, kind, status and owner there`)
-        continue
+        if (!inventory) continue
       }
     } else if (settings.nestedPages?.includes(file)) {
       // Kit 0.1.1 part 1 (issue #312, #306): a nested page's fields live in one place, the fields file.
@@ -1599,28 +1631,49 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
       page.fields = entry
       if (!page.fields) {
         report('DOCS-fields', 1, `no entry in ${settings.fields}: add title, kind, status and owner there`)
-        continue
+        if (!inventory) continue
       }
     }
-    fieldProblems(std, page, report)
+    fieldProblems(std, page, report, inventory)
+    const generated = page.fields?.get('generated_by')
+    if (inventory && generated && inventory.declares(file, 'generated', generated.value)) {
+      const reason = whole && wholePages?.generator === generated.value ? problem?.message : 'no whole-page checker for this generator'
+      inventory.observe(file, 'generated', generated.value, generated.line, reason)
+    }
     const status = page.fields?.get('status')
     const kind = page.fields?.get('kind')?.value ?? ''
     const live = ['draft', 'current'].includes(status?.value ?? '')
+    if (inventory) {
+      if (kind === 'contract') inventory.contractPage(file)
+      const contract = kind === 'contract' && status?.value === 'current' && page.fields && plugin.contract
+        ? plugin.contract(repo, { file, text, fields: page.fields }) : undefined
+      pageDiagrams(file, text, new Date().toISOString().slice(0, 10), plugin.contractReader,
+        (target, line, issue) => inventory.observe(file, 'contract-diagram', target, line, issue ?? contract))
+    }
     let record = new Set<number>()
     let runSeconds = 0
-    if ((kind === 'guide' || kind === 'reference') && live) {
+    if (inventory || ((kind === 'guide' || kind === 'reference') && live)) {
       // A generated reference's page is its generator's output: its blocks are read, but not held to tagging.
       const handWritten = kind === 'guide' || !page.fields?.get('generated_by')?.value
       const held = handWritten ? status?.value ?? '' : 'draft'
-      const guide = readGuideWith(std, file, text, held, kind)
+      const guide = readGuideWith(std, file, text, inventory ? 'draft' : held,
+        inventory || kind !== 'reference' ? 'guide' : 'reference')
       record = recordLines(file, guide.steps)
       runSeconds = guide.steps.filter(step => step.role === 'run').reduce((sum, step) => sum + step.timeout * step.commands.length, 0)
       for (const { line, message } of guide.findings) report('DOCS-guide', line, message)
+      if (inventory) {
+        for (const step of guide.steps) inventory.observe(file, 'guide-steps', 'steps', step.line, guide.findings[0]?.message,
+          `${settings.guideRunner} > ${step.title}`)
+        const first = guide.findings[0]
+        if (!guide.steps.length && first && scanMarkdown(text).fences.some(f => f.info.split(/\s+/).includes('doc:run'))) {
+          inventory.observe(file, 'guide-steps', 'steps', first.line, first.message)
+        }
+      }
       // Kit 0.1.1 part 1 (issue #312): a guide's verified-by markers are read and held as a reference's are; a guide
       // need not mark every block, so only a current reference is held to that.
-      if (handWritten) {
-        const every = kind === 'reference' && status?.value === 'current'
-        for (const { line, message } of readReferenceWith(std, file, text, every).findings) report('DOCS-verified', line, message)
+      if (inventory || handWritten) {
+        const every = !inventory && handWritten && kind === 'reference' && status?.value === 'current'
+        for (const { line, message } of readReferenceWith(std, file, text, every, inventory).findings) report('DOCS-verified', line, message)
       }
     } else if (kind !== 'guide') {
       // A role elsewhere would promise a check that never runs: only the blocks of draft and current guides and
@@ -1639,11 +1692,26 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
       report('DOCS-blocks', pageCommands[0]?.start ?? 1, `the doc:run blocks and the generated blocks of standard.generatedCommands of a page may take at most ` +
         `${MAX_PAGE_SECONDS} s together (each block its timeout); this page's take ${runSeconds + commandSeconds} s`)
     }
+    if (inventory && generatedTargets) {
+      const failures = new Map(scan.problems.map(({ index, message }) => [index + 1, message]))
+      for (const { start } of scan.stale) failures.set(start, 'stale generated block')
+      const runs = new Map(pageCommands.map(({ start, name }, index) => [start,
+        `${settings.guideRunner} > ${generatedStepTitle(file, index, name)}`]))
+      const overBudget = pageCommands.length > MAX_BLOCK_COMMANDS || runSeconds + commandSeconds > MAX_PAGE_SECONDS
+      for (const [line, { name, matched }] of generatedTargets) {
+        const run = runs.get(line)
+        const reason = run ? (overBudget ? 'page exceeds the guide runner budget' : commandProblem(name))
+          : matched ? undefined : 'no generator compared this block successfully'
+        inventory.observe(file, 'generated', name, line, failures.get(line) ?? reason, run)
+      }
+    }
     if (status?.value !== 'current') continue
     current.push(file)
-    const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
-      ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
-    if (reason) report('DOCS-current', status.line, reason)
+    if (!inventory) {
+      const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
+        ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
+      if (reason) report('DOCS-current', status.line, reason)
+    }
     for (const { line, target } of missingPaths(repo, text, pathRootSet)) {
       if (!record.has(line)) report('DOCS-exists', line, `names a missing path: ${target}`)
     }
@@ -1654,16 +1722,23 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
   for (const { page, line, target, problem } of linkProblems(repo, current)) {
     violations.push({ rule: 'DOCS-exists', file: page, line, message: `links to ${target}: ${problem}` })
   }
+  const inventoryLines = inventory?.finish(files)
+  if (inventory) violations.push(...inventory.violations)
   violations.sort((left, right) => left.file < right.file ? -1 : left.file > right.file ? 1 : left.line - right.line)
-  return { pages: files.length, violations }
+  return { pages: files.length, violations, ...(inventoryLines && { inventoryLines }) }
 }
 
 /** The lines the judging check prints: one per finding, and always the count. Security review S1 (issue #304, finding
  * M2): a page set that matches no page fails, as the report-only checks do (docs-check.ts), unless the config sets
  * `allowEmpty: true`, so a mistyped `include` cannot judge nothing and pass. */
-export function docsReport(repo: string, plugin: DocsPlugin): { lines: string[]; exitCode: number } {
-  const { pages, violations } = checkDocsStandard(repo, plugin)
-  const lines = violations.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)
+export function docsReport(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>): { lines: string[]; exitCode: number } {
+  const { pages, violations, inventoryLines } = checkDocsStandard(repo, plugin, outcomes)
+  const lines = violations.map(({ file, line, message, rule }) => `DOCS ${file}:${line}: ${rule === 'DOCS-inventory' ? '[DOCS-inventory] ' : ''}${message}`)
+  if (inventoryLines) {
+    const sha = process.env.GITHUB_SHA ?? ''
+    lines.push(`DOCS inventory checked_on=${new Date().toISOString().slice(0, 10)} commit=${/^[0-9a-f]{40}$/i.test(sha) ? sha : 'unavailable'}`,
+      ...inventoryLines)
+  }
   const config = kitConfig(repo)
   const empty = !config.pages.allowEmpty && docsPages(repo).length === 0
   if (empty) {
