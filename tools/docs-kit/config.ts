@@ -6,6 +6,7 @@
 // so a missing or mistyped config cannot quietly check nothing. Plain Node, no package (ADR 0002).
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { RECORD_TYPES } from './schema.ts'
 
 /** The config file's path in a repository. */
 export const CONFIG_FILE = 'docs-kit.config.json'
@@ -24,6 +25,7 @@ export type PageSet = { include: string[]; exclude: string[]; allowEmpty?: boole
  * repository root, `/`-separated, with no wildcard, and none passes through node_modules, .git or .github (the workflow
  * excepted, which lives under .github). */
 export type StandardSettings = {
+  types?: string[]
   /** The JSON file that holds the root pages' fields (`pages`) and the generators map (`generators`). */
   fields: string
   /** Pages at the root that GitHub shows every visitor: their fields live in `fields`, not in front matter. Each one
@@ -80,7 +82,7 @@ export const INTERPRETER_FLAGS: readonly string[] = ['-I', '-B']
 
 /** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312; part 2, issue #315): every other key is
  * required. */
-export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands']
+export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types']
 
 /** The pages whose fields live in the fields file, not in front matter: the root pages, then the nested pages. */
 export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nestedPages'>): string[] =>
@@ -218,6 +220,15 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
   const settings: StandardSettings = {
     fields: file('fields'), rootPages: folders('rootPages'), workflow: file('workflow'), pathRoots: folders('pathRoots'),
     testRoots: folders('testRoots'), run: runEntries(repo, given.run, interpreters), guideRunner: file('guideRunner'),
+  }
+  if ('types' in given) {
+    const types = given.types
+    if (!Array.isArray(types) || !types.every((name: unknown): name is string =>
+      typeof name === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name)) ||
+      new Set([...RECORD_TYPES, ...types]).size !== RECORD_TYPES.length + types.length) {
+      throw new Error(`${CONFIG_FILE}: standard.types must list distinct extra record types in lowercase kebab-case`)
+    }
+    settings.types = types
   }
   if ('nestedPages' in given) settings.nestedPages = nestedPages(repo, given.nestedPages, settings.rootPages)
   if ('pythonTests' in given) settings.pythonTests = pythonTests(given.pythonTests)

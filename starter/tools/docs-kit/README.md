@@ -13,7 +13,7 @@ The Docs Standard as one folder of code: the checks that hold a repository's doc
 `current` only when CI has a mechanism that keeps it true; the kit reads the docs, the workflow and the test reports
 and fails a pull request whose docs claim more than CI holds.
 
-- **Version:** 0.1.1. Every command prints it first; the lock records it.
+- **Version:** 0.2.0-pre. Every command prints it first; the lock records it.
 - **Runtime:** Node 24 (tested on 24.22.3), which runs the `.ts` files by stripping their types. No package, no
   build step, no install: the kit imports only `node:` built-ins and its own files.
 - **Canonical copy:** `tools/docs-kit/` in dashecorp/diagram-contracts, where every fix is made and `tsc --strict`
@@ -29,6 +29,43 @@ and fails a pull request whose docs claim more than CI holds.
 Kit 0.1.1 starts Python, so a consumer re-pins to it only after the security re-review of condition C8 approves it
 (`docs/security/docs-kit-review-0.1.1-changes.md` lists what that review covers).
 
+### 0.2.0-pre release notes
+
+The prerelease adds record types, Diátaxis form, MADR decision status and lifecycle.
+For one version, pages can keep the complete v0.1 field set. Migrate one page at a time,
+including pages whose fields live in the repository's JSON sidecar.
+
+| v0.2 field | Required | Values |
+|---|---|---|
+| `title`, `owner` | Always | Page title and responsible person or team |
+| `type` | Always | A type in the mapping below or in `standard.types` |
+| `lifecycle` | Always | `draft`, `active`, `archived` |
+| `description` | Optional | Text |
+| `form` | Optional | `tutorial`, `how-to`, `reference`, `explanation` |
+| `status` | Required and allowed only on an `adr` | `proposed`, `accepted`, `rejected`, `deprecated`, `superseded` |
+| `superseded_by` | On a superseded ADR or an archived page with a replacement | Successor path or decision ID |
+| `audience` | Optional | `human`, `agent`, `both` |
+| `maintenance` | Optional | `manual`, `generated` |
+| `compliance_refs` | Optional | List of register entry IDs, e.g. `[A1, A2]` |
+| `checked_on`, `review_by` | On an active page marked manual | Dates in `YYYY-MM-DD` format |
+| `describes`, `enforced_by`, `generated_by` | As required by the existing checks | Paths described, enforcement targets, generator |
+
+| v0.2 type | Checks inherited from v0.1 |
+|---|---|
+| `adr` | `decision`. Use `status: accepted` when migrating a v0.1 decision. |
+| `guide`, `runbook` | `guide` |
+| `reference`, `contract`, `illustration`, `working-paper` | Corresponding v0.1 kind |
+| `architecture`, `use-case`, `security`, `register` | `reference` when `describes` is present. Otherwise only general page checks apply. |
+| `proposal`, `research`, `postmortem` | `working-paper`, which cannot be current |
+| Repository-registered type | General page checks, including scope for any declared paths |
+
+The checks read `draft` as v0.1 draft and `active` as current. An archived page with a
+successor corresponds to superseded, and one without a successor to historical.
+ADR status records the decision independently of the page's lifecycle.
+
+A page with `kind` is read as v0.1, even when it carries other keys such as an older `type` or `audience`.
+A page with both `kind` and `lifecycle` fails `DOCS-fields`: it must be one vocabulary or the other.
+
 ## Commands
 
 Run every command from the repository root, where `docs-kit.config.json` lies:
@@ -39,7 +76,7 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 
 | Command | What it does | Exit |
 |---|---|---|
-| `--version` | prints `docs-kit 0.1.1` | 0 |
+| `--version` | prints `docs-kit 0.2.0-pre` | 0 |
 | `lock check` | holds the kit folder to its manifest and lock (below); reads no config, loads no plugin | 1 on any problem |
 | `lock check --vendored` | the same, for a vendored copy: also fails a lock whose `commit` is `null` | 1 on any problem |
 | `lock print` | prints the lock the kit's files give now | 0 |
@@ -99,8 +136,9 @@ text a command prints, a `generatedCommands` entry (kit 0.1.1):
   segment and `**` any number of folders. An empty set fails `check` and `report` unless `"allowEmpty": true`, which a
   consumer never sets (condition C4 below).
 - `plugin` (optional): the repository's plugin module (below).
-- `standard`: needed by `check`, `scope`, `evidence` and `write`; a config that has it gives every key but the two
-  optional ones, `nestedPages` and `pythonTests`.
+- `standard` supplies the settings for `check`, `scope`, `evidence` and `write`. Supply every required key.
+  - `types` (optional) registers extra record types, for example `"types": ["user-story", "whitepaper"]`.
+    Use unique lowercase kebab-case names distinct from the kit types.
   - `fields`: a JSON file with the root pages' fields (`pages`) and the generators whose `--check` keeps a generated
     page current (`generators`).
   - `rootPages`: pages GitHub shows every visitor, whose fields live in `fields` instead of front matter.
@@ -274,7 +312,7 @@ The kit folder holds two files of its own:
 ```json
 {
   "kit": "docs-kit",
-  "version": "0.1.1",
+  "version": "0.2.0-pre",
   "sha256": "<SHA-256 of docs-kit.sha256>",
   "source": "dashecorp/diagram-contracts",
   "commit": null

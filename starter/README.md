@@ -23,7 +23,7 @@ The workflow pins checkout and the scanner to the versions reviewed for this exa
 Use Node 24 (the workflow pins 24.22.3). Node strips the types directly, so the checks need no
 compiler, package manager or install. Run `node tools/docs/selftest.ts` to see each broken fixture
 detected. Run `node tools/docs/<check>.ts` with one of these names to check your own docs.
-The checks themselves are the Docs Standard kit in `tools/docs-kit/` (version 0.1.1), copied byte for byte from the
+The checks themselves are the Docs Standard kit in `tools/docs-kit/` (version 0.2.0-pre), copied byte for byte from the
 example repository with its manifest and lock: `node tools/docs-kit/docs-kit.ts lock check` checks the copy, and the
 kit's [README](tools/docs-kit/README.md) says how to update it. Its lock keeps `"commit": null` because the starter
 copy is written from the canonical copy in the same commit of the example repository, so there is no other commit to

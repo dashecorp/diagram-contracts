@@ -9,7 +9,8 @@ import { diagramProblems } from '../brain-site/lib/diagrams.mjs';
 import { loadContracts } from '../tools/verify/contracts.ts';
 // The Docs Standard's own reader (issue #292): the pages it covers and each page's front matter as all.ts reads it, and
 // what CI's Tests step holds each page to. Plain TypeScript that loads no package, like contracts.ts.
-import { DOC_KINDS, DOC_STATUSES, DOCS_CONFIG, decisionTests, docsInventory, guideSteps, referenceTests, standardPages } from '../tools/verify/docs-standard.ts';
+import { DOCS_CONFIG, decisionTests, guideSteps, referenceTests, standardPages } from '../tools/verify/docs-standard.ts';
+import { DOC_KINDS, DOC_STATUSES, docsInventory } from '../tools/docs-kit/standard.ts';
 
 const REPO_SLUG = 'dashecorp/diagram-contracts';
 const REPO = `https://github.com/${REPO_SLUG}`;
@@ -1067,7 +1068,9 @@ const DOCS_HOME_LINE = `The repository's docs, each with its status under the Do
 // that site.yml has it, running tools/verify/all.ts into the verify report).
 export const VERIFY_JOB = 'contracts-verify';
 export const VERIFY_STEP = 'Gates G1-G4, G6, G8, DOTNET and PARITY, with the design vs code counts and the edges not built';
-const KIND_HEADINGS = { contract: 'Contracts', reference: 'References', guide: 'Guides', decision: 'Decisions', illustration: 'Illustrations', 'working-paper': 'Working papers' };
+const KIND_HEADINGS = { contract: 'Contracts', reference: 'References', guide: 'Guides', decision: 'Decisions', illustration: 'Illustrations', 'working-paper': 'Working papers',
+  adr: 'ADRs', architecture: 'Architecture', proposal: 'Proposals', runbook: 'Runbooks', 'use-case': 'Use cases', research: 'Research',
+  security: 'Security', register: 'Registers', postmortem: 'Postmortems' };
 // The order of the index's status groups: what holds now first, then the records.
 const STATUS_ORDER = ['current', 'draft', 'superseded', 'historical'];
 const STATUS_MARKS = { current: '●', draft: '○', superseded: '→', historical: '◇' };
@@ -1174,8 +1177,8 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
   if (result.docs.pages !== covered.length) {
     throw new Error(`the verify result is not a complete run: its Docs Standard check covered ${result.docs.pages} pages; the Docs Standard covers ${covered.length} at this commit`);
   }
-  for (const { file, kind, status } of inventory) {
-    if (!DOC_KINDS.includes(kind)) throw new Error(`${file}: the Docs Standard reads the kind ${JSON.stringify(kind)}, not one of ${DOC_KINDS.join(', ')}`);
+  for (const { file, kind, status, type } of inventory) {
+    if (!type && !DOC_KINDS.includes(kind)) throw new Error(`${file}: the Docs Standard reads the kind ${JSON.stringify(kind)}, not one of ${DOC_KINDS.join(', ')}`);
     if (!DOC_STATUSES.includes(status)) throw new Error(`${file}: the Docs Standard reads the status ${JSON.stringify(status)}, not one of ${DOC_STATUSES.join(', ')}`);
   }
   const pages = new Map(inventory.map(({ file }) => [file, docSitePage(file)]));
@@ -1221,7 +1224,7 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
   // step and the docs kit's evidence step hold the page to do not run here, so they are named as not recorded.
   const evidence = (doc, page) => {
     const parts = [docsPassed
-      ? `the Docs Standard check passed on all ${result.docs.pages} pages, this page's \`status: current\` included (\`tools/verify/all.ts\` in job \`${VERIFY_JOB}\`, step "${VERIFY_STEP}")`
+      ? `the Docs Standard check passed on all ${result.docs.pages} pages, this page's \`${doc.type ? 'lifecycle: active' : 'status: current'}\` included (\`tools/verify/all.ts\` in job \`${VERIFY_JOB}\`, step "${VERIFY_STEP}")`
       : `the Docs Standard check reported ${plural(result.docs.violations, 'violation')} in this run, so this run does not hold this page's status`];
     const contract = contractSummary.get(doc.file);
     if (contract) parts.push(`its contract: ${contract.status} ([Contracts page](${relativeLink(page, contract.page)}))`);
@@ -1256,8 +1259,9 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
       '| Fact | Value |', '|---|---|',
       ...(doc.status === 'current' ? [`| Evidence | ${cell(evidence(doc, page))} |`] : []),
       `| Source | ${fileLink(doc.file)} at \`${commit}\` |`,
-      `| Kind | ${doc.kind} |`,
-      `| Status | ${doc.status} |`,
+      ...(doc.type ? [`| Type | ${doc.type} |`, `| Lifecycle | ${doc.lifecycle} |`,
+        ...(doc.decisionStatus ? [`| Status | ${doc.decisionStatus} |`] : [])]
+        : [`| Kind | ${doc.kind} |`, `| Status | ${doc.status} |`]),
       `| Owner | ${cell(doc.owner || '—')} |`,
       ...(doc.describes.length ? [`| Describes | ${doc.describes.map(fileLink).join(', ')} |`] : []),
       ...(doc.enforcedBy.length ? [`| Enforced by | ${cell(doc.enforcedBy.map((e) => `\`${e}\``).join(', '))} |`] : []),
@@ -1277,24 +1281,27 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
   }
 
   const counts = (list) => STATUS_ORDER.map((status) => `${list.filter((d) => d.status === status).length}\u00a0${status}`).join(' · ');
-  const kinds = DOC_KINDS.filter((kind) => inventory.some((d) => d.kind === kind));
+  const group = (doc) => doc.type ?? doc.kind;
+  const headingFor = (kind) => Object.hasOwn(KIND_HEADINGS, kind) ? KIND_HEADINGS[kind] : `Record type ${kind}`;
+  const groups = new Set(inventory.map(group));
+  const kinds = [...DOC_KINDS.filter((kind) => groups.has(kind)), ...[...groups].filter((kind) => !DOC_KINDS.includes(kind)).sort()];
   const index = [
     '# Docs', '',
     '| Kind (pages) | By status |', '|---|---|',
     ...kinds.map((kind) => {
-      const own = inventory.filter((d) => d.kind === kind);
-      const heading = KIND_HEADINGS[kind];
+      const own = inventory.filter((d) => group(d) === kind);
+      const heading = headingFor(kind);
       return `| [${heading}](#${heading.toLowerCase().replaceAll(' ', '-')}) (${own.length}) | ${counts(own)} |`;
     }),
     `| **All (${inventory.length})** | ${counts(inventory)} |`, '',
     '[About this index](#about-this-index)', '',
   ];
   for (const kind of kinds) {
-    index.push(`## ${KIND_HEADINGS[kind]}`, '');
+    index.push(`## ${headingFor(kind)}`, '');
     for (const status of STATUS_ORDER) {
-      const own = inventory.filter((d) => d.kind === kind && d.status === status);
+      const own = inventory.filter((d) => group(d) === kind && d.status === status);
       if (!own.length) continue;
-      index.push(`### ${KIND_HEADINGS[kind]}, ${status}`, '', '| Status | Document |', '|---|---|');
+      index.push(`### ${headingFor(kind)}, ${status}`, '', '| Status | Document |', '|---|---|');
       for (const doc of own) index.push(`| ${statusBadge(doc.status)} | ${docLink(DOCS_INDEX, doc.file)} |`);
       index.push('');
     }

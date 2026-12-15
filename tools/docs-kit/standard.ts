@@ -19,6 +19,7 @@ import { scanGeneratedBlocks } from './generated-blocks.ts'
 import { linkProblems } from './links.ts'
 import { NO_PLUGIN, type DocsPlugin, type GuideChecker } from './plugin.ts'
 import { pythonTarget, pythonTestProblem } from './python-tests.ts'
+import { frontMatter, normalizeFields, type Field } from './schema.ts'
 
 export { liveCiCommands, liveRunSteps, liveSteps, REPORT_ONLY_RULES, shellCommands, triggerGap, workflowSteps, type CiCommand,
   type LiveStep, type WorkflowStep } from './ci-workflow.ts'
@@ -43,7 +44,6 @@ const WORKFLOW_FILE = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/
 
 export type DocsViolation = { rule: string; file: string; line: number; message: string }
 
-type Field = { value: string; line: number }
 type Page = { file: string; text: string; fields: Map<string, Field> | undefined }
 type Generator = { pages: string[]; check: string }
 type Report = (rule: string, line: number, message: string) => void
@@ -104,29 +104,6 @@ export function standardPages(repo: string, settings: StandardSettings = standar
   for (const page of settings.rootPages) if (entryAt(path.join(repo, page))?.isFile()) pages.add(page)
   for (const page of settings.nestedPages ?? []) if (entryInside(repo, page)?.isFile()) pages.add(page)
   return [...pages].sort()
-}
-
-/** Top-level `key: value` lines of the front matter, with their line numbers; undefined without front matter. */
-function frontMatter(text: string, report: Report): Map<string, Field> | undefined {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
-  if (lines[0]?.trimEnd() !== '---') return undefined
-  const close = lines.findIndex((line, index) => index > 0 && line.trimEnd() === '---')
-  if (close < 0) return undefined
-  const fields = new Map<string, Field>()
-  for (let index = 1; index < close; index++) {
-    const [, key, raw = ''] = /^([a-z][a-z0-9_-]*):(?:[ \t]+(.*))?$/.exec(lines[index] ?? '') ?? []
-    if (!key) continue
-    if (fields.has(key)) {
-      report('DOCS-fields', index + 1, `duplicate key "${key}" (first on line ${fields.get(key)?.line})`)
-      continue
-    }
-    const value = raw.trim().replace(/^(['"])(.*)\1$/, '$2').trim()
-    if (!value && /^[ \t]+-(?:[ \t]|$)/.test(lines[index + 1] ?? '')) {
-      report('DOCS-fields', index + 1, `"${key}" is a block list; write it on one line as [a, b]`)
-    }
-    fields.set(key, { value, line: index + 1 })
-  }
-  return fields
 }
 
 /** A one-line list (`[a, b, "c, d"]`) or a single value, as its entries. A comma inside quotes is not a separator. */
@@ -323,6 +300,8 @@ function notCurrent(std: Standard, page: Page, kind: string, generators: Map<str
   workflow: { steps: string[]; gap: string | undefined }): string | undefined {
   const fields = page.fields ?? new Map<string, Field>()
   switch (kind) {
+    case 'record':
+      return undefined
     case 'contract':
       // The kit reads no contract: the repository's plugin says whether its gates read this one.
       return std.plugin.contract ? std.plugin.contract(std.repo, { file: page.file, text: page.text, fields })
@@ -373,19 +352,21 @@ function fieldProblems(std: Standard, page: Page, report: Report): void {
     report('DOCS-fields', 1, 'no front matter: add title, kind, status and owner')
     return
   }
-  const missing = ['title', 'kind', 'status', 'owner'].filter(key => !fields.get(key)?.value)
+  page.fields = normalizeFields(fields, std.settings.types, (line, message) => report('DOCS-fields', line, message))
+  const legacy = page.fields === fields
+  const missing = (legacy ? ['title', 'kind', 'status', 'owner'] : ['title', 'owner']).filter(key => !fields.get(key)?.value)
   if (missing.length) report('DOCS-fields', 1, `missing key(s): ${missing.join(', ')}`)
-  const kind = fields.get('kind')
-  const status = fields.get('status')
-  if (kind?.value && !(DOC_KINDS as readonly string[]).includes(kind.value)) {
+  const kind = page.fields.get('kind')
+  const status = page.fields.get('status')
+  if (legacy && kind?.value && !(DOC_KINDS as readonly string[]).includes(kind.value)) {
     report('DOCS-fields', kind.line, `unknown kind "${kind.value}"; use one of ${DOC_KINDS.join(', ')}`)
   }
-  if (status?.value && !(DOC_STATUSES as readonly string[]).includes(status.value)) {
+  if (legacy && status?.value && !(DOC_STATUSES as readonly string[]).includes(status.value)) {
     report('DOCS-fields', status.line, `unknown status "${status.value}"; use one of ${DOC_STATUSES.join(', ')}`)
   }
   const supersededBy = fields.get('superseded_by')
-  if (status?.value === 'superseded' && !supersededBy?.value) report('DOCS-fields', status.line, 'a superseded doc names its successor in `superseded_by`')
-  if (supersededBy?.value && status?.value !== 'superseded') report('DOCS-fields', supersededBy.line, '`superseded_by` is set, so the status is superseded')
+  if (legacy && status?.value === 'superseded' && !supersededBy?.value) report('DOCS-fields', status.line, 'a superseded doc names its successor in `superseded_by`')
+  if (legacy && supersededBy?.value && status?.value !== 'superseded') report('DOCS-fields', supersededBy.line, '`superseded_by` is set, so the status is superseded')
   for (const target of entries(supersededBy?.value ?? '')) {
     if (!DECISION_ID.test(target) && !exists(repo, target)) report('DOCS-scope', supersededBy?.line ?? 1, `superseded_by names a missing path: ${target}`)
   }
@@ -578,7 +559,7 @@ function readDocsConfig({ repo, settings }: Standard, report: (message: string) 
     for (const [key, value] of Object.entries(keys)) {
       const text = Array.isArray(value) ? `[${value.map(String).join(', ')}]` : typeof value === 'string' ? value : ''
       if (!text) report(`${page}: ${key} must be a string or a list of strings`)
-      map.set(key, { value: text, line: 1 })
+      map.set(key, { value: text, line: 1, list: Array.isArray(value) && value.every(item => typeof item === 'string') })
     }
     roots.set(page, map)
   }
@@ -598,13 +579,17 @@ function readDocsConfig({ repo, settings }: Standard, report: (message: string) 
 
 /** The front matter of every covered page (a root page's from the fields file), problems ignored: checkDocsStandard
  * reports those. A page without front matter or a config entry is left out. */
-function coveredFields(std: Standard): { file: string; fields: Map<string, Field> }[] {
+function coveredFields(std: Standard) {
   const { repo, settings } = std
   const { roots } = readDocsConfig(std, () => {})
-  const pages: { file: string; fields: Map<string, Field> }[] = []
+  const pages: { file: string; fields: Map<string, Field>; raw: Map<string, Field>; problems: string[] }[] = []
   for (const file of standardPages(repo, settings)) {
     const fields = fieldPagesOf(settings).includes(file) ? roots.get(file) : frontMatter(readFileSync(path.join(repo, file), 'utf8'), () => {})
-    if (fields) pages.push({ file, fields })
+    if (fields) {
+      const problems: string[] = []
+      const normalized = normalizeFields(fields, settings.types, (line, message) => problems.push(`${file}:${line}: ${message}`))
+      pages.push({ file, fields: normalized, raw: fields, problems })
+    }
   }
   return pages
 }
@@ -612,6 +597,7 @@ function coveredFields(std: Standard): { file: string; fields: Map<string, Field
 /** A covered page as this checker reads its front matter (a root page's from the fields file): the keys the site's
  * Docs section shows, with `describes`, `enforced_by` and `superseded_by` read as lists. */
 export type DocsEntry = {
+  type?: string; lifecycle?: string; decisionStatus?: string
   file: string; title: string; kind: string; status: string; owner: string
   describes: string[]; enforcedBy: string[]; supersededBy: string[]; generatedBy: string
 }
@@ -619,9 +605,11 @@ export type DocsEntry = {
 /** Every covered page with front matter, in path order, read as checkDocsStandard reads it, for the site's Docs
  * section (scripts/brain-site-pages.mjs, issue #292), so a page's badge is the status this checker holds. */
 export function docsInventory(repo: string): DocsEntry[] {
-  return coveredFields(standardOf(repo)).map(({ file, fields }) => {
+  return coveredFields(standardOf(repo)).map(({ file, fields, raw, problems }) => {
+    if (raw !== fields && problems.length) throw new Error(problems.join('\n'))
     const value = (key: string) => fields.get(key)?.value ?? ''
     return {
+      ...(raw !== fields ? { type: value('type'), lifecycle: value('lifecycle'), decisionStatus: raw.get('status')?.value ?? '' } : {}),
       file, title: value('title'), kind: value('kind'), status: value('status'), owner: value('owner'),
       describes: entries(value('describes')), enforcedBy: entries(value('enforced_by')),
       supersededBy: entries(value('superseded_by')), generatedBy: value('generated_by'),
@@ -1653,7 +1641,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin): { pages: nu
     }
     if (status?.value !== 'current') continue
     current.push(file)
-    const reason = (DOC_KINDS as readonly string[]).includes(kind)
+    const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
       ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
     for (const { line, target } of missingPaths(repo, text, pathRootSet)) {
