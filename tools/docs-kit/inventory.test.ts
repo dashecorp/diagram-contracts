@@ -59,6 +59,9 @@ test('absent inventory preserves the legacy findings and report exactly', () => 
     message: "only a guide's or a reference's blocks take a doc: role; this page is a contract" }] })
   f.write(page, header('kind: contract\nstatus: draft') + diagram)
   assert.deepEqual(docsReport(f.root, NO_PLUGIN), { lines: ['DOCS: 0 violation(s) in 1 page(s)'], exitCode: 0 })
+  // Without an inventory nothing runs DOCS-inventory, so it cannot stand as a decision's enforcement.
+  f.write(page, header(['kind: decision', 'status: current', 'enforced_by: [DOCS-inventory]'].join('\n')))
+  assert.match(checkDocsStandard(f.root, NO_PLUGIN).violations[0]?.message ?? '', /no registered rule/)
 })
 
 test('inventory config accepts only a relative repository file path', () => {

@@ -88,7 +88,8 @@ export function standardOf(repo: string, plugin: DocsPlugin = NO_PLUGIN): Standa
   const testFile = `(?:${folderAlternatives(settings.testRoots)})\\/(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]+\\.test\\.(?:ts|mjs)`
   return {
     repo, settings, plugin, checkers,
-    ruleIds: [...new Set([...KIT_RULE_IDS, ...plugin.ruleIds])],
+    // DOCS-inventory names an enforcement only where an inventory is configured; elsewhere nothing would run it.
+    ruleIds: [...new Set([...KIT_RULE_IDS.filter(id => id !== 'DOCS-inventory' || settings.inventory), ...plugin.ruleIds])],
     testReference: new RegExp(`^(${testFile}) > (\\S.*)$`),
     checkerFiles: [new RegExp(`^${testFile}$`), WORKFLOW_FILE, ...plugin.checkerFiles ?? []],
   }
