@@ -4,7 +4,7 @@ kind: guide
 status: draft
 owner: lead
 describes: [apps, demo, scripts, tools]
-updated: moved by hand from code-standards.md, 2026-12-11 (issue #275); the checklist itself dates from 2026-11-27 (owner: "It is important that we generate quality code")
+updated: moved by hand from code-standards.md, 2026-12-11 (issue #275); the checklist itself dates from 2026-11-27 (owner: "It is important that we generate quality code"); "Native in each language" added by hand 2026-12-15 (#342)
 ---
 
 # Review checklist
@@ -29,6 +29,17 @@ so it stays a draft.
 - No `any`, and no `as` except at a boundary the code cannot see past (the database driver's
   rows, a parsed JSON payload), each with a one-line reason.
 - Rejections are values in a union the caller must handle, not thrown strings.
+
+**Native in each language.**
+- Ask of every change: would a senior developer in this language write it this way? Each app follows its
+  language's usual idiom unless a rule here or an ADR says otherwise, and one app's types are not copied into the
+  other: a rule is stated in the domain's words ([engineering approach](engineering-approach.md)).
+- A choice that departs from the usual idiom says why in one line where it is declared, citing the test, scenario or
+  ADR that holds it. In C#, `PlaceOnHoldInput.HoldDays` is a `double?` because the module takes any JSON number (W9,
+  S11), and `PatronType` is an enumeration class, not an enum, so only its named values exist. A wrong reason is a
+  finding, like a missing one.
+- A comment cites the rule, not the other app's file. A C# test may name the Node test it ports (ADR 0008).
+- In C#, a method that returns a `Result<T, TError>` returns its value or its rejection; the result converts it.
 
 **Nothing speculative.**
 - No option, parameter, interface or layer that nothing uses yet. Code for a later phase arrives
