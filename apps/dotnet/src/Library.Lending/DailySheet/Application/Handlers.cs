@@ -6,12 +6,11 @@ using PatronEventFields = Library.Lending.Patron.PatronEventFields;
 
 namespace Library.Lending.DailySheet;
 
-// handlers.ts: the daily sheet follows the patron's events. Each transition is one-way, so a late event
+// The daily sheet follows the patron's events. Each transition is one-way, so a late event
 // updates nothing; the adapter's SQL carries that rule.
 internal static class DailysheetHandlers
 {
-    // The application layer names only its port; the lending root wires the adapter, as Node's
-    // dailysheet/index.ts does.
+    // The application layer names only its port; the lending root wires the adapter.
     public static void Register(Sheet sheet, Bus bus)
     {
         ApplicationPorts ports = new ApplicationPorts(sheet);

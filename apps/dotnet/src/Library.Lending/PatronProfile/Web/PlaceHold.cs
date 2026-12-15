@@ -65,11 +65,11 @@ internal static class PlaceHold
             }
 
             Result<BookId, ValidationError> bookId = BookId.Of(bookText.GetString()!);
-            if (!bookId.IsOk) return Result<PlaceOnHoldInput, ValidationError>.Err(bookId.Error);
+            if (!bookId.IsOk) return bookId.Error;
             // ADR 0003: validate the supplied branch; the use case obtains the copy's branch from lending.
             Result<LibraryBranchId, ValidationError> branch = LibraryBranchId.Of(branchText.GetString()!);
-            if (!branch.IsOk) return Result<PlaceOnHoldInput, ValidationError>.Err(branch.Error);
-            return Result<PlaceOnHoldInput, ValidationError>.Ok(new PlaceOnHoldInput(patronId, bookId.Value, days));
+            if (!branch.IsOk) return branch.Error;
+            return new PlaceOnHoldInput(patronId, bookId.Value, days);
         }
         catch (JsonException)
         {
@@ -83,5 +83,5 @@ internal static class PlaceHold
     }
 
     private static Result<PlaceOnHoldInput, ValidationError> Invalid(string field, string reason) =>
-        Result<PlaceOnHoldInput, ValidationError>.Err(new ValidationError(field, reason));
+        new ValidationError(field, reason);
 }

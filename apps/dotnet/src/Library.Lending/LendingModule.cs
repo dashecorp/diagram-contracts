@@ -7,7 +7,7 @@ using Library.Lending.PatronProfile;
 
 namespace Library.Lending;
 
-// module.ts and index.ts: the manifest, the facade, and one transaction per command.
+// The manifest, the facade, and one transaction per command.
 public sealed record LendingDependencies(
     LendingDatabase Lending,
     Bus Bus,

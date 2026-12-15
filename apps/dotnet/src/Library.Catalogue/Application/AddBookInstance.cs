@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Catalogue;
 
-// add-book-instance.ts, step for step: the copy and the one event that announces it must land together.
+// The copy and the one event that announces it must land together.
 internal static class AddBookInstanceUseCase
 {
     public static Result<BookInstance, AddBookInstanceRejection> Run(
@@ -12,25 +12,25 @@ internal static class AddBookInstanceUseCase
         Result<Isbn, ValidationError> isbn = Isbn.Of(input.Isbn);
         if (!isbn.IsOk)
         {
-            return Result<BookInstance, AddBookInstanceRejection>.Err(new RejectedInput(isbn.Error));
+            return new RejectedInput(isbn.Error);
         }
 
         Result<BookType, ValidationError> bookType = BookType.Of(input.BookType);
         if (!bookType.IsOk)
         {
-            return Result<BookInstance, AddBookInstanceRejection>.Err(new RejectedInput(bookType.Error));
+            return new RejectedInput(bookType.Error);
         }
 
         Result<LibraryBranchId, ValidationError> libraryBranchId = LibraryBranchId.Of(input.LibraryBranchId);
         if (!libraryBranchId.IsOk)
         {
-            return Result<BookInstance, AddBookInstanceRejection>.Err(new RejectedInput(libraryBranchId.Error));
+            return new RejectedInput(libraryBranchId.Error);
         }
 
         Book? book = ports.Books.FindByIsbn(isbn.Value);
         if (book is null)
         {
-            return Result<BookInstance, AddBookInstanceRejection>.Err(new UnknownIsbn(isbn.Value.Value));
+            return new UnknownIsbn(isbn.Value.Value);
         }
 
         BookId id = Results.ValueOrThrow(BookId.Of(ports.Ids.Next()));
@@ -53,6 +53,6 @@ internal static class AddBookInstanceUseCase
             eventId,
             null));
 
-        return Result<BookInstance, AddBookInstanceRejection>.Ok(instance);
+        return instance;
     }
 }

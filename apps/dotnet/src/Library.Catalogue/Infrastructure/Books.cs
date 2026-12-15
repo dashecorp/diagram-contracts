@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Catalogue;
 
-// books.ts: the adapter reads and writes only catalogue's own tables through the owner's capability.
+// The adapter reads and writes only catalogue's own tables through the owner's capability.
 // Stored values pass their own domain checks on the way out, so corrupt data throws rather than leaks.
 internal sealed class BooksAdapter : Books
 {

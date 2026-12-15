@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Lending.Patron;
 
-// handlers.ts: the patron's one subscription. A duplicate-hold notice makes the second patron's hold
+// The patron's one subscription. A duplicate-hold notice makes the second patron's hold
 // fail in compensation, so the second patron is notified with BookHoldCanceled.
 internal static class PatronHandlers
 {

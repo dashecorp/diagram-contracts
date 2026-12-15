@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Catalogue;
 
-// database.ts: the module's one factory opens its SQLite file, creates its three tables, prepares the
+// The module's one factory opens its SQLite file, creates its three tables, prepares the
 // outbox statements and builds the ports. Only this file touches the database handle.
 public sealed class CatalogueDatabase : IDisposable
 {

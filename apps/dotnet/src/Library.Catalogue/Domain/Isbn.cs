@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Catalogue;
 
-// The brand from the Node port's isbn.ts: an ISBN-like string that only Of can make, after validation.
+// An ISBN-like string that only Of can make, after validation.
 public sealed record Isbn
 {
     private Isbn(string value)
@@ -16,12 +16,11 @@ public sealed record Isbn
     {
         if (!IsValid(input))
         {
-            return Result<Isbn, ValidationError>.Err(
-                new ValidationError("isbn", "ISBN must be nine digits followed by a digit or X"));
+            return new ValidationError("isbn", "ISBN must be nine digits followed by a digit or X");
         }
 
         // The value is branded only after the input has been validated.
-        return Result<Isbn, ValidationError>.Ok(new Isbn(input));
+        return new Isbn(input);
     }
 
     public override string ToString() => Value;

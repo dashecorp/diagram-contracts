@@ -11,8 +11,7 @@ public sealed record OutboxStatements(
 
 public sealed record ReceiptStatements(Statement Has, Statement Insert);
 
-// The SQLite adapters of the ports, over the Statement port, ported from the Node port's
-// statement-stores.ts. The factory of each module prepares the statements.
+// The SQLite adapters of the ports, over the Statement port. The factory of each module prepares the statements.
 public static class StatementStores
 {
     public static OutboxStore CreateStatementOutbox(

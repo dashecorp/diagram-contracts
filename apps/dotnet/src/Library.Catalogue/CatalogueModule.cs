@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Catalogue;
 
-// module.ts and index.ts: the manifest publishes catalogue's one event and handles nothing; the facade
+// The manifest publishes catalogue's one event and handles nothing; the facade
 // opens one transaction per command and names the bus publisher the manifest allows.
 public sealed record CatalogueDependencies(
     CatalogueDatabase Catalogue,

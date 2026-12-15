@@ -3,14 +3,14 @@ using Library.Commons;
 
 namespace Library.Lending.Patron;
 
-// place-on-hold.ts: take the correlation id, validate the end, find the patron and an available copy,
+// Take the correlation id, validate the end, find the patron and an available copy,
 // apply the patron's policies, then store and announce. A rejection that names the copy publishes
 // BookHoldFailed.
 internal static class PlaceOnHoldUseCase
 {
     private const long Day = 86_400_000;
 
-    // Node's MAXIMUM_HOLD_DAYS: without a bound a request for millions of days makes Till an unsafe
+    // Without a bound a request for millions of days makes Till an unsafe
     // integer that every later read of the patron refuses (J07-3 review R1).
     private const int MaximumHoldDays = 365;
 
@@ -18,7 +18,7 @@ internal static class PlaceOnHoldUseCase
         PlaceOnHoldInput input,
         ApplicationPorts ports)
     {
-        // Node takes the command's correlation id before it validates anything (place-on-hold.ts:47).
+        // Take the correlation id before validating anything, in the same order as the Node app.
         string correlationId = ports.Ids.Next();
         if (input.HoldDays is double holdDays && !IsWholeNumberOfDays(holdDays))
         {
@@ -28,8 +28,7 @@ internal static class PlaceOnHoldUseCase
         LendingPatron? patron = ports.Patrons.Find(input.PatronId);
         if (patron is null)
         {
-            return Result<BookPlacedOnHold, PlaceOnHoldRejection>.Err(
-                new HoldRejection("patron not found"));
+            return new HoldRejection("patron not found");
         }
 
         BookForHold? book = ports.FindAvailableBook(input.BookId);
@@ -43,11 +42,10 @@ internal static class PlaceOnHoldUseCase
                     null,
                     "book is not available"),
                 correlationId);
-            return Result<BookPlacedOnHold, PlaceOnHoldRejection>.Err(
-                new HoldRejection("book is not available"));
+            return new HoldRejection("book is not available");
         }
 
-        // Node computes the end after the book check (place-on-hold.ts:81-84).
+        // Compute the end after the book check, in the same order as the Node app.
         long? till = null;
         if (input.HoldDays is double days)
         {
@@ -71,7 +69,7 @@ internal static class PlaceOnHoldUseCase
                     book.LibraryBranchId,
                     placed.Error.Reason),
                 correlationId);
-            return Result<BookPlacedOnHold, PlaceOnHoldRejection>.Err(placed.Error);
+            return placed.Error;
         }
 
         HoldPlacement placement = placed.Value;
@@ -82,15 +80,14 @@ internal static class PlaceOnHoldUseCase
             PatronPublish.MaximumNumberOfHoldsReached(ports, maximum, correlationId);
         }
 
-        return Result<BookPlacedOnHold, PlaceOnHoldRejection>.Ok(placement.BookPlacedOnHold);
+        return placement.BookPlacedOnHold;
     }
 
     private static Result<BookPlacedOnHold, PlaceOnHoldRejection> Rejected()
     {
-        return Result<BookPlacedOnHold, PlaceOnHoldRejection>.Err(
-            new RejectedHoldInput(new ValidationError(
+        return new RejectedHoldInput(new ValidationError(
                 "holdDays",
-                "holdDays must be a whole number from 1 to " + MaximumHoldDays.ToString(CultureInfo.InvariantCulture))));
+                "holdDays must be a whole number from 1 to " + MaximumHoldDays.ToString(CultureInfo.InvariantCulture)));
     }
 
     private static bool IsWholeNumberOfDays(double value)

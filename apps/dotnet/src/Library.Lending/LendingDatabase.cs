@@ -2,7 +2,7 @@ using Library.Commons;
 
 namespace Library.Lending;
 
-// database.ts: the module's one factory opens its SQLite file, creates its nine tables, prepares the
+// The module's one factory opens its SQLite file, creates its nine tables, prepares the
 // outbox and receipt statements and builds the ports. Only this file touches the database handle.
 public sealed class LendingDatabase : IDisposable
 {

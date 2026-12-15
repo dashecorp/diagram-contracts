@@ -4,7 +4,7 @@ using Library.Commons;
 
 namespace Library.Lending.Patron;
 
-// patron.ts: the patron aggregate, PatronType, Hold, and the hold policies.
+// The patron aggregate, PatronType, Hold, and the hold policies.
 public sealed record PatronType
 {
     private PatronType(string value)
@@ -20,10 +20,9 @@ public sealed record PatronType
 
     public static Result<PatronType, ValidationError> Of(string input)
     {
-        if (input == Regular.Value) return Result<PatronType, ValidationError>.Ok(Regular);
-        if (input == Researcher.Value) return Result<PatronType, ValidationError>.Ok(Researcher);
-        return Result<PatronType, ValidationError>.Err(
-            new ValidationError("patronType", "patron type must be Regular or Researcher"));
+        if (input == Regular.Value) return Regular;
+        if (input == Researcher.Value) return Researcher;
+        return new ValidationError("patronType", "patron type must be Regular or Researcher");
     }
 
     public override string ToString() => Value;
@@ -59,8 +58,8 @@ internal sealed record LendingPatron(
             0);
     }
 
-    // S-3 first, then the four policies in Node's order: restricted, overdue, maximum,
-    // open ended (patron.ts:131-143).
+    // S-3 first, then the four policies in the order both apps share, so both report the same
+    // first rejection: restricted, overdue, maximum, open ended.
     public static Result<HoldPlacement, HoldRejection> PlaceOnHold(
         LendingPatron patron,
         BookForHold book,
@@ -68,8 +67,7 @@ internal sealed record LendingPatron(
     {
         if (ContainsBook(patron.Holds, book.BookId))
         {
-            return Result<HoldPlacement, HoldRejection>.Err(
-                new HoldRejection("patron already holds this book"));
+            return new HoldRejection("patron already holds this book");
         }
 
         string?[] rejections = new string?[]
@@ -83,7 +81,7 @@ internal sealed record LendingPatron(
         {
             if (rejection is not null)
             {
-                return Result<HoldPlacement, HoldRejection>.Err(new HoldRejection(rejection));
+                return new HoldRejection(rejection);
             }
         }
 
@@ -100,7 +98,7 @@ internal sealed record LendingPatron(
             patron.PatronType == PatronType.Regular && holds.Count == MaximumHolds
                 ? new MaximumNumberOfHoldsReached(patron.PatronId, MaximumHolds)
                 : null;
-        return Result<HoldPlacement, HoldRejection>.Ok(new HoldPlacement(updated, placed, maximum));
+        return new HoldPlacement(updated, placed, maximum);
     }
 
     // S19: the duplicate-hold compensation removes only the second patron's hold, and only if present.
@@ -182,7 +180,7 @@ internal sealed record LendingPatron(
     }
 }
 
-// patron.ts declares HoldRejection in the domain, and the domain's policies return it.
+// The rejections live in the domain, because the domain's policies return them.
 public abstract record PlaceOnHoldRejection
 {
     private protected PlaceOnHoldRejection()
