@@ -4,12 +4,12 @@ kind: reference
 status: draft
 owner: lead
 describes: [tools/verify, .github/workflows/ci.yml]
-updated: updated by hand, 2026-11-28 (after J06, #28, and CI, #32)
+updated: updated by hand, 2026-12-15 (#342: two principles and what the contracts do not check); before that 2026-11-28 (after J06, #28, and CI, #32)
 ---
 
 # Engineering approach
 
-Seven principles shape this repo. For each one, the table says what it means here, what holds the
+Nine principles shape this repo. For each one, the table says what it means here, what holds the
 code to it, and where to check. A **gate** is a check that fails the build. **Review** is a second
 model or a person reading the diff. A principle that only review holds is weaker, and the table
 says which is which. Words such as *outbox* and *receipt* are explained in
@@ -24,6 +24,8 @@ says which is which. Words such as *outbox* and *receipt* are explained in
 | **Independent verification** | The model that writes the code cannot change the checks it runs. A patch that touches the gates, the contracts or a ported test's expected values needs the owner's approval. A second model reviews every patch; only the owner merges | The worker VM's boundary and the protected paths in [ADR 0005](adr/0005-ai-worker-under-review.md) | [Worker boundary](experiments/worker.md#boundary), [review findings](reviews/README.md) |
 | **Evidence over memory** | Decisions, findings and costs are written where the next reader, person or model, finds them | Review findings per job, the job ledger, the decisions log | [Decisions](decisions-log.md), [ledger](experiments/worker.md#job-ledger) |
 | **Pragmatic complexity** | No runtime packages. Events go through an in-process bus and an outbox in each module's own database, with no broker | G1 fails a bare package import; [ADR 0002](adr/0002-zero-third-party-dependencies.md); review | [Plan](00-plan.md#phases): PostgreSQL only in P7 |
+| **Contracts in domain terms** | The scenario table, the flow diagrams and every brief state a rule in the domain's words ("a hold is 1 to 365 whole days"), not in one app's types. Each app chooses its own types for the rule | Review, with the [review checklist](review-checklist.md#what-every-review-checks) | [#342](https://github.com/dashecorp/diagram-contracts/issues/342) |
+| **Each app from the contracts** | A second app is built from the diagrams, the scenario table and the tests written first, not from the first app's source; its brief names no file of the other app. The C# port did not: its brief gave every type, member, step order and message of the Node code (P9-5), and its code read like TypeScript until pull requests #341 and #344 | The brief, then review | [Worker records](experiments/worker-records.md#summary-per-phase) |
 
 ## Intended, extracted, observed
 
@@ -63,6 +65,14 @@ decision D8). Failure events the original never publishes are a finding to fix, 
 - A database per module gives up foreign keys across modules. Data crosses a boundary only as
   events, and each module keeps its own copy of what it needs.
 - One deployable means one release: the modules ship together, by design.
+
+## What the contracts do not check
+
+The gates hold structure and messages: which module, layer and component may use which, who publishes and handles
+each event, who owns each table, and the calls and deliveries of each pilot flow. They do not judge whether code is
+natural in its language, whether a name or a comment is right, performance, or behaviour under real concurrency: the
+flow tests are deterministic (the duplicate-hold flow pauses the dispatcher instead of racing). Review holds those,
+with the [review checklist](review-checklist.md).
 
 ## Not built here
 
