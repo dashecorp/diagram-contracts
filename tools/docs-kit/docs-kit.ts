@@ -11,6 +11,8 @@
 //                                the Python runner's report, which vouches only for Python tests (and --junit only for Node's)
 //   write                        pages the plugin writes whole, then stale generated blocks, written again (a block of
 //                                standard.generatedCommands from its command, run by the guide runner's runCommand)
+//   coverage [--check]           pages held by CI, decisions enforced and active pages no check holds (coverage.ts);
+//                                with standard.coverage, writes the figure's generated block, or with --check compares it
 //   lock print|check|write       the kit's lock and manifest (lock.ts); reads no config and loads no plugin
 //   lock check --vendored        the same check for a vendored copy, which also fails a lock without a commit
 //
@@ -26,6 +28,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { CONFIG_FILE, entryKind, kitConfig, standardSettingsOf } from './config.ts'
+import { coverageReport } from './coverage.ts'
 import { decisionsCheck } from './decisions.ts'
 import { diagramsCheck, UNRECOGNIZED_CONTRACT, type ContractReader } from './diagrams.ts'
 import { runDocsCheck, type DocsCheck } from './docs-check.ts'
@@ -39,12 +42,12 @@ import { linksCheck } from './links.ts'
 import { KIT_NAME, KIT_VERSION, lockPrint, lockReport, lockWrite } from './lock.ts'
 import { NO_PLUGIN, type DocsPlugin } from './plugin.ts'
 import { eventReport } from './scope.ts'
-import { docsReport, packageScripts, runPlan, singleOption, writeWholePages } from './standard.ts'
+import { coverageText, docsCoverage, docsReport, packageScripts, runPlan, singleOption, writeWholePages } from './standard.ts'
 
 const KIT = import.meta.dirname
 const USAGE = [
   'Usage: node <kit>/docs-kit.ts <command>, from the repository root',
-  '  --version | check | report | write | fix --to v0.2 [--write] | scope --event <file> | evidence --junit <file> [--junit <file> | --junit-python <file> ...] | lock print|check [--vendored]|write',
+  '  --version | check | report | write | coverage [--check] | fix --to v0.2 [--write] | scope --event <file> | evidence --junit <file> [--junit <file> | --junit-python <file> ...] | lock print|check [--vendored]|write',
   '  with standard.inventory: check [--junit <file> | --junit-python <file> ...]',
 ].join('\n')
 
@@ -116,7 +119,9 @@ const readerOf = (plugin: DocsPlugin): ContractReader => plugin.contractReader ?
 /** `report`: the six always-on checks in the order ci.yml ran them as separate steps, each with its own lines. Each is
  * report-only; the command fails (exit 1) only when a check's page set matches no page. */
 function report(repo: string, plugin: DocsPlugin): number {
-  const commands = new Set(Object.keys(kitConfig(repo).standard?.generatedCommands ?? {}))
+  const standard = kitConfig(repo).standard
+  // A coverage block is known here as a command's block is: the judging check and `coverage --check` compare it.
+  const commands = new Set([...Object.keys(standard?.generatedCommands ?? {}), ...(standard?.coverage === undefined ? [] : [standard.coverage])])
   const checks: DocsCheck[] = [frontmatterCheck, linksCheck, decisionsCheck, generatedBlocksCheck(plugin.generated.source, commands),
     freshnessCheck(readerOf(plugin)), diagramsCheck(readerOf(plugin))]
   let failed = 0
@@ -148,6 +153,9 @@ async function write(repo: string, plugin: DocsPlugin): Promise<number> {
       generators.set(name, () => output)
     }
   }
+  // Issue #359: the coverage block is written with the others, from the counts the judging check gives now.
+  const coverage = settings.coverage
+  if (coverage !== undefined && !generators.has(coverage)) generators.set(coverage, () => coverageText(docsCoverage(repo, plugin)))
   process.exitCode = 0
   runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, generatedBlocksCheck({ ...plugin.generated.source, generators }, failed), ['--write'])
   return failed.size ? 1 : Number(process.exitCode ?? 0)
@@ -165,7 +173,7 @@ export async function main(args: readonly string[]): Promise<number> {
     console.log(`${KIT_NAME} ${KIT_VERSION}`)
     return 0
   }
-  const known = ['check', 'report', 'write', 'scope', 'evidence', 'lock', 'fix']
+  const known = ['check', 'report', 'write', 'scope', 'evidence', 'lock', 'fix', 'coverage']
   if (!known.includes(command)) {
     console.log(USAGE)
     return 2
@@ -190,6 +198,10 @@ export async function main(args: readonly string[]): Promise<number> {
     return print(lockReport(KIT, vendored))
   }
   if ((command === 'report' || command === 'write') && rest.length) {
+    console.log(USAGE)
+    return 2
+  }
+  if (command === 'coverage' && rest.length && (rest.length > 1 || rest[0] !== '--check')) {
     console.log(USAGE)
     return 2
   }
@@ -223,6 +235,13 @@ export async function main(args: readonly string[]): Promise<number> {
     for (const problem of problems) console.log(problem)
     const result = print(docsReport(repo, plugin, outcomes))
     return problems.length ? 1 : result
+  }
+  if (command === 'coverage') {
+    if (rest.length && standardSettingsOf(repo).coverage === undefined) {
+      console.log(`${CONFIG_FILE}: coverage --check compares the block that standard.coverage names; this config names none`)
+      return 2
+    }
+    return print(coverageReport(repo, plugin, rest.length > 0))
   }
   if (command === 'report') return report(repo, plugin)
   if (command === 'write') return await write(repo, plugin)

@@ -28,6 +28,9 @@ export type StandardSettings = {
   types?: string[]
   inventory?: string
   rulings?: string
+  /** Issue #359: the name of the generated block that holds the coverage figure, `<!-- generated:<name> -->`. Optional;
+   * without it no block holds the figure and the `coverage` command only prints it. */
+  coverage?: string
   /** The JSON file that holds the root pages' fields (`pages`) and the generators map (`generators`). */
   fields: string
   /** Pages at the root that GitHub shows every visitor: their fields live in `fields`, not in front matter. Each one
@@ -84,7 +87,7 @@ export const INTERPRETER_FLAGS: readonly string[] = ['-I', '-B']
 
 /** The keys of `standard` a config may leave out (kit 0.1.1 part 1, issue #312; part 2, issue #315): every other key is
  * required. */
-export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types', 'inventory', 'rulings']
+export const OPTIONAL_STANDARD_KEYS: readonly string[] = ['nestedPages', 'pythonTests', 'interpreters', 'generatedCommands', 'types', 'inventory', 'rulings', 'coverage']
 
 /** The pages whose fields live in the fields file, not in front matter: the root pages, then the nested pages. */
 export const fieldPagesOf = (settings: Pick<StandardSettings, 'rootPages' | 'nestedPages'>): string[] =>
@@ -250,6 +253,16 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
   if ('pythonTests' in given) settings.pythonTests = pythonTests(given.pythonTests)
   if (interpreters) settings.interpreters = interpreters
   if ('generatedCommands' in given) settings.generatedCommands = generatedCommands(given.generatedCommands)
+  if ('coverage' in given) {
+    const name = given.coverage
+    if (typeof name !== 'string' || !COMMAND_NAME.test(name)) {
+      throw new Error(`${CONFIG_FILE}: standard.coverage must be a block name of letters, digits, ., _ and -`)
+    }
+    if (settings.generatedCommands && Object.hasOwn(settings.generatedCommands, name)) {
+      throw new Error(`${CONFIG_FILE}: standard.coverage and standard.generatedCommands both name ${name}; one name runs one generator`)
+    }
+    settings.coverage = name
+  }
   return settings
 }
 
