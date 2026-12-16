@@ -128,7 +128,7 @@ when available. A page earns `verified` only when it has claims, they all pass a
 
 ```text
 DOCS coverage: 41 of 76 page(s) held by CI
-DOCS coverage: 9 of 12 decision(s) enforced
+DOCS coverage: 9 of 12 decision record(s) enforced
 DOCS coverage: 3 active page(s) that no check holds
 DOCS coverage: 0 problem(s)
 ```
@@ -137,8 +137,10 @@ The counts come from the loop of `check` itself, so the figure cannot disagree w
 
 - A page is every page the standard covers (the page set, the root pages and the nested pages).
 - A page is held when it is current (v0.2: `active`), its kind has a check, and `DOCS-current` finds nothing on it.
-- A decision is a page of kind `decision` (v0.2: `type: adr`) in any status. It is enforced when it is current and
-  `DOCS-current` finds nothing on it, so its `enforced_by` names a rule CI fails on or a named test.
+- A decision record is a page of kind `decision` (v0.2: `type: adr`) that can be in force: its status is `draft` or
+  `current` (v0.2: lifecycle `draft` or `active`). A superseded or historical one (v0.2: `archived`) is not counted.
+  It is enforced when it is current and `DOCS-current` finds nothing on it, so its `enforced_by` names a rule CI fails
+  on or a named test. The rows of a decisions log are not decision records and are not counted.
 - An active page that no check holds is a page on the `DOCS unheld` list of `check`.
 
 To show the figure on a page, set `standard.coverage` to a block name and put the block on a covered page, such as
@@ -146,12 +148,13 @@ the README:
 
 ```markdown
 <!-- generated:docs-coverage -->
-CI holds 41 of 76 pages and enforces 9 of 12 decisions; 3 active pages have no check.
+CI holds 41 of 76 pages and enforces 9 of 12 decision records; 3 active pages have no check.
 <!-- /generated:docs-coverage -->
 ```
 
 `coverage` writes the block, and so does `write`. The block cannot drift: `check` fails a stale one with
-`DOCS-blocks`, and `coverage --check` fails when a block is stale, is not closed, or is on no page. The text has no
+`DOCS-blocks`, and `coverage --check` fails when a block is stale, is not closed, or is on no page. A block on a
+Markdown file the standard does not cover is compared by no check, so both fail it too: put the block on a covered page. The text has no
 date and no commit, so it changes only when what CI holds changes. With an inventory, the block needs a `generated`
 claim like any other block. Run `coverage --check` beside `check`, before any step that runs repository code.
 
@@ -176,8 +179,8 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code | 1 when a block problem is left or a command is refused or fails |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
 | `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker on a live page and the plugin's proven tests passed in the JUnit reports given. Use `--junit` for Node tests and `--junit-python` for the Python tests `pythonTests` allows (Markers, below). With `standard.inventory`, also every claim that plain `check` reports as `pending` | 1 on any problem, a case on the wrong side, or an empty report |
-| `coverage` | prints the pages held by CI out of all pages under the standard, the decisions enforced out of all decision records, and the active pages no check holds (Coverage, below); with `standard.coverage`, writes the figure into its generated block | 1 when the configured block is on no page or is not closed |
-| `coverage --check` | the same counts, and compares the block with them; writes nothing | 1 when a block is stale, missing or not closed; 2 without `standard.coverage` |
+| `coverage` | prints the pages held by CI out of all pages under the standard, the decision records enforced out of all that can be in force, and the active pages no check holds (Coverage, below); with `standard.coverage`, writes the figure into its generated block | 1 when the configured block is on no page, is not closed, or stands on a page the standard does not cover |
+| `coverage --check` | the same counts, and compares the block with them; writes nothing | 1 when a block is stale, missing, not closed or on a page the standard does not cover; 2 without `standard.coverage` |
 
 Each command prints `docs-kit 0.2.0-pre <command>` first and ends with a count line. Exit 2 is misuse: unknown
 arguments, no config file, or a config or plugin the kit refuses (the message goes to stderr).

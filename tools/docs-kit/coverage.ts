@@ -1,7 +1,7 @@
 // Issue #359 (owner decision, 2026-12-16): the `coverage` command. It prints how much of a repository's docs CI
-// holds: the pages held out of all pages under the standard, the decisions enforced out of all decision records, and
-// the active pages that no check holds. The counts come from the judging check's own loop (standard.ts, docsCoverage),
-// so the figure cannot disagree with `check`. With `standard.coverage` naming a generated block, the command writes
+// holds: the pages held out of all pages under the standard, the decision records enforced out of all that can be in
+// force (D94), and the active pages that no check holds. The counts come from the judging check's own loop
+// (standard.ts, docsCoverage), so the figure cannot disagree with `check`. With `standard.coverage` naming a generated block, the command writes
 // the figure into every `<!-- generated:<name> -->` block of the covered pages, and `coverage --check` fails when a
 // block differs or no page holds one. Plain Node, no package (ADR 0002).
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -11,17 +11,18 @@ import { standardSettingsOf } from './config.ts'
 import { logSafe } from './decisions-ledger.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
 import type { DocsPlugin } from './plugin.ts'
-import { coverageText, docsCoverage, standardPages } from './standard.ts'
+import { coverageText, docsCoverage, standardPages, strayCoverageBlocks, strayCoverageMessage } from './standard.ts'
 
 /** What `coverage` prints and its exit code. Without `check` it writes each stale coverage block again; with it, it
  * writes nothing and counts each stale block as a problem. A configured block that no page holds, or one that is not
- * closed, is a problem either way: nothing would show the figure. */
+ * closed, is a problem either way: nothing would show the figure. So is a block on a page the standard does not
+ * cover, which no check compares. */
 export function coverageReport(repo: string, plugin: DocsPlugin, check: boolean): { lines: string[]; exitCode: number } {
   const settings = standardSettingsOf(repo)
   const coverage = docsCoverage(repo, plugin)
   const lines = [
     `DOCS coverage: ${coverage.held} of ${coverage.pages} page(s) held by CI`,
-    `DOCS coverage: ${coverage.enforced} of ${coverage.decisions} decision(s) enforced`,
+    `DOCS coverage: ${coverage.enforced} of ${coverage.decisions} decision record(s) enforced`,
     `DOCS coverage: ${coverage.unheld} active page(s) that no check holds`,
   ]
   const name = settings.coverage
@@ -57,6 +58,11 @@ export function coverageReport(repo: string, plugin: DocsPlugin, check: boolean)
       }
       writeFileSync(file, pageLines.join('\n'))
       lines.push(`DOCS coverage: wrote ${logSafe(page)}`)
+    }
+    // A block on a page the standard does not cover is never compared, so it is a problem here as in `check`.
+    for (const { file, line } of strayCoverageBlocks(repo, settings)) {
+      problems += 1
+      lines.push(`DOCS ${logSafe(file)}:${line}: ${strayCoverageMessage(name)}`)
     }
     if (!blocks) {
       problems += 1

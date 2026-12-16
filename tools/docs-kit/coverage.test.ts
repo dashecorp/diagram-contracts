@@ -12,7 +12,7 @@ import { NO_PLUGIN } from './plugin.ts'
 import { checkDocsStandard, coverageText, docsCoverage } from './standard.ts'
 
 const BLOCK = 'docs-coverage'
-const FIGURE = 'CI holds 1 of 5 pages and enforces 1 of 2 decisions; 1 active page has no check.'
+const FIGURE = 'CI holds 1 of 5 pages and enforces 1 of 2 decision records; 1 active page has no check.'
 const settings = { fields: 'fields.json', rootPages: [], workflow: '.github/workflows/test.yml', pathRoots: ['docs'],
   testRoots: ['tests'], run: [], guideRunner: 'tests/guides.test.ts' }
 const page = (fields: string, body = '') => ['---', 'title: Page', 'owner: team', fields, '---', '# Page', '', body].join('\n')
@@ -22,7 +22,8 @@ const index = 'docs/index.md'
 const roots: string[] = []
 after(() => { for (const root of roots) rmSync(root, { force: true, recursive: true }) })
 
-/** Five pages: an enforced decision, a draft decision, an active record no check holds, and two drafts. */
+/** Five pages: an enforced decision, a draft decision, an active record no check holds, and two drafts. The page set
+ * is `docs/*.md`, so a file elsewhere is not covered. */
 function fixture(extras: object = { coverage: BLOCK }) {
   const root = mkdtempSync(path.join(tmpdir(), 'kit-coverage-'))
   roots.push(root)
@@ -58,7 +59,50 @@ test('#359: the counts are the judging check\'s own: held pages, enforced decisi
   f.write('docs/adr-2.md', page('type: adr\nlifecycle: active\nstatus: accepted\nenforced_by: [DOCS-fields]'))
   assert.deepEqual(docsCoverage(f.root, NO_PLUGIN), { pages: 5, held: 2, decisions: 2, enforced: 2, unheld: 0 + 1 })
   assert.equal(coverageText({ pages: 1, held: 1, decisions: 1, enforced: 0, unheld: 2 }),
-    'CI holds 1 of 1 page and enforces 0 of 1 decision; 2 active pages have no check.')
+    'CI holds 1 of 1 page and enforces 0 of 1 decision record; 2 active pages have no check.')
+})
+
+test('#359 D94: only a decision record that can be in force counts: superseded, historical and archived ones do not', () => {
+  const f = fixture()
+  const others = () => checkDocsStandard(f.root, NO_PLUGIN).violations.filter(v => v.rule !== 'DOCS-blocks')
+  f.write('docs/adr-3.md', page('kind: decision\nstatus: superseded\nsuperseded_by: docs/adr-1.md'))
+  f.write('docs/adr-4.md', page('kind: decision\nstatus: historical'))
+  f.write('docs/adr-5.md', page('type: adr\nlifecycle: archived\nstatus: superseded\nsuperseded_by: docs/adr-1.md'))
+  f.write('docs/adr-6.md', page('type: adr\nlifecycle: archived\nstatus: accepted'))
+  assert.deepEqual(others(), [])
+  assert.deepEqual(docsCoverage(f.root, NO_PLUGIN), { pages: 9, held: 1, decisions: 2, enforced: 1, unheld: 1 })
+  // A draft can still come into force, in either vocabulary, so it counts, as neither held nor enforced.
+  f.write('docs/adr-7.md', page('type: adr\nlifecycle: draft\nstatus: proposed'))
+  assert.deepEqual(others(), [])
+  assert.deepEqual(docsCoverage(f.root, NO_PLUGIN), { pages: 10, held: 1, decisions: 3, enforced: 1, unheld: 1 })
+  // The figure follows: superseding the enforced decision takes it out of both counts.
+  f.write('docs/adr-1.md', page('kind: decision\nstatus: superseded\nsuperseded_by: docs/adr-2.md'))
+  assert.deepEqual(docsCoverage(f.root, NO_PLUGIN), { pages: 10, held: 0, decisions: 2, enforced: 0, unheld: 1 })
+})
+
+test('#359: a coverage block on a Markdown file the standard does not cover fails check and coverage --check', () => {
+  const f = fixture()
+  mkdirSync(path.join(f.root, 'notes'))
+  f.write('notes/site.md', '# Site\n\n' + block(FIGURE))
+  f.write('notes/open.md', '# Open\n\n<!-- generated:docs-coverage -->\n')
+  // A marker inside a fence is an example, not a block, and a block of another name is not this check's.
+  f.write('notes/howto.md', '# How\n\n```markdown\n' + block(FIGURE) + '```\n')
+  f.write('notes/other.md', '# Other\n\n' + block('text', 'other-block'))
+  const stray = f.blocks()
+  assert.deepEqual(stray.map(v => v.file + ':' + v.line), ['notes/open.md:3', 'notes/site.md:3'])
+  assert.match(stray[0]?.message ?? '', /"docs-coverage" stands on a page the standard does not cover, where no check compares it/)
+  const checked = f.cli('coverage', '--check')
+  assert.equal(checked.status, 1)
+  assert.match(checked.stdout, /DOCS notes\/open\.md:3: the generated block "docs-coverage" stands on a page the standard does not cover/)
+  assert.match(checked.stdout, /DOCS notes\/site\.md:3: the generated block/)
+  assert.match(checked.stdout, /DOCS coverage: 2 problem\(s\)\n$/)
+  const before = f.read('notes/site.md')
+  assert.equal(coverageReport(f.root, NO_PLUGIN, false).exitCode, 1)
+  assert.equal(f.read('notes/site.md'), before)
+  // Without standard.coverage no other file is read for it.
+  f.config({})
+  f.write(index, page('kind: working-paper\nstatus: draft'))
+  assert.deepEqual(f.blocks(), [])
 })
 
 test('#359: without standard.coverage the command only prints, --check is misuse, and other arguments are refused', () => {
@@ -68,7 +112,7 @@ test('#359: without standard.coverage the command only prints, --check is misuse
   assert.equal(printed.status, 0, printed.stdout + printed.stderr)
   assert.deepEqual(printed.stdout.trimEnd().split('\n').slice(1), [
     'DOCS coverage: 1 of 5 page(s) held by CI',
-    'DOCS coverage: 1 of 2 decision(s) enforced',
+    'DOCS coverage: 1 of 2 decision record(s) enforced',
     'DOCS coverage: 1 active page(s) that no check holds',
     'DOCS coverage: 0 problem(s)',
   ])
@@ -100,7 +144,7 @@ test('#359: a stale coverage block fails check and coverage --check, and coverag
   const written = f.cli('coverage')
   assert.equal(written.status, 0, written.stdout + written.stderr)
   assert.match(written.stdout, /DOCS coverage: wrote docs\/index\.md/)
-  assert.equal(f.read(index), before.replace(FIGURE, 'CI holds 2 of 5 pages and enforces 2 of 2 decisions; 1 active page has no check.'))
+  assert.equal(f.read(index), before.replace(FIGURE, 'CI holds 2 of 5 pages and enforces 2 of 2 decision records; 1 active page has no check.'))
   assert.deepEqual(f.blocks(), [])
   assert.equal(f.cli('coverage', '--check').status, 0)
   // Writing twice changes nothing, and a hand edit of the figure is stale again.

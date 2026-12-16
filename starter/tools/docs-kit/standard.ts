@@ -11,7 +11,7 @@ import path, { posix } from 'node:path'
 import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
-import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type Interpreters,
+import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, pagesOf, readJsonFile, standardSettingsOf, type Interpreters,
   type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER, logSafe } from './decisions-ledger.ts'
 import { pageDiagrams } from './diagrams.ts'
@@ -1563,7 +1563,9 @@ export function writeWholePages(repo: string, plugin: DocsPlugin): string[] {
 
 /** Issue #359: what the `coverage` command counts. The judging loop tallies it while it judges, so the figure and the
  * check have one source: `held` is a current page whose kind has a check and on which DOCS-current finds nothing,
- * `enforced` a current decision on which DOCS-current finds nothing, `unheld` the length of the M2 list. */
+ * `decisions` a decision record that can be in force (D94: its status, as the kit reads it, is draft or current, so a
+ * superseded or historical one, v0.2 `archived`, is left out), `enforced` a current decision on which DOCS-current
+ * finds nothing, `unheld` the length of the M2 list. */
 export type DocsCoverage = { pages: number; held: number; decisions: number; enforced: number; unheld: number }
 
 const counted = (count: number, one: string, many = one + 's') => `${count} ${count === 1 ? one : many}`
@@ -1571,7 +1573,7 @@ const counted = (count: number, one: string, many = one + 's') => `${count} ${co
 /** The text of a coverage block (`standard.coverage`): one line, with no date and no commit, so only a change in
  * what CI holds makes it stale. */
 export function coverageText({ pages, held, decisions, enforced, unheld }: DocsCoverage): string {
-  return `CI holds ${held} of ${counted(pages, 'page')} and enforces ${enforced} of ${counted(decisions, 'decision')}; ` +
+  return `CI holds ${held} of ${counted(pages, 'page')} and enforces ${enforced} of ${counted(decisions, 'decision record')}; ` +
     `${counted(unheld, 'active page has', 'active pages have')} no check.`
 }
 
@@ -1582,6 +1584,28 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
   const { coverage: _, ...judged } = judge(repo, plugin, outcomes)
   return judged
 }
+
+/** Issue #359: every coverage block (`standard.coverage`) on a Markdown file of the repository that the standard does
+ * not cover, by its opening marker. No check compares such a block, so a figure there could be written by hand: it
+ * fails. Without `standard.coverage`, none. */
+export function strayCoverageBlocks(repo: string, settings: StandardSettings = standardSettingsOf(repo)): { file: string; line: number }[] {
+  const name = settings.coverage
+  if (name === undefined) return []
+  const covered = new Set(standardPages(repo, settings))
+  const stray: { file: string; line: number }[] = []
+  const source = { generators: new Map<string, (repo: string) => string>(), projectSourceLink: /(?!)/ }
+  for (const file of pagesOf(repo, { include: ['**/*.md'], exclude: [] })) {
+    if (covered.has(file)) continue
+    const targets = new Map<number, GeneratedTarget>()
+    scanGeneratedBlocks(repo, readFileSync(path.join(repo, file), 'utf8'), source, new Map(), new Set([name]), targets)
+    for (const [line, target] of targets) if (target.name === name) stray.push({ file, line })
+  }
+  return stray
+}
+
+/** The message for a coverage block outside the covered pages (DOCS-blocks). */
+export const strayCoverageMessage = (name: string) =>
+  `the generated block "${name}" stands on a page the standard does not cover, where no check compares it: move it to a covered page`
 
 /** The coverage of the pages the standard covers, as `check` judges them now. */
 export function docsCoverage(repo: string, plugin: DocsPlugin): DocsCoverage {
@@ -1748,7 +1772,8 @@ function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, 
         inventory.observe(file, 'generated', name, line, failures.get(line) ?? reason, run)
       }
     }
-    if (kind === 'decision') tally.decisions += 1
+    // D94: only a decision record that can be in force counts, by the status the kit reads (v0.2 lifecycle mapped).
+    if (kind === 'decision' && live) tally.decisions += 1
     if (status?.value !== 'current') continue
     current.push(file)
     const noCheck = kind === 'record' && page.fields?.has('lifecycle') === true
@@ -1776,6 +1801,9 @@ function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, 
     const stale = text !== coverageText(coverage)
     if (stale) violations.push({ rule: 'DOCS-blocks', file, line, message: `stale generated block "${coverageName}"; run the kit's coverage command` })
     inventory?.observe(file, 'generated', coverageName ?? '', line, stale ? 'stale generated block' : undefined)
+  }
+  for (const { file, line } of strayCoverageBlocks(repo, settings)) {
+    violations.push({ rule: 'DOCS-blocks', file, line, message: strayCoverageMessage(coverageName ?? '') })
   }
   const inventoryLines = inventory?.finish(files, violations)
   if (inventory) violations.push(...inventory.violations)
