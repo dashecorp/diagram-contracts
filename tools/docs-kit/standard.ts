@@ -1607,6 +1607,10 @@ export function strayCoverageBlocks(repo: string, settings: StandardSettings = s
 export const strayCoverageMessage = (name: string) =>
   `the generated block "${name}" stands on a page the standard does not cover, where no check compares it: move it to a covered page`
 
+/** The message for a configured coverage block that no covered page holds (DOCS-blocks). */
+export const missingCoverageMessage = (name: string) =>
+  `no covered page holds a <!-- generated:${name} --> block, which standard.coverage names`
+
 /** The coverage of the pages the standard covers, as `check` judges them now. */
 export function docsCoverage(repo: string, plugin: DocsPlugin): DocsCoverage {
   return judge(repo, plugin).coverage
@@ -1634,6 +1638,8 @@ function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, 
   const coverageName = settings.coverage
   const knownNames = coverageName === undefined ? commandNames : new Set([...commandNames, coverageName])
   const coverageBlocks: { file: string; line: number; text: string }[] = []
+  // Every opening marker of the coverage block on a covered page, closed or not, as the coverage command counts them.
+  let coverageMarkers = 0
   const tally = { held: 0, decisions: 0, enforced: 0 }
   const commandPlans = new Map<string, string | undefined>()
   /** Why the runner would refuse a generatedCommands entry's command, or undefined; planned once per name. */
@@ -1656,8 +1662,9 @@ function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, 
     const page: Page = { file, text, fields: frontMatter(text, report) }
     // Generated blocks (numbers and tables) on every covered page, drafts and the root README included: a stale one
     // fails here, in the judging check, where the separate generated-blocks step only reports it.
-    const generatedTargets = inventory ? new Map<number, GeneratedTarget>() : undefined
+    const generatedTargets = new Map<number, GeneratedTarget>()
     const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks, knownNames, generatedTargets)
+    for (const { name } of generatedTargets.values()) if (name === coverageName) coverageMarkers += 1
     for (const { index, message } of scan.problems) report('DOCS-blocks', index + 1, message)
     for (const { name, start } of scan.stale) {
       report('DOCS-blocks', start, `stale generated block "${name}"; run ${plugin.generated.write}`)
@@ -1757,7 +1764,7 @@ function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, 
       report('DOCS-blocks', pageCommands[0]?.start ?? 1, `the doc:run blocks and the generated blocks of standard.generatedCommands of a page may take at most ` +
         `${MAX_PAGE_SECONDS} s together (each block its timeout); this page's take ${runSeconds + commandSeconds} s`)
     }
-    if (inventory && generatedTargets) {
+    if (inventory) {
       const failures = new Map(scan.problems.map(({ index, message }) => [index + 1, message]))
       for (const { start } of scan.stale) failures.set(start, 'stale generated block')
       const runs = new Map(pageCommands.map(({ start, name }, index) => [start,
@@ -1804,6 +1811,10 @@ function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, 
   }
   for (const { file, line } of strayCoverageBlocks(repo, settings)) {
     violations.push({ rule: 'DOCS-blocks', file, line, message: strayCoverageMessage(coverageName ?? '') })
+  }
+  // A configured block that no covered page holds shows no figure, so plain check fails it as `coverage --check` does.
+  if (coverageName !== undefined && !coverageMarkers) {
+    violations.push({ rule: 'DOCS-blocks', file: CONFIG_FILE, line: 1, message: missingCoverageMessage(coverageName) })
   }
   const inventoryLines = inventory?.finish(files, violations)
   if (inventory) violations.push(...inventory.violations)

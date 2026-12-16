@@ -11,7 +11,7 @@ import { standardSettingsOf } from './config.ts'
 import { logSafe } from './decisions-ledger.ts'
 import { scanGeneratedBlocks } from './generated-blocks.ts'
 import type { DocsPlugin } from './plugin.ts'
-import { coverageText, docsCoverage, standardPages, strayCoverageBlocks, strayCoverageMessage } from './standard.ts'
+import { coverageText, docsCoverage, missingCoverageMessage, standardPages, strayCoverageBlocks, strayCoverageMessage } from './standard.ts'
 
 /** What `coverage` prints and its exit code. Without `check` it writes each stale coverage block again; with it, it
  * writes nothing and counts each stale block as a problem. A configured block that no page holds, or one that is not
@@ -66,7 +66,7 @@ export function coverageReport(repo: string, plugin: DocsPlugin, check: boolean)
     }
     if (!blocks) {
       problems += 1
-      lines.push(`DOCS coverage: no covered page holds a <!-- generated:${name} --> block, which standard.coverage names`)
+      lines.push(`DOCS coverage: ${missingCoverageMessage(name)}`)
     }
   }
   lines.push(`DOCS coverage: ${problems} problem(s)`)

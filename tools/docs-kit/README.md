@@ -152,8 +152,9 @@ CI holds 41 of 76 pages and enforces 9 of 12 decision records; 3 active pages ha
 <!-- /generated:docs-coverage -->
 ```
 
-`coverage` writes the block, and so does `write`. The block cannot drift: `check` fails a stale one with
-`DOCS-blocks`, and `coverage --check` fails when a block is stale, is not closed, or is on no page. A block on a
+`coverage` writes the block on every covered page, root and nested pages included, and so does `write`. The block
+cannot drift: `check` fails a stale one, or none on any covered page, with `DOCS-blocks`, and `coverage --check` fails
+when a block is stale, is not closed, or is on no page. A block on a
 Markdown file the standard does not cover is compared by no check, so both fail it too: put the block on a covered page. The text has no
 date and no commit, so it changes only when what CI holds changes. With an inventory, the block needs a `generated`
 claim like any other block. Run `coverage --check` beside `check`, before any step that runs repository code.
@@ -176,7 +177,7 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `check` | the Docs Standard rules on every page the config covers; always ends with `DOCS: <n> violation(s) in <m> page(s)` | 1 on any finding, or when the page set matches no page (unless `allowEmpty`) |
 | `check --junit <file>... [--junit-python <file>...]` | with `standard.inventory`, repeat the checks after the clean-checkout proof and require passing evidence for every pending claim | 1 on any finding or missing evidence |
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
-| `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code | 1 when a block problem is left or a command is refused or fails |
+| `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code; the `standard.coverage` block as `coverage` writes it | 1 when a block problem is left or a command is refused or fails |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
 | `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker on a live page and the plugin's proven tests passed in the JUnit reports given. Use `--junit` for Node tests and `--junit-python` for the Python tests `pythonTests` allows (Markers, below). With `standard.inventory`, also every claim that plain `check` reports as `pending` | 1 on any problem, a case on the wrong side, or an empty report |
 | `coverage` | prints the pages held by CI out of all pages under the standard, the decision records enforced out of all that can be in force, and the active pages no check holds (Coverage, below); with `standard.coverage`, writes the figure into its generated block | 1 when the configured block is on no page, is not closed, or stands on a page the standard does not cover |

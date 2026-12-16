@@ -213,3 +213,67 @@ test('#359: with an inventory the coverage block needs its generated claim, and 
   assert.deepEqual(stale.violations.map(v => v.rule).sort(), ['DOCS-blocks', 'DOCS-inventory'])
   assert.ok(stale.inventoryLines?.includes('  generated "docs-coverage": failed'))
 })
+
+test('#359: write writes the block on a root page and a nested page that the page set leaves out, as coverage does', () => {
+  const f = fixture({ coverage: BLOCK, rootPages: ['README.md'], nestedPages: ['guide/deep/page.md'] })
+  const fields = { title: 'Page', kind: 'working-paper', status: 'draft', owner: 'team' }
+  f.write('fields.json', JSON.stringify({ pages: { 'README.md': fields, 'guide/deep/page.md': fields } }))
+  mkdirSync(path.join(f.root, 'guide', 'deep'), { recursive: true })
+  f.write(index, page('kind: working-paper\nstatus: draft'))
+  f.write('README.md', '# Repo\n\n' + block('old'))
+  f.write('guide/deep/page.md', '# Deep\n\n' + block('older'))
+  const figure = 'CI holds 1 of 7 pages and enforces 1 of 2 decision records; 1 active page has no check.'
+  assert.deepEqual(f.blocks().map(v => v.file + ':' + v.line), ['README.md:3', 'guide/deep/page.md:3'])
+  assert.equal(f.cli('coverage', '--check').status, 1)
+  const written = f.cli('write')
+  assert.equal(written.status, 0, written.stdout + written.stderr)
+  assert.match(written.stdout, /DOCS coverage: wrote README\.md\nDOCS coverage: wrote guide\/deep\/page\.md\n/)
+  assert.equal(f.read('README.md'), '# Repo\n\n' + block(figure))
+  assert.equal(f.read('guide/deep/page.md'), '# Deep\n\n' + block(figure))
+  assert.deepEqual(f.blocks(), [])
+  assert.equal(f.cli('coverage', '--check').status, 0)
+  // Writing again changes nothing; a block problem the coverage command finds makes write fail too.
+  assert.ok(!f.cli('write').stdout.includes('wrote'))
+  f.write('README.md', '# Repo\n\n<!-- generated:docs-coverage -->\n')
+  const open = f.cli('write')
+  assert.equal(open.status, 1)
+  assert.match(open.stdout, /DOCS README\.md:3: the generated block "docs-coverage" is not closed/)
+})
+
+test('#359: plain check fails a configured block that no covered page holds, absent from the start or deleted last', () => {
+  const missing = 'docs-kit.config.json:1: no covered page holds a <!-- generated:docs-coverage --> block, which standard.coverage names'
+  const absent = fixture()
+  absent.write(index, page('kind: working-paper\nstatus: draft'))
+  assert.deepEqual(absent.blocks().map(v => `${v.file}:${v.line}: ${v.message}`), [missing])
+  const checked = absent.cli('check')
+  assert.equal(checked.status, 1)
+  assert.match(checked.stdout, /\nDOCS docs-kit\.config\.json:1: no covered page holds a <!-- generated:docs-coverage --> block/)
+  assert.equal(absent.cli('coverage', '--check').status, 1)
+  // Two blocks hold the figure; deleting one leaves it held, deleting the last fails.
+  const f = fixture()
+  f.write('docs/paper.md', page('kind: working-paper\nstatus: draft', block(FIGURE)))
+  assert.deepEqual(f.blocks(), [])
+  f.write(index, page('kind: working-paper\nstatus: draft'))
+  assert.deepEqual(f.blocks(), [])
+  assert.equal(f.cli('check').status, 0)
+  f.write('docs/paper.md', page('kind: working-paper\nstatus: draft'))
+  assert.deepEqual(f.blocks().map(v => `${v.file}:${v.line}: ${v.message}`), [missing])
+  assert.equal(f.cli('check').status, 1)
+  // An unclosed block is reported as unclosed, not also as missing.
+  f.write(index, page('kind: working-paper\nstatus: draft', '<!-- generated:docs-coverage -->\n'))
+  assert.deepEqual(f.blocks().map(v => v.message), ['unclosed generated block "docs-coverage"'])
+  // Without standard.coverage nothing is missing.
+  f.config({})
+  f.write(index, page('kind: working-paper\nstatus: draft'))
+  assert.deepEqual(f.blocks(), [])
+})
+
+test('#359: with an inventory, plain check fails a configured block that no covered page holds the same way', () => {
+  const f = fixture({ coverage: BLOCK, inventory: 'claims.json' })
+  f.write('claims.json', JSON.stringify({ version: 1, claims: [{ page: 'docs/adr-1.md', check: 'enforced', target: 'DOCS-fields' }] }))
+  f.write(index, page('kind: working-paper\nstatus: draft'))
+  const judged = checkDocsStandard(f.root, NO_PLUGIN)
+  assert.deepEqual(judged.violations.map(v => `${v.rule} ${v.file}:${v.line}`), ['DOCS-blocks docs-kit.config.json:1'])
+  assert.match(judged.violations[0]?.message ?? '', /no covered page holds a <!-- generated:docs-coverage --> block/)
+  assert.equal(f.cli('check').status, 1)
+})

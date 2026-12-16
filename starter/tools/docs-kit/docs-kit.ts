@@ -42,7 +42,7 @@ import { linksCheck } from './links.ts'
 import { KIT_NAME, KIT_VERSION, lockPrint, lockReport, lockWrite } from './lock.ts'
 import { NO_PLUGIN, type DocsPlugin } from './plugin.ts'
 import { eventReport } from './scope.ts'
-import { coverageText, docsCoverage, docsReport, packageScripts, runPlan, singleOption, writeWholePages } from './standard.ts'
+import { docsReport, packageScripts, runPlan, singleOption, writeWholePages } from './standard.ts'
 
 const KIT = import.meta.dirname
 const USAGE = [
@@ -153,12 +153,15 @@ async function write(repo: string, plugin: DocsPlugin): Promise<number> {
       generators.set(name, () => output)
     }
   }
-  // Issue #359: the coverage block is written with the others, from the counts the judging check gives now.
+  // Issue #359: the pass over the page set knows the coverage block and leaves it; the coverage command then writes it
+  // on every covered page, root and nested pages included, from the counts the judging check gives after the others.
   const coverage = settings.coverage
-  if (coverage !== undefined && !generators.has(coverage)) generators.set(coverage, () => coverageText(docsCoverage(repo, plugin)))
+  const left = coverage === undefined ? failed : new Set([...failed, coverage])
   process.exitCode = 0
-  runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, generatedBlocksCheck({ ...plugin.generated.source, generators }, failed), ['--write'])
-  return failed.size ? 1 : Number(process.exitCode ?? 0)
+  runDocsCheck({ repo, entry: path.join(KIT, 'docs-kit.ts') }, generatedBlocksCheck({ ...plugin.generated.source, generators }, left), ['--write'])
+  const blocks = Number(process.exitCode ?? 0)
+  const covered = coverage === undefined ? 0 : print(coverageReport(repo, plugin, false))
+  return failed.size || blocks || covered ? 1 : 0
 }
 
 function print(result: Result): number {
