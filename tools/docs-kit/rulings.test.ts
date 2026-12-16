@@ -13,7 +13,7 @@ import { checkDocsStandard } from './standard.ts'
 
 const roots: string[] = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
-const intro = '# Rulings\n\nThe owner’s words.\n\n'
+const intro = '# Rulings\n\nThe words of the owner.\n\n'
 const table = '| Id | Date | Speaker | Words | Source |\n| --- | --- | --- | --- | --- |\n'
 const header = intro + table
 const row = '| R1 | 2024-02-29 | Owner | "Keep the table." | msg-123 |'

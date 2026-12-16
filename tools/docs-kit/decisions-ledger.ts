@@ -37,14 +37,26 @@ export function logSafe(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f]/g, '?')
 }
 
-const linesOf = (text: string) => text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
+const linesOf = (text: string) => text.replace(/^\uFEFF/, '').split(/\r?\n/)
 const rowsOf = (text: string): LogRow[] => logRows(linesOf(text))
 
 // #352 G2: only complete, single-line kit markers may open comments outside a row. The introduction also
 // quotes the supersession syntax (including <br>) in code spans.
+const KIT_MARKER = /<!-- (?:doc:check=decision-ledger|verified-by: (?:(?!<!--|-->).)+?) -->/y
 function outsideHtml(line: string): boolean {
-  const prose = line.replace(/<!-- (?:doc:check=decision-ledger|verified-by: (?:(?!<!--|-->).)+?) -->/g, '')
-  return prose.includes('<!--') || HTML_OPEN.test(maskCodeSpans(prose))
+  // Every comment opening must be the start of one whole kit marker; the text between markers is then read for HTML.
+  let prose = ''
+  let at = 0
+  for (;;) {
+    const open = line.indexOf('<!--', at)
+    if (open < 0) break
+    KIT_MARKER.lastIndex = open
+    const marker = KIT_MARKER.exec(line)
+    if (!marker) return true
+    prose += line.slice(at, open) + ' '
+    at = open + marker[0].length
+  }
+  return HTML_OPEN.test(maskCodeSpans(prose + line.slice(at)))
 }
 
 /** Why `after`, an existing row as the head has it, is not `before` with only reverse supersession markers appended to
