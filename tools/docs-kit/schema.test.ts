@@ -5,10 +5,11 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { kitConfig } from './config.ts'
+import { evidenceReport } from './evidence.ts'
 import { checkFrontmatter } from './frontmatter.ts'
 import { NO_PLUGIN } from './plugin.ts'
-import { baseView, statusIn } from './scope.ts'
-import { checkDocsStandard, decisionTests, docsInventory, guideSteps, referenceTests, scopedDocs } from './standard.ts'
+import { baseView, contentOf, statusIn } from './scope.ts'
+import { checkDocsStandard, decisionTests, docsInventory, docsReport, guideSteps, referenceTests, scopedDocs } from './standard.ts'
 
 const settings = { fields: 'fields.json', rootPages: ['README.md'], workflow: '.github/workflows/check.yml',
   pathRoots: ['src'], testRoots: ['tests'], run: [], guideRunner: 'tests/guides.test.ts' }
@@ -131,6 +132,49 @@ test('active ADRs and described architecture pages supply named tests to the evi
   assert.deepEqual(findings(root), [])
   assert.equal(referenceTests(root, NO_PLUGIN)[0]?.title, title)
 }))
+
+test('#352 M2 A3, A4: check lists unheld active pages once in path order without failing them', () => repository((root, set) => {
+  set({ ...draft, type: 'user-story', lifecycle: 'active' })
+  writeFileSync(path.join(root, 'docs/a.md'), page({ ...draft, type: 'architecture', lifecycle: 'active' }))
+  writeFileSync(path.join(root, 'docs/b.md'), page({ ...draft, type: 'security' }))
+  assert.deepEqual(docsReport(root, NO_PLUGIN), { exitCode: 0, lines: [
+    'DOCS unheld: docs/a.md: active, and no check holds it',
+    'DOCS unheld: docs/page.md: active, and no check holds it',
+    'DOCS: 0 violation(s) in 3 page(s)',
+  ] })
+}))
+
+test('#352 M2 A5: markers on every live type need a runnable test and passing evidence', () => repository((root, set) => {
+  mkdirSync(path.join(root, 'tests'))
+  const file = 'tests/domain.test.ts'
+  writeFileSync(path.join(root, file), "import test from 'node:test'\ntest('holds', () => {})\ntest('skipped', { skip: true }, () => {})\n")
+  const live: Fields[] = [{ ...draft, type: 'architecture', lifecycle: 'active' }, draft, { ...common, kind: 'contract', status: 'draft' }]
+  for (const fields of live) {
+    for (const marker of ['verified_by: x', 'verified-by: tests/missing.test.ts > absent', 'verified-by: ' + file + ' > skipped']) {
+      set(fields, 'A claim. <!-- ' + marker + ' -->')
+      assert.ok(findings(root).some(f => f.rule === 'DOCS-verified'), marker)
+    }
+    set(fields, 'A claim. <!-- verified-by: ' + file + ' > holds -->')
+    assert.deepEqual(findings(root), [])
+    assert.equal(referenceTests(root, NO_PLUGIN)[0]?.title, 'holds')
+    const report = (name: string) => evidenceReport(root, NO_PLUGIN, [`<testsuite><testcase name="${name}" file="${file}"/></testsuite>`])
+    assert.equal(report('other').exitCode, 1)
+    assert.equal(report('holds').exitCode, 0)
+  }
+  set({ ...draft, lifecycle: 'archived' }, 'History. <!-- verified-by: gone -->')
+  assert.deepEqual(findings(root), [])
+}))
+
+test('#352 M4: an ADR status added by migration is cosmetic, but the same keys in the body count', () => {
+  const old = { ...common, kind: 'decision', status: 'current' }
+  const now = { ...common, type: 'adr', lifecycle: 'active', status: 'accepted' }
+  assert.equal(contentOf(page(old)), contentOf(page(now)))
+  assert.notEqual(contentOf(page(old)), contentOf(page(now) + 'type: example'))
+  const sidecar = (entry: Fields) => JSON.stringify({ pages: { 'README.md': entry } })
+  const base = baseView([settings.fields], () => sidecar(old), sidecar(now), () => '', settings)
+  assert.deepEqual(base.edited, [])
+  assert.deepEqual(base.statusOnly, ['README.md'])
+})
 
 test('repository types are validated before use', () => {
   for (const value of ['story', [42], ['has space'], ['adr'], ['story', 'story']]) {

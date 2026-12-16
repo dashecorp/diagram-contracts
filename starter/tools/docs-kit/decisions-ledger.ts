@@ -18,8 +18,9 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { checkDecisions, LOG, logRows, markerClaims, type LogRow } from './decisions.ts'
+import { maskCodeSpans } from './docs-check.ts'
 import type { GuideChecker } from './plugin.ts'
-import { emptyCell, tableCells } from './tables.ts'
+import { emptyCell, HTML_OPEN, tableCells } from './tables.ts'
 
 /** A finding of the append-only check, as docs-scope.ts prints it. */
 export type LedgerProblem = { rule: 'DOCS-append-only'; file: string; line: number; message: string }
@@ -36,7 +37,15 @@ export function logSafe(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f]/g, '?')
 }
 
-const rowsOf = (text: string): LogRow[] => logRows(text.replace(/^\uFEFF/, '').split(/\r?\n/))
+const linesOf = (text: string) => text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
+const rowsOf = (text: string): LogRow[] => logRows(linesOf(text))
+
+// #352 G2: only complete, single-line kit markers may open comments outside a row. The introduction also
+// quotes the supersession syntax (including <br>) in code spans.
+function outsideHtml(line: string): boolean {
+  const prose = line.replace(/<!-- (?:doc:check=decision-ledger|verified-by: (?:(?!<!--|-->).)+?) -->/g, '')
+  return prose.includes('<!--') || HTML_OPEN.test(maskCodeSpans(prose))
+}
 
 /** Why `after`, an existing row as the head has it, is not `before` with only reverse supersession markers appended to
  * its Decision cell, or undefined when it is (cells are compared trimmed, so spacing around the pipes does not count). */
@@ -64,9 +73,14 @@ function rowChange(before: LogRow, after: LogRow): string | undefined {
  * holds nothing to keep. */
 export function appendOnlyProblems(before: string, after: string): LedgerProblem[] {
   const base = rowsOf(before)
-  const head = rowsOf(after)
+  const lines = linesOf(after)
+  const head = logRows(lines)
   const problems: LedgerProblem[] = []
   const report = (line: number, message: string) => problems.push({ rule: 'DOCS-append-only', file: LOG, line, message: logSafe(message) })
+  const rows = new Set(head.map(row => row.line))
+  for (const [index, line] of lines.entries()) {
+    if (!rows.has(index + 1) && outsideHtml(line)) report(index + 1, 'no HTML comments or raw HTML outside decision rows except the kit markers')
+  }
   const headIds = new Set(head.map(row => row.id))
   const baseIds = new Set(base.map(row => row.id))
   for (const row of base.filter(row => !headIds.has(row.id))) {

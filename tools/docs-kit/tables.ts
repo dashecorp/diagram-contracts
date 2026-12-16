@@ -5,6 +5,9 @@
 /** Cell texts that hold no statement. */
 const PLACEHOLDERS = new Set(['tbd', 'todo', '-', '?', 'n/a'])
 
+/** Match the opening even if a tag continues on another line. Markdown autolinks such as <https://…> are links. */
+export const HTML_OPEN = /<(?:[!?]|\/?[a-zA-Z][a-zA-Z0-9-]*(?=[\s/>]|$))/
+
 /** The cells of a table row, split at each `|` that is not escaped (an escaped `\|` stays in its cell), trimmed. */
 export function tableCells(text: string): string[] {
   return text.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim())

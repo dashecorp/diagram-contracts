@@ -1223,9 +1223,10 @@ export function docsPages(root, commit, { verify, runUrl }, contractSummary, bra
   // a contract's gate status from the Contracts section of the same run. The tests and guide steps that CI's Tests
   // step and the docs kit's evidence step hold the page to do not run here, so they are named as not recorded.
   const evidence = (doc, page) => {
-    const parts = [docsPassed
+    const status = docsPassed
       ? `the Docs Standard check passed on all ${result.docs.pages} pages, this page's \`${doc.type ? 'lifecycle: active' : 'status: current'}\` included (\`tools/verify/all.ts\` in job \`${VERIFY_JOB}\`, step "${VERIFY_STEP}")`
-      : `the Docs Standard check reported ${plural(result.docs.violations, 'violation')} in this run, so this run does not hold this page's status`];
+      : `the Docs Standard check reported ${plural(result.docs.violations, 'violation')} in this run, so this run does not hold this page's status`;
+    const parts = [doc.kind === 'record' ? 'no check holds this page' : status];
     const contract = contractSummary.get(doc.file);
     if (contract) parts.push(`its contract: ${contract.status} ([Contracts page](${relativeLink(page, contract.page)}))`);
     const pending = [

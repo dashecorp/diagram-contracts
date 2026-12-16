@@ -13,7 +13,7 @@ import { TextDecoder } from 'node:util'
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
 import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type Interpreters,
   type RunEntry, type StandardSettings } from './config.ts'
-import { DECISION_LEDGER } from './decisions-ledger.ts'
+import { DECISION_LEDGER, logSafe } from './decisions-ledger.ts'
 import { pageDiagrams } from './diagrams.ts'
 import { docsPages, entryAt, markdownBody, maskCodeSpans, scanMarkdown } from './docs-check.ts'
 import type { Outcome } from './evidence.ts'
@@ -648,18 +648,28 @@ export function decisionTests(repo: string): DecisionTest[] {
 
 /** A draft or current page and the paths its `describes` names. docs-scope.ts holds a pull request to the current
  * ones and lists the drafts. */
-export type ScopedDoc = { doc: string; line: number; describes: string[]; status: 'draft' | 'current' }
+export type ScopedDoc = { doc: string; line: number; describes: string[]; status: 'draft' | 'current'; loss?: string }
 
-/** The covered pages with `describes` whose status is draft or current: superseded and historical pages are records,
- * kept as they were, so a change to what they once described does not ask for them. */
-export function scopedDocs(repo: string): ScopedDoc[] {
+/** Include a current base page that lost coverage before filtering out pages without live described paths. */
+export function scopedDocs(repo: string, previous?: (doc: string) => Map<string, Field> | undefined): ScopedDoc[] {
   const scoped: ScopedDoc[] = []
   for (const { file, fields } of coveredFields(standardOf(repo))) {
     const describes = fields.get('describes')
     const status = fields.get('status')?.value
-    if (!describes || (status !== 'draft' && status !== 'current')) continue
     // A path not in normal form fails DOCS-scope in all.ts; it is compared here as written.
-    const paths = entries(describes.value)
+    const paths = entries(describes?.value ?? '')
+    const old = previous?.(file)
+    if (old?.get('status')?.value === 'current') {
+      const lost = entries(old.get('describes')?.value ?? '').filter(target => !paths.includes(target))
+      const record = fields.get('kind')?.value === 'record' && old.get('kind')?.value !== 'record'
+      if (record || lost.length) {
+        const loss = [record ? 'the page now maps to record (no check)' : '',
+          lost.length ? 'lost describes: ' + lost.map(logSafe).join(', ') : ''].filter(Boolean).join(', ')
+        scoped.push({ doc: file, line: describes?.line ?? fields.get('kind')?.line ?? 1, describes: paths, status: 'current', loss })
+        continue
+      }
+    }
+    if (!describes || (status !== 'draft' && status !== 'current')) continue
     if (paths.length) scoped.push({ doc: file, line: describes.line, describes: paths, status })
   }
   return scoped
@@ -1231,18 +1241,18 @@ export function commandBlockSteps(std: Standard, inventory?: CheckInventory): Gu
 
 const generatedStepTitle = (file: string, index: number, name: string) => `${file} generated block ${index + 1} (${name})`
 
-/** The draft and current covered pages of the given kinds, in page order, each with its status, kind and text. */
-function livePages(std: Standard, kinds: readonly string[]) {
+/** The draft and current covered pages, optionally restricted to the given kinds, in page order. */
+function livePages(std: Standard, kinds?: readonly string[]) {
   const { repo } = std
   return coveredFields(std).flatMap(({ file, fields }) => {
     const status = fields.get('status')?.value ?? ''
     const kind = fields.get('kind')?.value ?? ''
-    if (!kinds.includes(kind) || !['draft', 'current'].includes(status)) return []
+    if ((kinds && !kinds.includes(kind)) || !['draft', 'current'].includes(status)) return []
     return [{ file, fields, status, kind, text: readFileSync(path.join(repo, file), 'utf8') }]
   })
 }
 
-// Issues #271 and #312: markers on draft and current guides and hand-written references name tests that assert
+// Issues #271, #312 and #352: markers on all draft and current pages name tests that assert
 // their blocks. Only current hand-written references require a marker on every non-exempt prose block. The kit
 // checks the definition and requires a passing case in the runner's report (--junit for Node, --junit-python for Python).
 
@@ -1453,6 +1463,8 @@ function readReferenceWith(std: Standard, file: string, text: string, current: b
       if (MARKER_LIKE.test(match[0])) comments.push({ line: index, start: match.index, end: match.index + match[0].length, text: match[0] })
     }
   }
+  // Most live pages have no markers and no per-block obligation. Their links need no classification here.
+  if (!current && !comments.length) return { markers, attempted: 0, findings }
   /** Comments at the end of a block's last line: a table row's closing `|` and spaces are passed over. */
   const ending = new Set<MarkerComment>()
   const { blocks, problems } = proseBlocks(raw, lines, fenced, local)
@@ -1513,12 +1525,10 @@ function readReferenceWith(std: Standard, file: string, text: string, current: b
   return { markers, attempted: comments.length, findings: findings.sort((left, right) => left.line - right.line) }
 }
 
-/** The tests the verified-by markers of draft and current hand-written references and (kit 0.1.1 part 1, issue #312)
- * of draft and current guides name, in page order. The evidence step holds each to the CI run's own test report. */
+/** The evidence step holds every live page's markers to the CI run's own test report. */
 export function referenceTests(repo: string, plugin: DocsPlugin): VerifiedTest[] {
   const std = standardOf(repo, plugin)
-  return livePages(std, ['reference', 'guide']).filter(page => page.kind === 'guide' || !page.fields.get('generated_by'))
-    .flatMap(page => readReferenceWith(std, page.file, page.text, page.kind === 'reference' && page.status === 'current').markers)
+  return livePages(std).flatMap(page => readReferenceWith(std, page.file, page.text, false).markers)
 }
 
 /** The first line where a page differs from what its generator writes now, or undefined when it is the same (line
@@ -1553,7 +1563,7 @@ export function writeWholePages(repo: string, plugin: DocsPlugin): string[] {
 
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
 export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>):
-  { pages: number; violations: DocsViolation[]; inventoryLines?: string[] } {
+  { pages: number; violations: DocsViolation[]; inventoryLines?: string[]; unheld?: string[] } {
   const std = standardOf(repo, plugin)
   const { settings } = std
   const files = standardPages(repo, settings)
@@ -1564,6 +1574,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
   const violations: DocsViolation[] = []
   const rulings = settings.rulings ? readRulings(repo, settings.rulings, violations) : undefined
   const current: string[] = []
+  const unheld: string[] = []
   const pathRootSet = pathRoots(std)
   const { roots, generators } = readDocsConfig(std, message =>
     violations.push({ rule: 'DOCS-fields', file: settings.fields, line: 1, message }))
@@ -1668,12 +1679,6 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
           inventory.observe(file, 'guide-steps', 'steps', first.line, first.message)
         }
       }
-      // Kit 0.1.1 part 1 (issue #312): a guide's verified-by markers are read and held as a reference's are; a guide
-      // need not mark every block, so only a current reference is held to that.
-      if (inventory || handWritten) {
-        const every = !inventory && handWritten && kind === 'reference' && status?.value === 'current'
-        for (const { line, message } of readReferenceWith(std, file, text, every, inventory).findings) report('DOCS-verified', line, message)
-      }
     } else if (kind !== 'guide') {
       // A role elsewhere would promise a check that never runs: only the blocks of draft and current guides and
       // references are read. A superseded or historical reference is a record, so its blocks are not (as before 4a).
@@ -1683,6 +1688,11 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
           ? `a ${status?.value || 'page without a status'} reference is a record: its blocks take no doc: role`
           : `only a guide's or a reference's blocks take a doc: role; this page is a ${kind || 'page without a kind'}`)
       }
+    }
+    // #352 A5: a change of type cannot silence a marker. Keep the existing per-block rule for references.
+    if (inventory || live) {
+      const every = !inventory && !generated?.value && kind === 'reference' && status?.value === 'current'
+      for (const { line, message } of readReferenceWith(std, file, text, every, inventory).findings) report('DOCS-verified', line, message)
     }
     // Security re-review of kit 0.1.1 (finding L1): the command blocks of a page count in its budget, with its doc:run
     // blocks, each block its command's timeout.
@@ -1706,6 +1716,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     }
     if (status?.value !== 'current') continue
     current.push(file)
+    if (kind === 'record' && page.fields?.has('lifecycle')) unheld.push(file)
     // DOCS-current runs with or without an inventory: the inventory adds obligations, it never removes this one.
     const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
       ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
@@ -1723,15 +1734,16 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
   const inventoryLines = inventory?.finish(files)
   if (inventory) violations.push(...inventory.violations)
   violations.sort((left, right) => left.file < right.file ? -1 : left.file > right.file ? 1 : left.line - right.line)
-  return { pages: files.length, violations, ...(inventoryLines && { inventoryLines }) }
+  return { pages: files.length, violations, ...(inventoryLines && { inventoryLines }), ...(unheld.length && { unheld }) }
 }
 
 /** The lines the judging check prints: one per finding, and always the count. Security review S1 (issue #304, finding
  * M2): a page set that matches no page fails, as the report-only checks do (docs-check.ts), unless the config sets
  * `allowEmpty: true`, so a mistyped `include` cannot judge nothing and pass. */
 export function docsReport(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>): { lines: string[]; exitCode: number } {
-  const { pages, violations, inventoryLines } = checkDocsStandard(repo, plugin, outcomes)
+  const { pages, violations, inventoryLines, unheld } = checkDocsStandard(repo, plugin, outcomes)
   const lines = violations.map(({ file, line, message, rule }) => `DOCS ${file}:${line}: ${rule === 'DOCS-inventory' ? '[DOCS-inventory] ' : ''}${message}`)
+  for (const file of unheld ?? []) lines.push(`DOCS unheld: ${logSafe(file)}: active, and no check holds it`)
   if (inventoryLines) {
     const sha = process.env.GITHUB_SHA ?? ''
     lines.push(`DOCS inventory checked_on=${new Date().toISOString().slice(0, 10)} commit=${/^[0-9a-f]{40}$/i.test(sha) ? sha : 'unavailable'}`,

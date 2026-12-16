@@ -5,7 +5,7 @@
 // Slice 3b (issue #252): every step of a draft or current guide is a test in the guide runner file
 // (StandardSettings.guideRunner), and must be passed in the same report, so a runner that skips a step, or a step that
 // failed, fails here too.
-// Issues #271 and #312: each verified-by marker on a draft or current guide or hand-written reference names a test
+// Issues #271, #312 and #352: each verified-by marker on a draft or current page names a test
 // that must pass in its runner's report (--junit for Node, --junit-python for Python).
 // Docs kit build step C3 (issue #300; the owner's milestone C plan, sections 2 and 3.4): moved
 // into the kit from the pilot's tools/verify/docs-evidence.ts. It reads one or more reports (a repository may write
@@ -189,7 +189,7 @@ export function guideTests(repo: string, plugin: DocsPlugin): ProvenTest[] {
   return guideSteps(repo, plugin).map(({ doc, line, title }) => ({ doc, line, file: runner, title, step: true }))
 }
 
-/** Each marker on a draft or current guide or hand-written reference, as the test it names. */
+/** Each marker on a live page, as the test it names. */
 export function markerTests(repo: string, plugin: DocsPlugin): ProvenTest[] {
   return referenceTests(repo, plugin).map(test => ({ ...test, marker: true }))
 }

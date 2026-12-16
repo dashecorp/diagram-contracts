@@ -131,10 +131,28 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
 | `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code | 1 when a block problem is left or a command is refused or fails |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
-| `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker (on references and guides) and the plugin's proven tests passed in the JUnit reports given: `--junit` for node:test's, which vouch only for Node tests, `--junit-python` for the Python runner's, which vouch only for the Python tests `pythonTests` allows (Markers, below) | 1 on any problem, a case on the wrong side, or an empty report |
+| `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker on a live page and the plugin's proven tests passed in the JUnit reports given. Use `--junit` for Node tests and `--junit-python` for the Python tests `pythonTests` allows (Markers, below) | 1 on any problem, a case on the wrong side, or an empty report |
 
-Each command prints `docs-kit 0.1.1 <command>` first and ends with a count line. Exit 2 is misuse: unknown
+Each command prints `docs-kit 0.2.0-pre <command>` first and ends with a count line. Exit 2 is misuse: unknown
 arguments, no config file, or a config or plugin the kit refuses (the message goes to stderr).
+
+For each active page whose type maps to `record`, `check` prints
+`DOCS unheld: <page>: active, and no check holds it` in path order. These lines do not change the violation
+count or exit code. General checks and the checks on individual markers still apply.
+
+### Pull request scope
+
+When a pull request changes a path a current or active page describes, update the page or put
+`docs-confirmed: <page>` on its own line in the pull request body. Use the repository-relative page path.
+Changes to `kind`, `type`, `status` and `lifecycle` alone do not count as an update, whether in front matter or
+the fields file. This includes a migration by `fix --to v0.2 --write` and a demotion to draft.
+
+If a page was current or active at the merge base and now maps to `record` or loses any `describes` path,
+`scope` reports the loss. It requires the confirmation line even if the page's text also changed or the pull
+request left the described code untouched. A missing confirmation fails `DOCS-scope`.
+
+The decisions log also fails `DOCS-append-only` if a comment or raw HTML opens outside a decision row.
+The kit's complete, single-line `verified-by` and `doc:check=decision-ledger` markers are allowed.
 
 ## Config
 
@@ -288,7 +306,7 @@ with no hooks.
 
 ## Markers
 
-In draft and current guides and hand-written references, each `verified-by` marker must be well formed, end its
+On every draft, current or active page, each `verified-by` marker must be well formed, end its
 block and name a test that runs. Write `<!-- verified-by: <test> -->` on one line at the end of the paragraph,
 list item or table row the test asserts. Only a current hand-written reference must mark every non-exempt block.
 The `check` command reads the test definition. The `evidence` command requires a passing case in the report from
@@ -463,8 +481,9 @@ these conditions for every repository that vendors it. The owner checks them in 
   `env:` on the kit's steps; Node pinned to a patch release of 24 (Vendor it, step 6).
 - **C3. The workflow.** `standard.workflow` names the workflow whose job is the branch's required check (set in
   the infrastructure repository through OpenTofu), and nothing else; the kit holds it to `.github/workflows/` but cannot read branch
-  protection. The pull request that changes that workflow, `docs-kit.config.json`, the fields file, the guide runner
-  file or the vendored folder is a draft until the owner's yes (CODEOWNERS).
+  protection. A pull request that changes that workflow, `docs-kit.config.json`, the fields file, the guide runner
+  file or the vendored folder is a draft until the owner's yes (CODEOWNERS). The inventory file and the rulings
+  log are gated like the config (H1, M3).
 - **C4. Pages.** `pages.include` covers every page the repository publishes or shows; `allowEmpty` is never set;
   `report` runs beside `check`.
 - **C5. Tests.** The test glob includes the guide runner file and excludes the vendor folder. The guide runner file
@@ -510,6 +529,8 @@ these conditions for every repository that vendors it. The owner checks them in 
 - **C12. Re-pin** (new). The consumer re-pins to a kit commit at or after the one that lands H1's fix, or carries
   C9's guard until it does. Kit 0.1.1 lands that fix (`--junit-python`), so a consumer on it meets C12 by passing its
   Python report with `--junit-python`.
+- **C13. Migration.** A pull request that migrates pages to v0.2 changes nothing those pages describe (M4), and
+  its reviewer compares every page's checks before and after (M2).
 
 ### A program other than `node`: the `python3` design (condition C7)
 
@@ -541,7 +562,12 @@ re-review of C8 approves kit 0.1.1, no consumer runs a Python script from a guid
 
 ## Owner rulings log
 
-Set `standard.rulings` to a repository-relative Markdown path, such as `docs/rulings.md`. Give the file one table.
+Set `standard.rulings` to a repository-relative Markdown path, such as `docs/rulings.md`. After optional front
+matter, write one Markdown heading, introductory prose and one table that ends the file. Start the header,
+delimiter and every row with a pipe. Only blank lines may follow the table. Under `DOCS-fields`, `check`
+refuses HTML comments or other raw HTML anywhere in the file, code fences, a second table, missing leading
+pipes and any text after the table.
+
 Use a positive, increasing ruling number, a calendar date, the speaker, their exact words in double quotes, and a
 source message ID or link. Append a correction with a reference to the earlier ruling.
 
@@ -550,9 +576,11 @@ source message ID or link. Append a correction with a reference to the earlier r
 | R1 | 2026-12-01 | Owner | "Keep the review notes." | message-123 |
 | R2 | 2026-12-02 | Owner | "Corrects R1: Keep the signed review notes." | message-129 |
 
-An ADR or a proposal can cite both entries with `rulings: [R1, R2]`; on any other type the field is refused. With the log configured, `check` validates the table and
-ADR references under `DOCS-fields`. On a pull request, `scope` compares the rows at the merge base and head.
-Editing, removing, inserting among, or reordering existing rows fails `DOCS-append-only`.
+An ADR or a proposal can cite both entries with `rulings: [R1, R2]`. Other v0.2 types cannot use this field.
+With the log configured, `check` validates the table and the references under `DOCS-fields`.
+On a pull request, the head must start with the entire
+merge-base file, including its front matter, heading and introduction. Only line endings are normalized.
+Append new rows at the end. Any edit to the existing log fails `DOCS-append-only`, even if the log moves.
 
 ## Moving pages to v0.2 (fix)
 
