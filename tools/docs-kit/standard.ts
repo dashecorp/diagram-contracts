@@ -11,7 +11,7 @@ import path, { posix } from 'node:path'
 import { TextDecoder } from 'node:util'
 
 import { liveCiCommands, liveRunSteps, REPORT_ONLY_RULES, shellCommands, splitAssignments, triggerGap, type CiCommand } from './ci-workflow.ts'
-import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, readJsonFile, standardSettingsOf, type Interpreters,
+import { CONFIG_FILE, entersNever, fieldPagesOf, INTERPRETER_FLAGS, kitConfig, NEVER_ENTERED, pagesOf, readJsonFile, standardSettingsOf, type Interpreters,
   type RunEntry, type StandardSettings } from './config.ts'
 import { DECISION_LEDGER, logSafe } from './decisions-ledger.ts'
 import { pageDiagrams } from './diagrams.ts'
@@ -1561,9 +1561,62 @@ export function writeWholePages(repo: string, plugin: DocsPlugin): string[] {
   return [...pages.keys()]
 }
 
+/** Issue #359: what the `coverage` command counts. The judging loop tallies it while it judges, so the figure and the
+ * check have one source: `held` is a current page whose kind has a check and on which DOCS-current finds nothing,
+ * `decisions` a decision record that can be in force (D94: its status, as the kit reads it, is draft or current, so a
+ * superseded or historical one, v0.2 `archived`, is left out), `enforced` a current decision on which DOCS-current
+ * finds nothing, `unheld` the length of the M2 list. */
+export type DocsCoverage = { pages: number; held: number; decisions: number; enforced: number; unheld: number }
+
+const counted = (count: number, one: string, many = one + 's') => `${count} ${count === 1 ? one : many}`
+
+/** The text of a coverage block (`standard.coverage`): one line, with no date and no commit, so only a change in
+ * what CI holds makes it stale. */
+export function coverageText({ pages, held, decisions, enforced, unheld }: DocsCoverage): string {
+  return `CI holds ${held} of ${counted(pages, 'page')} and enforces ${enforced} of ${counted(decisions, 'decision record')}; ` +
+    `${counted(unheld, 'active page has', 'active pages have')} no check.`
+}
+
+type Judged = { pages: number; violations: DocsViolation[]; inventoryLines?: string[]; unheld?: string[]; unproven?: DocsViolation[] }
+
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
-export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>):
-  { pages: number; violations: DocsViolation[]; inventoryLines?: string[]; unheld?: string[]; unproven?: DocsViolation[] } {
+export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>): Judged {
+  const { coverage: _, ...judged } = judge(repo, plugin, outcomes)
+  return judged
+}
+
+/** Issue #359: every coverage block (`standard.coverage`) on a Markdown file of the repository that the standard does
+ * not cover, by its opening marker. No check compares such a block, so a figure there could be written by hand: it
+ * fails. Without `standard.coverage`, none. */
+export function strayCoverageBlocks(repo: string, settings: StandardSettings = standardSettingsOf(repo)): { file: string; line: number }[] {
+  const name = settings.coverage
+  if (name === undefined) return []
+  const covered = new Set(standardPages(repo, settings))
+  const stray: { file: string; line: number }[] = []
+  const source = { generators: new Map<string, (repo: string) => string>(), projectSourceLink: /(?!)/ }
+  for (const file of pagesOf(repo, { include: ['**/*.md'], exclude: [] })) {
+    if (covered.has(file)) continue
+    const targets = new Map<number, GeneratedTarget>()
+    scanGeneratedBlocks(repo, readFileSync(path.join(repo, file), 'utf8'), source, new Map(), new Set([name]), targets)
+    for (const [line, target] of targets) if (target.name === name) stray.push({ file, line })
+  }
+  return stray
+}
+
+/** The message for a coverage block outside the covered pages (DOCS-blocks). */
+export const strayCoverageMessage = (name: string) =>
+  `the generated block "${name}" stands on a page the standard does not cover, where no check compares it: move it to a covered page`
+
+/** The message for a configured coverage block that no covered page holds (DOCS-blocks). */
+export const missingCoverageMessage = (name: string) =>
+  `no covered page holds a <!-- generated:${name} --> block, which standard.coverage names`
+
+/** The coverage of the pages the standard covers, as `check` judges them now. */
+export function docsCoverage(repo: string, plugin: DocsPlugin): DocsCoverage {
+  return judge(repo, plugin).coverage
+}
+
+function judge(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>): Judged & { coverage: DocsCoverage } {
   const std = standardOf(repo, plugin)
   const { settings } = std
   const files = standardPages(repo, settings)
@@ -1580,6 +1633,14 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     violations.push({ rule: 'DOCS-fields', file: settings.fields, line: 1, message }))
   const commands = settings.generatedCommands ?? {}
   const commandNames = new Set(Object.keys(commands))
+  // Issue #359: a coverage block is known to the scan as a command's block is, and compared after the loop, when
+  // every page is counted.
+  const coverageName = settings.coverage
+  const knownNames = coverageName === undefined ? commandNames : new Set([...commandNames, coverageName])
+  const coverageBlocks: { file: string; line: number; text: string }[] = []
+  // Every opening marker of the coverage block on a covered page, closed or not, as the coverage command counts them.
+  let coverageMarkers = 0
+  const tally = { held: 0, decisions: 0, enforced: 0 }
   const commandPlans = new Map<string, string | undefined>()
   /** Why the runner would refuse a generatedCommands entry's command, or undefined; planned once per name. */
   const commandProblem = (name: string): string | undefined => {
@@ -1589,10 +1650,10 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     }
     return commandPlans.get(name)
   }
-  for (const name of commandNames) {
+  for (const name of knownNames) {
     if (plugin.generated.source.generators.has(name)) {
       violations.push({ rule: 'DOCS-blocks', file: CONFIG_FILE, line: 1,
-        message: `"${name}" is both a plugin generator and a standard.generatedCommands entry; one name runs one generator` })
+        message: `"${name}" is both a plugin generator and ${name === coverageName ? 'the standard.coverage block' : 'a standard.generatedCommands entry'}; one name runs one generator` })
     }
   }
   for (const file of files) {
@@ -1601,15 +1662,18 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     const page: Page = { file, text, fields: frontMatter(text, report) }
     // Generated blocks (numbers and tables) on every covered page, drafts and the root README included: a stale one
     // fails here, in the judging check, where the separate generated-blocks step only reports it.
-    const generatedTargets = inventory ? new Map<number, GeneratedTarget>() : undefined
-    const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks, commandNames, generatedTargets)
+    const generatedTargets = new Map<number, GeneratedTarget>()
+    const scan = scanGeneratedBlocks(repo, text, plugin.generated.source, blocks, knownNames, generatedTargets)
+    for (const { name } of generatedTargets.values()) if (name === coverageName) coverageMarkers += 1
     for (const { index, message } of scan.problems) report('DOCS-blocks', index + 1, message)
     for (const { name, start } of scan.stale) {
       report('DOCS-blocks', start, `stale generated block "${name}"; run ${plugin.generated.write}`)
     }
     // Kit 0.1.1 part 2 (issue #315): a block of a generatedCommands entry is compared in the Tests step, where the guide
     // runner runs its command; here its command is only planned, and a command the runner would refuse fails.
-    const pageCommands = scan.commands
+    const pageCommands = scan.commands.filter(({ name }) => name !== coverageName)
+    const pageCoverage = scan.commands.filter(({ name }) => name === coverageName)
+    for (const { start, text: block } of pageCoverage) coverageBlocks.push({ file, line: start, text: block })
     for (const { name, start } of pageCommands) {
       const problem = commandProblem(name)
       if (problem !== undefined) report('DOCS-blocks', start, `generated block "${name}" runs "${commands[name]?.command ?? ''}", which the runner refuses: ${problem}`)
@@ -1700,26 +1764,35 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
       report('DOCS-blocks', pageCommands[0]?.start ?? 1, `the doc:run blocks and the generated blocks of standard.generatedCommands of a page may take at most ` +
         `${MAX_PAGE_SECONDS} s together (each block its timeout); this page's take ${runSeconds + commandSeconds} s`)
     }
-    if (inventory && generatedTargets) {
+    if (inventory) {
       const failures = new Map(scan.problems.map(({ index, message }) => [index + 1, message]))
       for (const { start } of scan.stale) failures.set(start, 'stale generated block')
       const runs = new Map(pageCommands.map(({ start, name }, index) => [start,
         `${settings.guideRunner} > ${generatedStepTitle(file, index, name)}`]))
       const overBudget = pageCommands.length > MAX_BLOCK_COMMANDS || runSeconds + commandSeconds > MAX_PAGE_SECONDS
       for (const [line, { name, matched }] of generatedTargets) {
+        // A closed coverage block is observed after the loop, with its comparison.
+        if (pageCoverage.some(({ start }) => start === line)) continue
         const run = runs.get(line)
         const reason = run ? (overBudget ? 'page exceeds the guide runner budget' : commandProblem(name))
           : matched ? undefined : 'no generator compared this block successfully'
         inventory.observe(file, 'generated', name, line, failures.get(line) ?? reason, run)
       }
     }
+    // D94: only a decision record that can be in force counts, by the status the kit reads (v0.2 lifecycle mapped).
+    if (kind === 'decision' && live) tally.decisions += 1
     if (status?.value !== 'current') continue
     current.push(file)
-    if (kind === 'record' && page.fields?.has('lifecycle')) unheld.push(file)
+    const noCheck = kind === 'record' && page.fields?.has('lifecycle') === true
+    if (noCheck) unheld.push(file)
     // DOCS-current runs with or without an inventory: the inventory adds obligations, it never removes this one.
     const reason = (DOC_KINDS as readonly string[]).includes(kind) || (kind === 'record' && page.fields?.has('type'))
       ? notCurrent(std, page, kind, generators, workflow) : 'a current doc has a known kind'
     if (reason) report('DOCS-current', status.line, reason)
+    else if (!noCheck) {
+      tally.held += 1
+      if (kind === 'decision') tally.enforced += 1
+    }
     for (const { line, target } of missingPaths(repo, text, pathRootSet)) {
       if (!record.has(line)) report('DOCS-exists', line, `names a missing path: ${target}`)
     }
@@ -1730,11 +1803,24 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
   for (const { page, line, target, problem } of linkProblems(repo, current)) {
     violations.push({ rule: 'DOCS-exists', file: page, line, message: `links to ${target}: ${problem}` })
   }
+  const coverage: DocsCoverage = { pages: files.length, ...tally, unheld: unheld.length }
+  for (const { file, line, text } of coverageBlocks) {
+    const stale = text !== coverageText(coverage)
+    if (stale) violations.push({ rule: 'DOCS-blocks', file, line, message: `stale generated block "${coverageName}"; run the kit's coverage command` })
+    inventory?.observe(file, 'generated', coverageName ?? '', line, stale ? 'stale generated block' : undefined)
+  }
+  for (const { file, line } of strayCoverageBlocks(repo, settings)) {
+    violations.push({ rule: 'DOCS-blocks', file, line, message: strayCoverageMessage(coverageName ?? '') })
+  }
+  // A configured block that no covered page holds shows no figure, so plain check fails it as `coverage --check` does.
+  if (coverageName !== undefined && !coverageMarkers) {
+    violations.push({ rule: 'DOCS-blocks', file: CONFIG_FILE, line: 1, message: missingCoverageMessage(coverageName) })
+  }
   const inventoryLines = inventory?.finish(files, violations)
   if (inventory) violations.push(...inventory.violations)
   violations.sort((left, right) => left.file < right.file ? -1 : left.file > right.file ? 1 : left.line - right.line)
   return { pages: files.length, violations, ...(inventoryLines && { inventoryLines }), ...(unheld.length && { unheld }),
-    ...(inventory?.unproven.length && { unproven: inventory.unproven }) }
+    ...(inventory?.unproven.length && { unproven: inventory.unproven }), coverage }
 }
 
 /** The lines the judging check prints: one per finding, and always the count. Security review S1 (issue #304, finding
