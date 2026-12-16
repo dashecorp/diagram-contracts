@@ -82,9 +82,10 @@ function git(root: string, ...args: string[]): string {
 function scopeFixture(root: string) {
   const put = (file: string, text: string) => writeFileSync(path.join(root, file), text)
   mkdirSync(path.join(root, 'docs'))
-  put(CONFIG_FILE, JSON.stringify({ version: 1, pages: { include: ['docs/*.md'] },
-    standard: { fields: 'fields.json', rootPages: ['README.md'], types: ['story'], run: [],
+  const configure = (inventory?: string, include = ['docs/*.md']) => put(CONFIG_FILE, JSON.stringify({ version: 1, pages: { include },
+    standard: { inventory, fields: 'fields.json', rootPages: ['README.md'], types: ['story'], run: [],
       guideRunner: 'guide.test.ts', pathRoots: [], testRoots: ['tests'], workflow: '.github/workflows/test.yml' } }))
+  configure()
   mkdirSync(path.join(root, 'tests'))
   put('tests/limits.test.ts', "import test from 'node:test'\ntest('limit', () => {})\n")
   put('code.ts', 'original')
@@ -104,8 +105,97 @@ function scopeFixture(root: string) {
     return git(root, 'rev-parse', 'HEAD')
   }
   const scope = (base: string, head: string, body = '') => pullRequestReport(root, NO_PLUGIN, { base, head, body })
-  return { put, pages, commit, scope }
+  return { put, pages, commit, scope, configure }
 }
+
+function claimFixture(root: string) {
+  const f = scopeFixture(root)
+  f.configure('claims.json')
+  const page = 'docs/page.md'
+  const target = 'tests/limits.test.ts > limit'
+  const pathClaim = { page, check: 'describes', target: 'code.ts' }
+  const markerClaim = { page, check: 'verified-by', target }
+  const inventory = (claims: object[], file = 'claims.json') => f.put(file, JSON.stringify({ version: 1, claims }))
+  const draft = '---\ntitle: Notes\nowner: team\ntype: reference\nlifecycle: draft\ndescribes: code.ts\n---\n# Notes\n\n'
+  f.put('fields.json', '{}')
+  f.put(page, draft + 'The limit is five. <!-- verified-by: ' + target + ' -->\n')
+  inventory([pathClaim, markerClaim])
+  const base = f.commit()
+  const markerLine = 'docs-claim-removed: ' + page + ' verified-by ' + target
+  const pathLine = 'docs-claim-removed: ' + page + ' describes code.ts'
+  return { ...f, base, inventory, page, draft, pathClaim, markerLine, pathLine }
+}
+
+test('#352 M3 B1: removing a marker and claim together needs its exact body line, even with other edits', () => {
+  withFolder(root => {
+    const f = claimFixture(root)
+    f.put(f.page, f.draft + 'The limit is 99.\n')
+    f.inventory([f.pathClaim])
+    assert.deepEqual(checkDocsStandard(root, NO_PLUGIN).violations, [])
+    const head = f.commit()
+    const rejected = f.scope(f.base, head, ['docs-confirmed: ' + f.page, 'prefix ' + f.markerLine, f.markerLine + ' extra'].join('\n'))
+    assert.equal(rejected.exitCode, 1)
+    assert.ok(rejected.lines.some(line => line.includes('[DOCS-scope]') && line.includes(f.markerLine)))
+    const accepted = f.scope(f.base, head, 'Reviewed.\r\n' + f.markerLine + '\r\n')
+    assert.equal(accepted.exitCode, 0)
+    assert.ok(accepted.lines.some(line => line.includes(f.markerLine)))
+  })
+})
+
+test('#352 M3 B3: repointing the inventory to an empty file requires every lost claim', () => {
+  withFolder(root => {
+    const f = claimFixture(root)
+    f.inventory([], 'empty.json')
+    f.configure('empty.json')
+    const head = f.commit()
+    const one = f.scope(f.base, head, f.markerLine)
+    assert.equal(one.exitCode, 1)
+    assert.ok(one.lines.some(line => line.includes('[DOCS-scope]') && line.includes(f.pathLine)))
+    assert.ok(one.lines.some(line => line.includes(f.markerLine)))
+    assert.equal(f.scope(f.base, head, f.pathLine + '\n' + f.markerLine).exitCode, 0)
+  })
+})
+
+test('#352 M3 B4: a page excluded at the head loses its claims even if the inventory is unchanged', () => {
+  withFolder(root => {
+    const f = claimFixture(root)
+    f.configure('claims.json', ['other/*.md'])
+    const head = f.commit()
+    // The checkout (for example a merge commit) can include the page again.
+    f.configure('claims.json')
+    const result = f.scope(f.base, head)
+    assert.equal(result.exitCode, 1)
+    for (const lost of [f.pathLine, f.markerLine]) assert.ok(result.lines.some(line => line.includes(lost)))
+  })
+})
+
+test('#352 M3 B8: removing standard.inventory fails even if the body confirms all the claims', () => {
+  withFolder(root => {
+    const f = claimFixture(root)
+    f.configure()
+    const result = f.scope(f.base, f.commit(), f.pathLine + '\n' + f.markerLine)
+    assert.equal(result.exitCode, 1)
+    assert.match(result.lines.join('\n'), /\[DOCS-scope\].*standard\.inventory/)
+  })
+})
+
+test('#352 M3: moving the same claims keeps coverage, and a removed guide uses the implicit steps target', () => {
+  withFolder(root => {
+    const f = claimFixture(root)
+    const guide = { page: f.page, check: 'guide-steps' }
+    f.inventory([guide, f.pathClaim])
+    const base = f.commit()
+    f.configure('moved.json')
+    f.inventory([f.pathClaim, { ...guide, target: 'steps' }], 'moved.json')
+    const moved = f.commit()
+    f.inventory([f.pathClaim], 'moved.json')
+    const removed = f.commit()
+    assert.equal(f.scope(base, moved).exitCode, 0)
+    const line = 'docs-claim-removed: ' + f.page + ' guide-steps steps'
+    assert.ok(f.scope(base, removed).lines.some(message => message.includes(line)))
+    assert.equal(f.scope(base, removed, line).exitCode, 0)
+  })
+})
 
 const confirmations = 'docs-confirmed: README.md\ndocs-confirmed: docs/page.md'
 

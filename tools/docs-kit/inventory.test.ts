@@ -7,7 +7,7 @@ import test, { after } from 'node:test'
 import { kitConfig } from './config.ts'
 import { NO_PLUGIN, type DocsPlugin } from './plugin.ts'
 import { checkDocsStandard, docsReport, guideSteps } from './standard.ts'
-import type { Outcome } from './evidence.ts'
+import { evidenceReport, type Outcome } from './evidence.ts'
 
 const page = 'docs/example.md'
 const named = 'tests/facts.test.ts > answers'
@@ -62,6 +62,32 @@ test('absent inventory preserves the legacy findings and report exactly', () => 
   // Without an inventory nothing runs DOCS-inventory, so it cannot stand as a decision's enforcement.
   f.write(page, header(['kind: decision', 'status: current', 'enforced_by: [DOCS-inventory]'].join('\n')))
   assert.match(checkDocsStandard(f.root, NO_PLUGIN).violations[0]?.message ?? '', /no registered rule/)
+})
+
+test('#352 M1 B5 and B1b: adding an unmarked paragraph fails even with evidence for the original reference', () => {
+  const f = fixture()
+  f.inventory([claim('describes', 'hello.mjs'), claim('verified-by', named)])
+  const reference = header('type: reference\nlifecycle: active\ndescribes: [hello.mjs]') + marker
+  f.write(page, reference)
+  assert.deepEqual(f.check().violations, [])
+  f.write(page, reference + '\n\nThe fee is 99, and nothing checks it.')
+  const result = f.check()
+  assert.deepEqual(result.violations.map(v => v.rule), ['DOCS-verified'])
+  assert.match(result.violations[0]?.message ?? '', /paragraph.*verified-by/)
+  assert.ok(result.inventoryLines?.includes('DOCS inventory ' + page + ': failed'))
+})
+
+test('#352 M1 B5: an active guide with a claimed step still rejects an untagged fence and inline command', () => {
+  const f = fixture()
+  f.inventory([claim('describes', 'hello.mjs'), claim('guide-steps')])
+  const active = header('type: guide\nlifecycle: active\ndescribes: [hello.mjs]') + guide
+  f.write(page, active)
+  assert.deepEqual(f.check().violations, [])
+  f.write(page, active + '\n\n```sh\nnode hello.mjs\n```\n\nRun `git push --force`.')
+  const findings = f.check().violations.filter(v => v.rule === 'DOCS-guide')
+  assert.equal(findings.length, 2)
+  assert.match(findings[0]?.message ?? '', /fence in a current guide/)
+  assert.match(findings[1]?.message ?? '', /inline code.*git push --force/)
 })
 
 test('inventory config accepts only a relative repository file path', () => {
@@ -201,7 +227,29 @@ test('all six claims pass on their own targets and the per-page results have sta
   assert.deepEqual(f.check(), result)
 })
 
-test('check consumes the actual guide runner report for a command-generated block', () => {
+test('#352 M5 B6: pending evidence defers only the run, never a missing target or a static error', () => {
+  const f = fixture()
+  f.write(page, header(fields) + marker)
+  f.inventory([claim('describes', 'hello.mjs'), claim('verified-by', named)])
+  const pending = docsReport(f.root, plugin)
+  assert.equal(pending.exitCode, 0)
+  assert.ok(pending.lines.includes('DOCS inventory ' + page + ': claims pending evidence'))
+  assert.ok(pending.lines.includes('  verified-by "' + named + '": pending'))
+  assert.ok(pending.lines.includes('  describes "hello.mjs": passed'))
+  assert.ok(!pending.lines.includes('DOCS inventory ' + page + ': verified'))
+  f.write(page, header(fields))
+  const missing = docsReport(f.root, plugin)
+  assert.equal(missing.exitCode, 1)
+  assert.match(missing.lines.join('\n'), /verified-by .*missing target/)
+  f.write(page, header(fields) + marker)
+  rmSync(path.join(f.root, 'hello.mjs'))
+  const broken = docsReport(f.root, plugin)
+  assert.equal(broken.exitCode, 1)
+  assert.ok(broken.lines.includes('  verified-by "' + named + '": pending'))
+  assert.ok(broken.lines.includes('DOCS inventory ' + page + ': failed'))
+})
+
+test('#352 M5 B6: plain check defers a command-generated block and check --junit requires its runner case', () => {
   const f = fixture()
   f.config({ inventory: 'claims.json', generatedCommands: { greeting: { command: 'node hello.mjs' } } })
   // A draft: a current contract would also need a contract reader (DOCS-current), which this test is not about.
@@ -222,7 +270,14 @@ test('check consumes the actual guide runner report for a command-generated bloc
   const run = (...args: string[]) => spawnSync(process.execPath, ['--disallow-code-generation-from-strings', ...args],
     { cwd: f.root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
   const cli = path.join(import.meta.dirname, 'docs-kit.ts')
-  assert.equal(run(cli, 'check').status, 1)
+  const pending = run(cli, 'check')
+  assert.equal(pending.status, 0, pending.stdout + pending.stderr)
+  assert.match(pending.stdout, /docs\/example\.md: claims pending evidence/)
+  assert.match(pending.stdout, /generated "greeting": pending/)
+  f.write('cases.xml', '<testsuites/>')
+  const missing = run(cli, 'check', '--junit', 'cases.xml')
+  assert.equal(missing.status, 1)
+  assert.match(missing.stdout, /no JUnit evidence/)
   const reports = run('--test', '--test-reporter=junit', runner)
   assert.equal(reports.status, 0, reports.stdout + reports.stderr)
   f.write('cases.xml', reports.stdout)
@@ -230,6 +285,27 @@ test('check consumes the actual guide runner report for a command-generated bloc
   assert.equal(checked.status, 0, checked.stdout + checked.stderr)
   assert.match(checked.stdout, /generated "greeting": passed/)
   assert.equal(run(cli, 'check', '--junit-python', 'cases.xml').status, 1)
+})
+
+test('#352 M5: evidence holds a deferred claim that no other evidence rule reads, so skipping check --junit cannot pass', () => {
+  const f = fixture()
+  // An archived page is not live: before this, only check --junit read the test its marker names.
+  f.write(page, header('type: reference\nlifecycle: archived\ndescribes: [hello.mjs]') + marker)
+  f.inventory([claim('describes', 'hello.mjs'), claim('verified-by', named)])
+  const plain = docsReport(f.root, plugin)
+  assert.equal(plain.exitCode, 0, plain.lines.join('\n'))
+  assert.ok(plain.lines.includes('  verified-by "' + named + '": pending'))
+  const report = (name: string) => '<testsuites><testcase name="' + name + '" classname="test" file="tests/facts.test.ts"/></testsuites>'
+  const unproven = evidenceReport(f.root, plugin, [report('another test')])
+  assert.equal(unproven.exitCode, 1)
+  assert.ok(unproven.lines.includes('DOCS ' + page + ':9: [DOCS-inventory] verified-by "' + named + '": no JUnit evidence for ' + named))
+  assert.match(unproven.lines.at(-1) ?? '', /^DOCS evidence: 1 problem\(s\)/)
+  const proven = evidenceReport(f.root, plugin, [report('answers')])
+  assert.equal(proven.exitCode, 0, proven.lines.join('\n'))
+  // A static inventory finding stays check's own: evidence adds only the runs.
+  f.inventory([claim('describes', 'hello.mjs')])
+  assert.equal(evidenceReport(f.root, plugin, [report('answers')]).exitCode, 0)
+  assert.equal(docsReport(f.root, plugin).exitCode, 1)
 })
 
 test('a whole-page generator needs a claim, and a claimed one without a checker fails', () => {

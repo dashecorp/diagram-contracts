@@ -14,7 +14,7 @@
 // entry in the docs config.
 //
 // The pull request body is untrusted input. It is read here from the event file GitHub writes ($GITHUB_EVENT_PATH),
-// never through a shell or a `${{ }}` expression, and only matched line by line against one fixed pattern; nothing in
+// never through a shell or a `${{ }}` expression, and only matched line by line against expected confirmations; nothing in
 // it is run, evaluated or used as a path. Git is run without a shell, with fixed arguments and commit ids checked to
 // be 40 hex digits. Plain Node, no package (ADR 0002).
 //
@@ -34,9 +34,11 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { CONFIG_FILE, parseJson, rulingsPath, fieldPagesOf, INTERPRETER_FLAGS, standardSettingsOf, type StandardSettings } from './config.ts'
+import { CONFIG_FILE, fieldPagesOf, INTERPRETER_FLAGS, parseJson, parseKitConfig, pathMatches,
+  rulingsPath, standardFilePath, standardSettingsOf, type StandardSettings } from './config.ts'
 import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
+import { CheckInventory } from './inventory.ts'
 import type { DocsPlugin } from './plugin.ts'
 import { rulingAppendProblems } from './rulings.ts'
 import { frontMatter, normalizeFields, sidecarFields, type Field } from './schema.ts'
@@ -314,6 +316,56 @@ export function programsReport(settings: StandardSettings): string[] {
   return lines
 }
 
+/** Only regular files at the PR head can retain a claim. Do not pass names from the inventory as git pathspecs. */
+function regularFilesAt(repo: string, at: string): Set<string> {
+  if (!COMMIT.test(at)) throw new Error('expected a 40-digit commit id')
+  // The full listing can exceed spawnSync's default 1 MiB even for a small inventory.
+  const options = { cwd: repo, encoding: 'utf8' as const, env: gitEnv(), maxBuffer: 64 * 1024 * 1024 }
+  const run = spawnSync('git', [...GIT, 'ls-tree', '-rz', '--full-tree', at], options)
+  if (run.error) throw run.error
+  if (run.status !== 0) throw new Error(`git ls-tree at ${at} failed: ${run.stderr.trim()}`)
+  const files = new Set<string>()
+  for (const entry of run.stdout.split('\0')) {
+    if (entry.startsWith('100')) files.add(entry.slice(entry.indexOf('\t') + 1))
+  }
+  return files
+}
+
+/** #352 M3: compare declarations, independent of edits to the page or its markers. A retained claim
+ * outside the head's standard page set no longer holds the page either. */
+function claimRemovals(repo: string, at: string, before: (file: string) => string,
+  previous: string, body: string, lines: string[]): DocsViolation[] {
+  const text = fileAt(repo, at, CONFIG_FILE)
+  const config = text ? parseKitConfig(repo, text) : undefined
+  const file = config?.standard?.inventory
+  const old = new CheckInventory(repo, previous, undefined, before(previous))
+  const current = file ? new CheckInventory(repo, file, undefined, fileAt(repo, at, file)) : undefined
+  const problems: DocsViolation[] = []
+  const fail = (file: string, message: string) =>
+    problems.push({ rule: 'DOCS-scope', file: logSafe(file), line: 1, message: '[DOCS-scope] ' + logSafe(message) })
+  if (!file) fail(CONFIG_FILE, 'this pull request removes standard.inventory')
+  for (const issue of [...old.violations, ...(current?.violations ?? [])]) {
+    fail(issue.file, 'cannot compare inventory claims: ' + issue.message)
+  }
+  const files = current && regularFilesAt(repo, at)
+  const sidecar = new Set(config?.standard ? fieldPagesOf(config.standard) : [])
+  const covered = (page: string) => files?.has(page) && (sidecar.has(page) ||
+    (config?.pages.include.some(pattern => pathMatches(pattern, page)) &&
+      !config.pages.exclude.some(pattern => pathMatches(pattern, page))))
+  const confirmations = new Map<string, number>()
+  for (const line of body.split(/\r?\n/)) confirmations.set(line, (confirmations.get(line) ?? 0) + 1)
+  for (const { page, check, target } of old.declarations()) {
+    if (current?.declares(page, check, target) && covered(page)) continue
+    const line = `docs-claim-removed: ${page} ${check} ${target}`
+    const count = confirmations.get(line) ?? 0
+    if (count) {
+      confirmations.set(line, count - 1)
+      lines.push(`DOCS scope: removed claim confirmed in the pull request body: ${logSafe(line)}`)
+    } else fail(page, `removed claim: add the exact line "${line}" to the pull request body`)
+  }
+  return problems
+}
+
 /** Everything this step checks on one pull request in `repo` (a checkout with both commits), with the repository's
  * plugin: the log lines and the exit code. Issue #286: it also holds docs/decisions-log.md append-only from the merge
  * base to the head (decisions-ledger.ts, rule DOCS-append-only). */
@@ -332,10 +384,18 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   lines.push(...runLinesReport(guideRunLines(repo, plugin, changed, before)))
   lines.push(...programsReport(settings))
   // Kit 0.1.1 part 1 (issue #312): a nested page whose fields live in the fields file is read as a root page is.
+  const head = (file: string) => fileAt(repo, pr.head, file)
   const base = baseView(changed, before, readFileSync(path.join(repo, settings.fields), 'utf8'),
-    file => fileAt(repo, pr.head, file), { fields: settings.fields, rootPages: fieldPagesOf(settings) })
+    head, { fields: settings.fields, rootPages: fieldPagesOf(settings) })
   const docs = scopedDocs(repo, base.previous)
   const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
+  // Read the old paths before a config change can redirect or disable either comparison.
+  const config = parseJson(before(CONFIG_FILE) || '{}')
+  const prior = isObject(config) && isObject(config.standard) ? config.standard : {}
+  if ('inventory' in prior) {
+    const file = standardFilePath('inventory', prior.inventory)
+    problems.push(...claimRemovals(repo, pr.head, before, file, pr.body, lines))
+  }
   for (const doc of confirmed) {
     const loss = docs.find(page => page.doc === doc)?.loss
     lines.push(`DOCS scope: ${logSafe(doc)} re-confirmed in the pull request body` + (loss ? `: ${loss}` : ''))
@@ -346,17 +406,12 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   for (const { file, line, message } of problems) lines.push(`DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
   const compare = (oldFile: string, file: string, check: (before: string, after: string) => DocsViolation[]) =>
-    check(before(oldFile), fileAt(repo, pr.head, file))
+    check(before(oldFile), head(file))
   const ledger = compare(LOG, LOG, appendOnlyProblems)
   for (const { file, line, message } of ledger) lines.push(`DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS decisions log: ${ledger.length} problem(s); rows are only appended, and an existing row only gains a supersession marker`)
   // A PR can move the log or remove its config in the same commit that changes its rows.
-  let previous = settings.rulings
-  if (changed.includes(CONFIG_FILE)) {
-    const config = parseJson(before(CONFIG_FILE) || '{}')
-    const standard = isObject(config) ? config.standard : undefined
-    previous = isObject(standard) && 'rulings' in standard ? rulingsPath(standard.rulings) : undefined
-  }
+  const previous = 'rulings' in prior ? rulingsPath(prior.rulings) : undefined
   const file = settings.rulings ?? previous
   const rulings = file ? compare(previous ?? file, file, (before, after) => rulingAppendProblems(file, before, after)) : []
   for (const finding of rulings) lines.push(`DOCS ${file}:${finding.line}: [${finding.rule}] ${finding.message}`)
