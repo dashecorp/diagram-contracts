@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 
+import { appendOnlyProblems } from './decisions-ledger.ts'
 import { NO_PLUGIN } from './plugin.ts'
+import { rulingAppendProblems } from './rulings.ts'
 import { pullRequestReport } from './scope.ts'
 import { checkDocsStandard } from './standard.ts'
 
 const roots: string[] = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
-const header = '| Id | Date | Speaker | Words | Source |\n| --- | --- | --- | --- | --- |\n'
+const intro = '# Rulings\n\nThe words of the owner.\n\n'
+const table = '| Id | Date | Speaker | Words | Source |\n| --- | --- | --- | --- | --- |\n'
+const header = intro + table
 const row = '| R1 | 2024-02-29 | Owner | "Keep the table." | msg-123 |'
 const correction = '| R12 | 2026-12-15 | Owner | "Corrects R1: Keep both tables." | msg-125 |'
 const adr = '---\ntitle: Decision\nowner: team\ntype: adr\nlifecycle: draft\nstatus: proposed\n'
@@ -47,6 +51,68 @@ test('check validates the configured table, row shape, chronological id order an
   }
   put('rulings.md', header + row + '\n' + correction)
   assert.deepEqual(problems(), [])
+})
+
+test('#352 H1 G1, D6b: check and scope refuse a hidden log, a substitute table and a note withdrawing a ruling', () => {
+  const { put, problems } = fixture()
+  const original = header + row
+  const substitute = (table + row).replace(/^\|/gm, '').replace('Keep', 'Drop')
+  for (const log of [
+    intro + '<!--\n' + table + row + '\n-->\n\n' + substitute,
+    intro + '<table><tr><td>Drop the table.</td></tr></table>\n<div hidden>\n' + table + row + '\n</div>',
+    '<!--\n' + original + '\n-->', original + '\n\nR1 is withdrawn.',
+    intro + substitute + '\n\n' + table + row, original + '\n\n' + substitute,
+    intro + '<div hidden>\n' + table + row, original + '\n\n```\nwithdrawn\n```',
+  ]) {
+    put('rulings.md', log)
+    assert.ok(problems().some(p => p.rule === 'DOCS-fields'), log)
+    assert.equal(rulingAppendProblems('rulings.md', original, log)[0]?.rule, 'DOCS-append-only', log)
+  }
+})
+
+test('#352 H1: one heading and one visible, pipe-led table ending the file, with optional front matter', () => {
+  const { put, problems } = fixture()
+  for (const log of [table + row, '# Rulings\n\n' + table + row, intro + header + row, intro + table.replace('| ---', ' ---') + row,
+    intro + table + row.slice(1), intro + table + row.replace('Keep', '<b>Keep</b>'),
+    '---\ntitle: <!-- Hidden -->\n---\n' + header + row, intro + table + row + '\n\n' + table + correction]) {
+    put('rulings.md', log)
+    assert.ok(problems().some(p => p.rule === 'DOCS-fields'), log)
+  }
+  const base = '---\ntitle: Rulings\n---\n' + header + row
+  put('rulings.md', base + '\n\n')
+  assert.deepEqual(problems(), [])
+  const compare = (head: string) => rulingAppendProblems('rulings.md', base, head)
+  assert.deepEqual(compare((base + '\n' + correction).replaceAll('\n', '\r\n')), [])
+  assert.equal(compare(base.replace('title: Rulings', 'title: Withdrawn')).length, 1)
+  assert.equal(compare(base.replace('owner', 'editor')).length, 1)
+  assert.equal(compare(base + ' extra text').length, 1)
+  assert.equal(compare(base + '\n' + table + correction).length, 1)
+})
+
+test('#358 review: a log ending in blank lines still takes a new ruling, and both guards agree', () => {
+  const { put, problems } = fixture()
+  const base = intro + table + row
+  for (const tail of ['\n\n', '\n \n\t\n', '\n']) {
+    const head = base + '\n' + correction + tail
+    put('rulings.md', head)
+    assert.deepEqual(problems(), [], JSON.stringify(tail))
+    assert.deepEqual(rulingAppendProblems('rulings.md', base + tail, head), [], JSON.stringify(tail))
+  }
+  // The rows and the preamble above the blank lines stay protected.
+  const kept = base + '\n\n'
+  assert.equal(rulingAppendProblems('rulings.md', kept, base.replace('Keep', 'Drop') + '\n' + correction + '\n\n').length, 1)
+  assert.equal(rulingAppendProblems('rulings.md', kept, base + ' grown\n\n').length, 1)
+  assert.equal(rulingAppendProblems('rulings.md', kept, intro.replace('#', '##') + table + row + '\n\n').length, 1)
+  assert.equal(rulingAppendProblems('rulings.md', kept, base + '\n\nR1 is withdrawn.\n').length, 1)
+})
+
+test('#352 H1 G2: the real decisions log passes, but opening a comment or raw HTML outside its rows fails', () => {
+  const log = readFileSync(path.join(import.meta.dirname, '../../docs/decisions-log.md'), 'utf8')
+  assert.deepEqual(appendOnlyProblems(log, log), [])
+  for (const hidden of ['<!--\n' + log + '\n-->', '<div hidden>\n' + log + '\n</div>', 'Intro <!--\n' + log,
+    '<!-- verified-by: not closed\n' + log, '<details\n open>\n' + log]) {
+    assert.equal(appendOnlyProblems(log, hidden)[0]?.rule, 'DOCS-append-only')
+  }
 })
 
 test('ADR ruling ids must exist when a log is configured and absent config preserves earlier behavior', () => {
@@ -86,6 +152,7 @@ test('PR scope allows appends and protects the merge-base rows against edits, re
   const more = row.replace('R1', 'R15')
   for (const [log, expected] of [
     [original + '\n' + more, 0], [original.replace('Keep the table.', 'Keep one.'), 1],
+    [original.replace('owner', 'editor'), 1], ['<!--\n' + original + '\n-->', 1],
     [header + row, 1], [header + correction + '\n' + row, 1], [header + row + '\n' + more + '\n' + correction, 1],
   ] as const) {
     put('rulings.md', log)
@@ -93,6 +160,11 @@ test('PR scope allows appends and protects the merge-base rows against edits, re
     assert.equal(result.exitCode, expected, result.lines.join('\n'))
     assert.equal(result.lines.some(line => line.includes('[DOCS-append-only]')), expected === 1)
   }
+  configure('moved.md')
+  put('moved.md', original.replace('Keep the table.', 'Drop it.'))
+  assert.equal(pullRequestReport(root, NO_PLUGIN, { base, head: commit(), body: '' }).exitCode, 1)
+  put('moved.md', original + '\n' + more)
+  assert.equal(pullRequestReport(root, NO_PLUGIN, { base, head: commit(), body: '' }).exitCode, 0)
   configure()
   put('rulings.md', header)
   assert.equal(pullRequestReport(root, NO_PLUGIN, { base, head: commit(), body: '' }).exitCode, 1)

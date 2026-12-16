@@ -1156,6 +1156,16 @@ test('a superseded page says so under its badge and links its successor', (t) =>
 });
 
 
+test('#352 M2: an active record has no page check even when the Docs Standard run passed', (t) => {
+  const f = contractsFixture(t);
+  writeFileSync(join(f.root, 'docs/brain-site.md'), [
+    '---', 'title: Site', 'owner: lead', 'type: architecture', 'lifecycle: active', '---', '# Site',
+  ].join('\n'));
+  f.generate();
+  assert.equal(evidenceRow(f.page('docs/brain-site.md')), `| Evidence | [123](${RUN}): no check holds this page |`);
+  assert.match(evidenceRow(f.page('docs/README.md')), /the Docs Standard check passed/);
+});
+
 test('a v0.2 ADR shows its MADR status separately from its lifecycle and is indexed by type', (t) => {
   const f = contractsFixture(t);
   writeFileSync(join(f.root, 'docs/brain-site.md'), [

@@ -13,6 +13,9 @@ import test from 'node:test'
 import { CONFIG_FILE } from './config.ts'
 import { loadPlugin, main, pluginProblem } from './docs-kit.ts'
 import { KIT_NAME, KIT_VERSION, LOCK_FILE, lockedFiles, lockReport, lockWrite, MANIFEST_FILE, manifestOf, readLock } from './lock.ts'
+import { NO_PLUGIN } from './plugin.ts'
+import { pullRequestReport } from './scope.ts'
+import { checkDocsStandard } from './standard.ts'
 
 const kit = import.meta.dirname
 const FIXTURE = path.join(kit, 'fixtures/kit-alone')
@@ -74,6 +77,97 @@ function git(root: string, ...args: string[]): string {
   assert.equal(result.status, 0, result.stderr)
   return result.stdout.trim()
 }
+
+// Exercise the real merge-base comparison for front matter and fields-file entries in the same commits.
+function scopeFixture(root: string) {
+  const put = (file: string, text: string) => writeFileSync(path.join(root, file), text)
+  mkdirSync(path.join(root, 'docs'))
+  put(CONFIG_FILE, JSON.stringify({ version: 1, pages: { include: ['docs/*.md'] },
+    standard: { fields: 'fields.json', rootPages: ['README.md'], types: ['story'], run: [],
+      guideRunner: 'guide.test.ts', pathRoots: [], testRoots: ['tests'], workflow: '.github/workflows/test.yml' } }))
+  mkdirSync(path.join(root, 'tests'))
+  put('tests/limits.test.ts', "import test from 'node:test'\ntest('limit', () => {})\n")
+  put('code.ts', 'original')
+  put('other.ts', '')
+  const pages = (fields: Record<string, string>, title = 'Notes') => {
+    const data = { title, owner: 'team', ...fields }
+    const body = '# Notes\n\n' + (fields.type === 'architecture' || fields.type === 'story'
+      ? 'The limit is 99.\n' : 'The limit is five. <!-- verified-by: tests/limits.test.ts > limit -->\n')
+    put('README.md', body)
+    put('fields.json', JSON.stringify({ pages: { 'README.md': data } }))
+    put('docs/page.md', ['---', ...Object.entries(data).map(([k, v]) => k + ': ' + v), '---', body].join('\n'))
+  }
+  git(root, 'init', '-q')
+  const commit = () => {
+    git(root, 'add', '.')
+    git(root, 'commit', '-qm', 'Fixture', '--allow-empty')
+    return git(root, 'rev-parse', 'HEAD')
+  }
+  const scope = (base: string, head: string, body = '') => pullRequestReport(root, NO_PLUGIN, { base, head, body })
+  return { put, pages, commit, scope }
+}
+
+const confirmations = 'docs-confirmed: README.md\ndocs-confirmed: docs/page.md'
+
+test('#352 M2 A3, A4, A12c: losing a check or any described path requires confirmation even after a real edit', () => {
+  withFolder(root => {
+    const { pages, commit, scope, put } = scopeFixture(root)
+    const describes = '[code.ts, other.ts]'
+    pages({ kind: 'reference', status: 'current', describes })
+    assert.deepEqual(checkDocsStandard(root, NO_PLUGIN).violations, [])
+    const base = commit()
+    for (const fields of [
+      { type: 'story', lifecycle: 'active', describes },
+      { type: 'reference', lifecycle: 'active', describes: 'other.ts' },
+      { type: 'architecture', lifecycle: 'active' },
+    ] as const) {
+      pages(fields, 'The limit is 99')
+      assert.deepEqual(checkDocsStandard(root, NO_PLUGIN).violations, [])
+      const head = commit()
+      const failed = scope(base, head)
+      assert.equal(failed.exitCode, 1, failed.lines.join('\n'))
+      assert.ok(failed.lines.some(line => line.includes('docs-confirmed: docs/page.md')))
+      assert.ok(failed.lines.some(line => line.includes('docs-confirmed: README.md')))
+      const confirmed = scope(base, head, confirmations)
+      assert.equal(confirmed.exitCode, 0)
+      assert.match(confirmed.lines.join('\n'), /2 re-confirmed/)
+      assert.match(confirmed.lines.join('\n'), /record|lost.*code\.ts/)
+      put('code.ts', 'changed')
+    }
+    pages({ type: 'reference', lifecycle: 'active', describes }, 'A real update')
+    const active = commit()
+    assert.equal(scope(base, active).exitCode, 0)
+    pages({ type: 'architecture', lifecycle: 'active' })
+    assert.equal(scope(active, commit()).exitCode, 1)
+  })
+})
+
+test('#352 M4 A12, A12b and G3: unchanged, migrated and demoted pages still need an update in either vocabulary', () => {
+  withFolder(root => {
+    const { pages, commit, scope, put } = scopeFixture(root)
+    const legacy = { kind: 'reference', status: 'current', describes: 'code.ts' }
+    const active = { type: 'reference', lifecycle: 'active', describes: 'code.ts' }
+    pages(legacy)
+    const base = commit()
+    put('code.ts', 'changed')
+    const untouched = commit()
+    const fix = spawn(root, ['--disallow-code-generation-from-strings', path.join(kit, 'docs-kit.ts'), 'fix', '--to', 'v0.2', '--write'])
+    assert.equal(fix.status, 0, fix.stderr)
+    assert.equal(fix.lines.filter(line => line.startsWith('Wrote ')).length, 2)
+    const migrated = commit()
+    pages({ ...legacy, status: 'draft' })
+    const oldDraft = commit()
+    pages({ ...active, lifecycle: 'draft' })
+    put('code.ts', 'changed again')
+    const draft = commit()
+    for (const [from, to] of [[base, untouched], [base, migrated], [base, oldDraft], [migrated, draft], [base, draft]] as const) {
+      const failed = scope(from, to)
+      assert.equal(failed.exitCode, 1, failed.lines.join('\n'))
+      assert.match(failed.lines.join('\n'), /2 problem\(s\)/)
+      assert.equal(scope(from, to, confirmations).exitCode, 0)
+    }
+  })
+})
 
 const SIX_CHECKS = (blocks: string[]) => [
   'FRONTMATTER: reads 2 page(s); every Markdown page under docs/ (not the config page set)',

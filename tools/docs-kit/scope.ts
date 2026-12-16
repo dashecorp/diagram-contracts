@@ -9,7 +9,7 @@
 //
 // Issue #269: an empty confirmation does not count. A `docs-confirmed:` line naming no doc, or a doc the change does
 // not require, confirms nothing (the log counts such lines). A change to the doc counts only when it changes the text
-// beyond spacing, the front matter's `status:` line, HTML comments and invisible format characters: an edit of only
+// beyond spacing, the front matter's type and status keys, HTML comments and invisible format characters: an edit of only
 // those (a demotion such as current to draft included) leaves the doc required. For a root page the same holds for its
 // entry in the docs config.
 //
@@ -39,7 +39,7 @@ import { appendOnlyProblems, logSafe } from './decisions-ledger.ts'
 import { LOG } from './decisions.ts'
 import type { DocsPlugin } from './plugin.ts'
 import { rulingAppendProblems } from './rulings.ts'
-import { frontMatter, normalizeFields } from './schema.ts'
+import { frontMatter, normalizeFields, sidecarFields, type Field } from './schema.ts'
 import { guideSteps, packageScripts, readGuide, scopedDocs, scriptOf, type DocsViolation, type ScopedDoc } from './standard.ts'
 
 const CONFIRMED = /^[ \t]*docs-confirmed:[ \t]*(\S+)[ \t]*$/
@@ -62,15 +62,17 @@ export function confirmationLines(body: string): number {
   return body.split(/\r?\n/).filter(line => CONFIRMATION_LINE.test(line)).length
 }
 
-/** A page's text without what does not change what a reader sees: invisible format characters (`\p{Cf}`, such as
- * U+200B, U+2060 and the byte order mark), the `status:` line of its front matter, HTML comments, then every whitespace
- * character. Two texts equal here differ only in spacing, status, comments or invisible characters (issue #269). */
+// #352 M4: fix --to v0.2 replaces both keys and can add an ADR status. None updates the page's content.
+const vocabulary = new Set(['kind', 'type', 'status', 'lifecycle'])
+
+/** Ignore vocabulary changes in front matter only, and spacing, comments and invisible characters throughout. */
 export function contentOf(text: string): string {
   const lines = text.replace(/\p{Cf}/gu, '').split(/\r?\n/)
-  if (lines[0] === '---') {
-    const end = lines.indexOf('---', 1)
+  if (lines[0]?.trimEnd() === '---') {
+    const end = lines.findIndex((line, i) => i > 0 && line.trimEnd() === '---')
     for (let index = 1; index < end; index++) {
-      if (/^(?:status|lifecycle):/.test(lines[index] ?? '')) lines[index] = ''
+      const key = /^([a-z]+):/.exec(lines[index] ?? '')?.[1]
+      if (key && vocabulary.has(key)) lines[index] = ''
     }
   }
   return lines.join('\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\s+/g, '')
@@ -84,15 +86,14 @@ function covers(described: string, changed: string): boolean {
   return changed === described || changed.startsWith(described + '/')
 }
 
-/** What the merge base adds to the head's view: the root pages whose entry in the docs config the pull request changes
- * beyond its status (their front matter lives there, so changing the entry changes the page), the root pages whose
- * entry changes only in its status, each doc's status at the base, and whether a changed doc's file changed in content,
- * not only in spacing, status, comments or invisible characters (issue #269). */
+/** The merge base distinguishes substantive edits from changes to the type and status vocabulary. For changed
+ * pages, previous also supplies the normalized fields used to detect lost checks and described paths. */
 export type BaseView = {
   edited: readonly string[]
   statusOnly: readonly string[]
   status: (doc: string) => string | undefined
   changedContent: (doc: string) => boolean
+  previous?: (doc: string) => Map<string, Field> | undefined
 }
 
 /** The `status:` value in a page's front matter, or undefined. */
@@ -111,11 +112,10 @@ function rootEntries(text: string): Record<string, unknown> {
   }
 }
 
-/** A root page's config entry without its status, as text to compare. */
+/** Ignore the same vocabulary in a fields-file entry as in front matter. */
 function entryContent(entry: unknown): string {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return JSON.stringify(entry ?? null)
-  const { status: _status, lifecycle: _lifecycle, ...rest } = entry as Record<string, unknown>
-  return JSON.stringify(rest)
+  return JSON.stringify(Object.fromEntries(Object.entries(entry).filter(([key]) => !vocabulary.has(key))))
 }
 
 /** The view from the merge base: `before` reads a file there, `now` is the fields file (StandardSettings.fields) at
@@ -130,13 +130,20 @@ export function baseView(changed: readonly string[], before: (file: string) => s
     entryContent(old[page]) !== entryContent(current[page]))
   const statusOnly = !configChanged ? [] : rootPages.filter(page => !edited.includes(page) &&
     JSON.stringify(old[page] ?? null) !== JSON.stringify(current[page] ?? null))
-  return { edited, statusOnly, changedContent: doc => contentOf(before(doc)) !== contentOf(head(doc)), status: doc => {
-    if (!rootPages.includes(doc)) return statusIn(before(doc))
+  const priorEntry = (doc: string) => {
     const entry = old[doc]
-    if (!entry || typeof entry !== 'object') return undefined
-    const fields = new Map(Object.entries(entry).map(([key, value]) => [key, { value: String(value), line: 1 }] as const))
-    return normalizeFields(fields).get('status')?.value
-  } }
+    return isObject(entry) ? normalizeFields(sidecarFields(entry, () => {})) : undefined
+  }
+  // Only a changed page or fields entry can lose coverage. Avoid a git lookup for every page on every PR.
+  const touched = new Set([...changed, ...edited, ...statusOnly])
+  const previous = (doc: string) => {
+    if (!touched.has(doc)) return undefined
+    if (rootPages.includes(doc)) return priorEntry(doc)
+    const raw = frontMatter(before(doc))
+    return raw && normalizeFields(raw)
+  }
+  return { edited, statusOnly, changedContent: doc => contentOf(before(doc)) !== contentOf(head(doc)),
+    previous, status: doc => rootPages.includes(doc) ? priorEntry(doc)?.get('status')?.value : statusIn(before(doc)) }
 }
 
 /** Each doc current at the head or at the merge base (the stricter of the two) whose described paths the change
@@ -153,7 +160,14 @@ export function scopeProblems(changed: readonly string[], docs: readonly ScopedD
   const confirmed: string[] = []
   const drafts: string[] = []
   const cosmetic: string[] = []
-  for (const { doc, line, describes, status } of docs) {
+  for (const { doc, line, describes, status, loss } of docs) {
+    // A real edit cannot confirm the removal of its own check or of a path from scope.
+    if (loss) {
+      if (confirmations.has(doc)) confirmed.push(doc)
+      else problems.push({ rule: 'DOCS-scope', file: doc, line,
+        message: `${loss}: add the line "docs-confirmed: ${doc}" to the pull request body` })
+      continue
+    }
     if (base.edited.includes(doc)) continue
     const edited = changed.includes(doc) || base.statusOnly.includes(doc)
     if (changed.includes(doc) && base.changedContent(doc)) continue
@@ -308,28 +322,38 @@ export function pullRequestReport(repo: string, plugin: DocsPlugin, pr: { base: 
   const settings = standardSettingsOf(repo)
   const changed = changedFiles(repo, pr.base, pr.head)
   const start = mergeBase(repo, pr.base, pr.head)
-  lines.push(...runLinesReport(guideRunLines(repo, plugin, changed, file => fileAt(repo, start, file))))
+  // The guide, coverage and cosmetic-edit checks can all request the same merge-base page.
+  const originals = new Map<string, string>()
+  const before = (file: string) => {
+    const text = originals.get(file) ?? fileAt(repo, start, file)
+    originals.set(file, text)
+    return text
+  }
+  lines.push(...runLinesReport(guideRunLines(repo, plugin, changed, before)))
   lines.push(...programsReport(settings))
-  const docs = scopedDocs(repo)
   // Kit 0.1.1 part 1 (issue #312): a nested page whose fields live in the fields file is read as a root page is.
-  const base = baseView(changed, file => fileAt(repo, start, file), readFileSync(path.join(repo, settings.fields), 'utf8'),
+  const base = baseView(changed, before, readFileSync(path.join(repo, settings.fields), 'utf8'),
     file => fileAt(repo, pr.head, file), { fields: settings.fields, rootPages: fieldPagesOf(settings) })
+  const docs = scopedDocs(repo, base.previous)
   const { problems, confirmed, drafts, cosmetic, unused } = scopeProblems(changed, docs, pr.body, base)
-  for (const doc of confirmed) lines.push(`DOCS scope: ${doc} re-confirmed in the pull request body`)
+  for (const doc of confirmed) {
+    const loss = docs.find(page => page.doc === doc)?.loss
+    lines.push(`DOCS scope: ${logSafe(doc)} re-confirmed in the pull request body` + (loss ? `: ${loss}` : ''))
+  }
   for (const doc of drafts) lines.push(`DOCS scope: ${doc} describes a changed path; draft, not required`)
   for (const doc of cosmetic) lines.push(`DOCS scope: ${doc} has ${COSMETIC}; that does not count as updating it`)
   if (unused > 0) lines.push(`DOCS scope: ${unused} docs-confirmed: line(s) in the body confirmed nothing (no doc named, or not a doc this pull request requires)`)
   for (const { file, line, message } of problems) lines.push(`DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS scope: ${problems.length} problem(s), ${confirmed.length} re-confirmed, ${drafts.length} draft(s) not required, ${changed.length} changed path(s), ${docs.length} scoped doc(s)`)
   const compare = (oldFile: string, file: string, check: (before: string, after: string) => DocsViolation[]) =>
-    check(fileAt(repo, start, oldFile), fileAt(repo, pr.head, file))
+    check(before(oldFile), fileAt(repo, pr.head, file))
   const ledger = compare(LOG, LOG, appendOnlyProblems)
   for (const { file, line, message } of ledger) lines.push(`DOCS ${file}:${line}: ${message}`)
   lines.push(`DOCS decisions log: ${ledger.length} problem(s); rows are only appended, and an existing row only gains a supersession marker`)
   // A PR can move the log or remove its config in the same commit that changes its rows.
   let previous = settings.rulings
   if (changed.includes(CONFIG_FILE)) {
-    const config = parseJson(fileAt(repo, start, CONFIG_FILE) || '{}')
+    const config = parseJson(before(CONFIG_FILE) || '{}')
     const standard = isObject(config) ? config.standard : undefined
     previous = isObject(standard) && 'rulings' in standard ? rulingsPath(standard.rulings) : undefined
   }
