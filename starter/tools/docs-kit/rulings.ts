@@ -112,8 +112,16 @@ export function rulingReferences(fields: Map<string, Field>, ids: Set<string>,
   }
 }
 
+function withoutTrailingBlankLines(text: string): string {
+  let end = text.length
+  while (end > 0 && ' \t\n'.includes(text[end - 1] ?? 'x')) end--
+  const newline = text.indexOf('\n', end)
+  return newline < 0 ? text : text.slice(0, newline + 1)
+}
+
 export function rulingAppendProblems(file: string, before: string, after: string): DocsViolation[] {
-  const old = normalize(before)
+  // Blank lines after the table carry nothing: a new row goes above them, so they are not part of the kept prefix.
+  const old = withoutTrailingBlankLines(normalize(before))
   const now = normalize(after)
   if (!old || old === now) return []
   const suffix = now.slice(old.length)

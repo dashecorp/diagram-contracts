@@ -89,6 +89,23 @@ test('#352 H1: one heading and one visible, pipe-led table ending the file, with
   assert.equal(compare(base + '\n' + table + correction).length, 1)
 })
 
+test('#358 review: a log ending in blank lines still takes a new ruling, and both guards agree', () => {
+  const { put, problems } = fixture()
+  const base = intro + table + row
+  for (const tail of ['\n\n', '\n \n\t\n', '\n']) {
+    const head = base + '\n' + correction + tail
+    put('rulings.md', head)
+    assert.deepEqual(problems(), [], JSON.stringify(tail))
+    assert.deepEqual(rulingAppendProblems('rulings.md', base + tail, head), [], JSON.stringify(tail))
+  }
+  // The rows and the preamble above the blank lines stay protected.
+  const kept = base + '\n\n'
+  assert.equal(rulingAppendProblems('rulings.md', kept, base.replace('Keep', 'Drop') + '\n' + correction + '\n\n').length, 1)
+  assert.equal(rulingAppendProblems('rulings.md', kept, base + ' grown\n\n').length, 1)
+  assert.equal(rulingAppendProblems('rulings.md', kept, intro.replace('#', '##') + table + row + '\n\n').length, 1)
+  assert.equal(rulingAppendProblems('rulings.md', kept, base + '\n\nR1 is withdrawn.\n').length, 1)
+})
+
 test('#352 H1 G2: the real decisions log passes, but opening a comment or raw HTML outside its rows fails', () => {
   const log = readFileSync(path.join(import.meta.dirname, '../../docs/decisions-log.md'), 'utf8')
   assert.deepEqual(appendOnlyProblems(log, log), [])
