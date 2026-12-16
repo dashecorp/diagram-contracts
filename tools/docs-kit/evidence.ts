@@ -18,7 +18,7 @@ import { standardSettingsOf, type PythonTests } from './config.ts'
 import { logSafe } from './decisions-ledger.ts'
 import type { DocsPlugin, ProvenTest as ProvenBy } from './plugin.ts'
 import { pythonTarget } from './python-tests.ts'
-import { decisionTests, guideSteps, referenceTests, type DecisionTest, type DocsViolation } from './standard.ts'
+import { checkDocsStandard, decisionTests, guideSteps, referenceTests, type DecisionTest, type DocsViolation } from './standard.ts'
 
 export type Outcome = 'passed' | 'skipped' | 'todo' | 'failed'
 
@@ -213,6 +213,13 @@ export function evidenceReport(repo: string, plugin: DocsPlugin, xmls: readonly 
   const markers = markerTests(repo, plugin)
   const extra = pluginTests(repo, plugin)
   const problems = evidenceProblems([...named, ...steps, ...markers, ...extra], outcomes)
+  // #352 M5: plain check only defers a claim's run. This step holds every deferred claim of the inventory to the same
+  // reports, on any page, so a workflow that never runs `check --junit` cannot stay green on a claim nothing proved.
+  if (standardSettingsOf(repo).inventory) {
+    for (const claim of checkDocsStandard(repo, plugin, outcomes).unproven ?? []) {
+      problems.push({ ...claim, message: `[DOCS-inventory] ${claim.message}` })
+    }
+  }
   const lines = [...refused, ...problems.map(({ file, line, message }) => `DOCS ${file}:${line}: ${message}`)]
   const cases = [...outcomes.values()].reduce((sum, runs) => sum + runs.length, 0)
   const all = reports.length

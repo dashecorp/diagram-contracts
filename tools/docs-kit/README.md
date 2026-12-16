@@ -24,14 +24,14 @@ and fails a pull request whose docs claim more than CI holds.
 | Kit | Docs Standard guide | Node | Python |
 |---|---|---|---|
 | 0.1.0 | 0.1.1 | 24.22.3 | never started |
-| 0.1.1 | 0.1.1 | 24.22.3 | only through `standard.interpreters.python3`: an absolute path, its real path and its exact `--version` output, checked before every run, started with `-I -B`; tested with `/usr/bin/python3` → `/usr/bin/python3.12`, `Python 3.12.3` (ubuntu-24.04) |
+| 0.1.1 | 0.1.1 | 24.22.3 | only through `standard.interpreters.python3`: an absolute path, its real path and its exact `--version` output, checked before every run, started with `-I -B`; tested with `/usr/bin/python3` -> `/usr/bin/python3.12`, `Python 3.12.3` (ubuntu-24.04) |
 
 Kit 0.1.1 starts Python, so a consumer re-pins to it only after the security re-review of condition C8 approves it
 (`docs/security/docs-kit-review-0.1.1-changes.md` lists what that review covers).
 
 ### 0.2.0-pre release notes
 
-The prerelease adds record types, Diátaxis form, MADR decision status and lifecycle.
+The prerelease adds record types, Diataxis form, MADR decision status and lifecycle.
 For one version, pages can keep the complete v0.1 field set. Migrate one page at a time,
 including pages whose fields live in the repository's JSON sidecar.
 
@@ -103,14 +103,24 @@ The inventory can bind checks to any standard page, including root and nested pa
 Each marked contract diagram, runnable step set, described path, generated block, verified-by marker and current
 decision's enforcement entry needs a matching claim. A `type: contract` or `kind: contract` page needs at least one.
 One claim covers all occurrences of its target on that page. Keep marker changes and their inventory edits together
-for review.
+for review. Current guides still require a role on every fence and forbid inline commands. Every non-exempt prose
+block of a current hand-written reference still needs its own `verified-by` marker.
 
-Run the repository's tests first. Pass their JUnit reports to the judging command, for example
-`node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts check --junit node.xml`.
-Use `--junit-python python.xml` for the Python runner. Either flag can repeat. Static claims need no report.
-For a claim that needs runtime evidence, an absent case or any skipped, todo or failed run fails the claim.
+1. Run plain `check` before the tests or any other repository code. It checks every static obligation and reports
+   each claim awaiting a JUnit result as `pending`. Pending evidence alone does not fail this step. A page with
+   pending claims says `claims pending evidence` unless a finding makes it `failed`.
+2. Run the tests and prove the checkout is clean (Vendor it, step 6).
+3. After that proof, run `check --junit` beside `evidence` with the same reports for any claims that need evidence.
+   For example, run `node --disallow-code-generation-from-strings tools/docs-kit/docs-kit.ts check --junit node.xml`.
+   Use `--junit-python python.xml` for the Python runner. Either flag can repeat. An absent case or any skipped,
+   todo or failed run fails the claim. Static claims need no report.
+
+With an inventory, `evidence` also fails each claim whose run is absent or did not pass, on any page, as
+`[DOCS-inventory]`. A workflow that leaves out `check --junit` therefore cannot stay green on a pending claim.
+Only `check --junit` prints the page results, and only it lets a page say `verified`.
+
 The output lists pages and claims in stable order, with the UTC check date and the commit from `GITHUB_SHA`
-when available. A page with claims earns `verified` when all its claims pass.
+when available. A page earns `verified` only when it has claims, they all pass and the page has no findings.
 
 ## Commands
 
@@ -128,10 +138,11 @@ node --disallow-code-generation-from-strings <kit>/docs-kit.ts <command>
 | `lock print` | prints the lock the kit's files give now | 0 |
 | `lock write` | writes the manifest and the lock again, in the canonical copy after a change; refused in a copy whose lock names a commit | 1 when refused |
 | `check` | the Docs Standard rules on every page the config covers; always ends with `DOCS: <n> violation(s) in <m> page(s)` | 1 on any finding, or when the page set matches no page (unless `allowEmpty`) |
+| `check --junit <file>... [--junit-python <file>...]` | with `standard.inventory`, repeat the checks after the clean-checkout proof and require passing evidence for every pending claim | 1 on any finding or missing evidence |
 | `report` | the six always-on checks (front matter, links, decision records, generated blocks, review dates, diagrams), report-only | 1 only when a page set matches no page |
 | `write` | the pages the plugin writes whole, then every stale generated block, written again; a block of `generatedCommands` from its command's output, run by the guide runner's code | 1 when a block problem is left or a command is refused or fails |
 | `scope --event <file>` | on a pull request (the GitHub event file): each current doc whose `describes` paths it changes is changed too or re-confirmed by a body line `docs-confirmed: <doc>`; the decisions log only gains rows; the guide steps it adds are listed | 1 on any problem; 0 on a push |
-| `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker on a live page and the plugin's proven tests passed in the JUnit reports given. Use `--junit` for Node tests and `--junit-python` for the Python tests `pythonTests` allows (Markers, below) | 1 on any problem, a case on the wrong side, or an empty report |
+| `evidence --junit <file>... [--junit-python <file>...]` | every test a current decision names, every guide step, every `verified-by` marker on a live page and the plugin's proven tests passed in the JUnit reports given. Use `--junit` for Node tests and `--junit-python` for the Python tests `pythonTests` allows (Markers, below). With `standard.inventory`, also every claim that plain `check` reports as `pending` | 1 on any problem, a case on the wrong side, or an empty report |
 
 Each command prints `docs-kit 0.2.0-pre <command>` first and ends with a count line. Exit 2 is misuse: unknown
 arguments, no config file, or a config or plugin the kit refuses (the message goes to stderr).
@@ -150,6 +161,12 @@ the fields file. This includes a migration by `fix --to v0.2 --write` and a demo
 If a page was current or active at the merge base and now maps to `record` or loses any `describes` path,
 `scope` reports the loss. It requires the confirmation line even if the page's text also changed or the pull
 request left the described code untouched. A missing confirmation fails `DOCS-scope`.
+
+With an inventory, `scope` compares the claims at the merge base and head using each commit's configured file.
+It lists every lost claim, including claims on pages that leave the standard page set. For each one, put
+`docs-claim-removed: <page> <check> <target>` on its own line in the pull request body, exactly as shown in the
+log. For `guide-steps` the target is `steps`. A missing line or removal of the `standard.inventory` setting fails
+`DOCS-scope`. A `docs-confirmed:` line confirms only the page.
 
 The decisions log also fails `DOCS-append-only` if a comment or raw HTML opens outside a decision row.
 The kit's complete, single-line `verified-by` and `doc:check=decision-ledger` markers are allowed.
@@ -269,7 +286,7 @@ text a command prints, a `generatedCommands` entry (kit 0.1.1):
   - The kit runs interpreters on POSIX runners only (Linux; `ubuntu-24.04` as tested). On Windows the ownership and
     write-bit checks are skipped, so a consumer enables `interpreters` only on a Linux runner (C11).
   - `generatedCommands` (optional, kit 0.1.1; none when absent): generated blocks whose text a command prints, by name,
-    `{ "command": "<run line>", "timeout": <seconds, 1 to 120, default 60> }`. A block `<!-- generated:<name> -->` …
+    `{ "command": "<run line>", "timeout": <seconds, 1 to 120, default 60> }`. A block `<!-- generated:<name> -->` ...
     `<!-- /generated:<name> -->` names one, as it names a plugin generator. A name may not be both. The command is
     one run line, run from the repository root with the plan, runner, limits and environment of a guide's `doc:run`
     line. `check` never runs it: it plans the command, fails a block whose command the runner would refuse, and allows
@@ -445,14 +462,14 @@ gated workflow edit.
    1. Check out with `fetch-depth: 0` (`scope` needs the merge base) and `persist-credentials: false`; give the job
       `permissions: contents: read`; pin Node to a patch release of 24 (24.22.3 today). The kit's steps set no `env:`.
    2. The pinned `sha256sum` checks and `lock check --vendored` (step 3), before any other kit command.
-   3. `check`, `report` and, on pull requests, `scope --event "$GITHUB_EVENT_PATH"`, before any step that runs the
+   3. Plain `check`, `report` and, on pull requests, `scope --event "$GITHUB_EVENT_PATH"`, before any step that runs the
       repository's code (tests, a build, a generator, `npm run`): such a step could rewrite a page, the config or the
       kit in the working tree before the kit reads it, while the commit still says otherwise.
    4. The tests, with `--test-reporter=junit --test-reporter-destination=<file>`, and any other test runner whose tests a
       marker names, writing the same dialect to its own file outside the checkout (Markers, above).
    5. The clean-checkout proof, copied from the pilot's `ci.yml` (the Flows (G5) step): git without user or system
       config, `HEAD` still the checked-out commit, no change and no untracked file. The tests ran repository code;
-      this proves they changed nothing `evidence` reads.
+      this proves they changed nothing `evidence` or `check --junit` reads.
 
       ```sh
       export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -463,7 +480,9 @@ gated workflow edit.
       test -z "$status"
       ```
 
-   6. `evidence`, once per report: `--junit <node report> --junit-python <python report>` reads both.
+   6. After the proof, run `evidence` with all reports. With inventory claims that need evidence, run
+      `check --junit` beside it. Give both commands the same reports using `--junit <node report>` and
+      `--junit-python <python report>` for the runners in use.
 7. **Keep the licence.** The copy keeps `LICENSE`.
 
 ## Consumer conditions
@@ -475,9 +494,11 @@ these conditions for every repository that vendors it. The owner checks them in 
   M2, M3 and M5. Its `docs-kit.lock` names that commit. The workflow pins the SHA-256 of the copy's `docs-kit.lock`,
   runs `sha256sum --check --strict docs-kit.sha256` inside the folder, then `lock check --vendored`, before any other
   kit command (Vendor it, step 3).
-- **C2. Order.** `lock check`, then `check`, `report`, `scope --event "$GITHUB_EVENT_PATH"` before any step that runs
-  repository code, then the tests with `--test-reporter=junit`, then the clean-checkout proof, then `evidence --junit <file>` once
-  per report. Checkout with `fetch-depth: 0` and `persist-credentials: false`; job `permissions: contents: read`; no
+- **C2. Order.** Run `lock check`, then plain `check`, `report`, `scope --event "$GITHUB_EVENT_PATH"` before any step that runs
+  repository code, then the tests with `--test-reporter=junit`, then the clean-checkout proof, then `evidence` with all reports.
+  For inventory claims needing evidence, run `check --junit` beside `evidence`.
+  `check --junit` runs after the clean-checkout proof, never between the tests and the proof (M5).
+  Checkout with `fetch-depth: 0` and `persist-credentials: false`; job `permissions: contents: read`; no
   `env:` on the kit's steps; Node pinned to a patch release of 24 (Vendor it, step 6).
 - **C3. The workflow.** `standard.workflow` names the workflow whose job is the branch's required check (set in
   the infrastructure repository through OpenTofu), and nothing else; the kit holds it to `.github/workflows/` but cannot read branch
@@ -531,6 +552,8 @@ these conditions for every repository that vendors it. The owner checks them in 
   Python report with `--junit-python`.
 - **C13. Migration.** A pull request that migrates pages to v0.2 changes nothing those pages describe (M4), and
   its reviewer compares every page's checks before and after (M2).
+- **C14. Kit fixes.** A consumer sets `standard.inventory` or `standard.rulings` only on a kit with the fixes of H1, M1, M3
+  and M5. Version 0.2.0 without either setting still needs M2 and M4 fixed.
 
 ### A program other than `node`: the `python3` design (condition C7)
 

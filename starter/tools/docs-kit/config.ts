@@ -198,6 +198,13 @@ export function rulingsPath(value: unknown): string {
   return value
 }
 
+/** Also used before looking up the inventory named by a committed config in git. */
+export function standardFilePath(key: 'fields' | 'workflow' | 'guideRunner' | 'inventory', entry: unknown): string {
+  if (!isFile(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} must be a relative file path`)
+  if (key !== 'workflow' && entersNever(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} may not be under ${NEVER_ENTERED.join(', ')}`)
+  return entry
+}
+
 function standardSettings(repo: string, value: unknown): StandardSettings {
   const keys = Object.keys(DEFAULT_STANDARD)
   const given = record(value, 'standard', [...keys, ...OPTIONAL_STANDARD_KEYS])
@@ -206,9 +213,7 @@ function standardSettings(repo: string, value: unknown): StandardSettings {
     throw new Error(`${CONFIG_FILE}: standard lacks ${missing.join(', ')}; a config gives every key, so no default of the pilot applies`)
   }
   const file = (key: 'fields' | 'workflow' | 'guideRunner' | 'inventory'): string => {
-    const entry = given[key]
-    if (!isFile(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} must be a relative file path`)
-    if (key !== 'workflow' && entersNever(entry)) throw new Error(`${CONFIG_FILE}: standard.${key} may not be under ${NEVER_ENTERED.join(', ')}`)
+    const entry = standardFilePath(key, given[key])
     // Security review S1 (finding H1): a YAML file elsewhere is one GitHub never runs, so it cannot stand for CI.
     if (key === 'workflow' && !WORKFLOW_PATH.test(entry)) {
       throw new Error(`${CONFIG_FILE}: standard.workflow must be a .yml or .yaml file directly under .github/workflows/, where GitHub runs it: ${entry}`)
@@ -438,6 +443,11 @@ export function kitConfig(repo: string): KitConfig {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { pages: DEFAULT_PAGES, source: 'default', standard: DEFAULT_STANDARD }
     throw error
   }
+  return parseKitConfig(repo, text)
+}
+
+/** Scope also needs the page selection from the PR head, even in a checkout of a merge commit. */
+export function parseKitConfig(repo: string, text: string): KitConfig {
   let parsed: unknown
   try {
     parsed = parseJson(text)

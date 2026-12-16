@@ -1563,7 +1563,7 @@ export function writeWholePages(repo: string, plugin: DocsPlugin): string[] {
 
 /** Every finding of the Docs Standard rules on the covered pages, in path and line order. */
 export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: ReadonlyMap<string, Outcome[]>):
-  { pages: number; violations: DocsViolation[]; inventoryLines?: string[]; unheld?: string[] } {
+  { pages: number; violations: DocsViolation[]; inventoryLines?: string[]; unheld?: string[]; unproven?: DocsViolation[] } {
   const std = standardOf(repo, plugin)
   const { settings } = std
   const files = standardPages(repo, settings)
@@ -1663,11 +1663,10 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     let record = new Set<number>()
     let runSeconds = 0
     if (inventory || ((kind === 'guide' || kind === 'reference') && live)) {
-      // A generated reference's page is its generator's output: its blocks are read, but not held to tagging.
-      const handWritten = kind === 'guide' || !page.fields?.get('generated_by')?.value
-      const held = handWritten ? status?.value ?? '' : 'draft'
-      const guide = readGuideWith(std, file, text, inventory ? 'draft' : held,
-        inventory || kind !== 'reference' ? 'guide' : 'reference')
+      // #352 M1: the inventory can add steps on other pages without relaxing current guides or references.
+      const reference = kind === 'reference' && (!inventory || status?.value === 'current')
+      const held = kind === 'guide' || (reference && !generated?.value)
+      const guide = readGuideWith(std, file, text, held ? status?.value ?? '' : 'draft', reference ? 'reference' : 'guide')
       record = recordLines(file, guide.steps)
       runSeconds = guide.steps.filter(step => step.role === 'run').reduce((sum, step) => sum + step.timeout * step.commands.length, 0)
       for (const { line, message } of guide.findings) report('DOCS-guide', line, message)
@@ -1691,7 +1690,7 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
     }
     // #352 A5: a change of type cannot silence a marker. Keep the existing per-block rule for references.
     if (inventory || live) {
-      const every = !inventory && !generated?.value && kind === 'reference' && status?.value === 'current'
+      const every = !generated?.value && kind === 'reference' && status?.value === 'current'
       for (const { line, message } of readReferenceWith(std, file, text, every, inventory).findings) report('DOCS-verified', line, message)
     }
     // Security re-review of kit 0.1.1 (finding L1): the command blocks of a page count in its budget, with its doc:run
@@ -1731,10 +1730,11 @@ export function checkDocsStandard(repo: string, plugin: DocsPlugin, outcomes?: R
   for (const { page, line, target, problem } of linkProblems(repo, current)) {
     violations.push({ rule: 'DOCS-exists', file: page, line, message: `links to ${target}: ${problem}` })
   }
-  const inventoryLines = inventory?.finish(files)
+  const inventoryLines = inventory?.finish(files, violations)
   if (inventory) violations.push(...inventory.violations)
   violations.sort((left, right) => left.file < right.file ? -1 : left.file > right.file ? 1 : left.line - right.line)
-  return { pages: files.length, violations, ...(inventoryLines && { inventoryLines }), ...(unheld.length && { unheld }) }
+  return { pages: files.length, violations, ...(inventoryLines && { inventoryLines }), ...(unheld.length && { unheld }),
+    ...(inventory?.unproven.length && { unproven: inventory.unproven }) }
 }
 
 /** The lines the judging check prints: one per finding, and always the count. Security review S1 (issue #304, finding
