@@ -101,8 +101,9 @@ Use the [generated repository map](docs/repo-map.md) to find a public symbol, di
 - A validated value has its own type (`BookId`, `PatronId`); rejections are values, not exceptions.
 - Every test names the rule it pins and would fail without it; a fix comes with a negative control.
 - A change to a box or an arrow starts with the diagram, in the same pull request.
-- `tools/`, the build files under `apps/dotnet` and the contracts are owned by the lead; a worker
-  changes `apps/*/src` and is given its tests.
+- `tools/`, the build files under `apps/dotnet` and `apps/java`, the Java test tree and the contracts are
+  owned by the lead; a worker changes `apps/*/src` (in Java, `apps/java/src/main`) and is given its tests
+  ([ADR 0009](docs/adr/0009-java-gates.md)).
 
 ## Commands
 

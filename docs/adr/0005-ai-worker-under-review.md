@@ -1,9 +1,10 @@
 ---
 title: "ADR 0005: AI worker under review"
 kind: decision
-status: historical
+status: current
 owner: lead
-decided: accepted (Claude as owner, 2026-11-26; owner may overrule)
+decided: accepted (Claude as owner, 2026-11-26; owner may overrule); current again for the Java experiment (D90, D96)
+enforced_by: [NET-tree, NET-pin]
 date: 2026-11-26
 ---
 
@@ -27,7 +28,8 @@ date: 2026-11-26
 - **Protected paths:** a patch touching `docs/architecture/**`, `tools/verify/**`, a .NET build file in
   `apps/dotnet` (every file `tools/verify/dotnet-build-files.ts` pins: `global.json`, `NuGet.Config`,
   `Directory.Build.*`, `.editorconfig`, `.gitignore`, each `.csproj` with its `packages.lock.json`, and the
-  test entry point `Program.cs`) or a ported test's expected values needs the owner's approval.
+  test entry point `Program.cs`), a Java build file or any Java test (the list is in
+  [ADR 0009](0009-java-gates.md)) or a ported test's expected values needs the owner's approval.
 
 ## Consequences
 
