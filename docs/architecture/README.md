@@ -26,7 +26,7 @@ No external systems: the original has none either (fees and notifications are ou
 
 ## C4 level 2: containers
 
-Run the Node or the C# implementation. Each runs the catalogue and lending modules in one process, with an in-process event bus and a SQLite file per module. The app boxes show the files that wire those modules together. The Java app ([ADR 0009](../adr/0009-java-gates.md)) is a skeleton that does not run yet: its box shows the composition root's module declaration, and it opens no database.
+Run either implementation. Each runs the catalogue and lending modules in one process, with an in-process event bus and a SQLite file per module. The app boxes show the files that wire those modules together. The third box, the Java app ([ADR 0009](../adr/0009-java-gates.md)), is a skeleton that does not run yet: it shows the composition root's module declaration and opens no database.
 
 ```mermaid
 flowchart TB
