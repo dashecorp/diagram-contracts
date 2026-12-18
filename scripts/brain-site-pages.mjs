@@ -324,6 +324,7 @@ export const GATES = {
   G5: { name: 'G5 flows', checker: 'tools/verify/flows.ts', port: 'Node and C#' },
   DOTNET: { name: 'DOTNET', checker: 'tools/verify/dotnet-extract.ts', port: 'C#' },
   PARITY: { name: 'PARITY', checker: 'tools/verify/test-parity.ts', port: 'Node and C#' },
+  JAVA: { name: 'JAVA', checker: 'tools/verify/engine/java-build.ts', port: 'Java' },
 };
 
 // The four flowchart contracts, in reading order, and the gate each `%% contract: <name>` diagram belongs to.
@@ -344,8 +345,11 @@ const NODE_EDGE_GATE = { modules: 'G1', 'lending-components': 'G1', events: 'G3'
 // The summaries of the repository run (`npm run verify`: the Node gates with G6 and G8, then the C# app).
 const NODE_SUMMARY = /^G1: ([0-9]+) violation\(s\); G2: ([0-9]+) violation\(s\); G3: ([0-9]+) violation\(s\); G4: ([0-9]+) violation\(s\); G6: ([0-9]+) violation\(s\); G8: ([0-9]+) violation\(s\)$/;
 const DOTNET_SUMMARY = /^DOTNET: ([0-9]+) violation\(s\); PARITY: ([0-9]+) violation\(s\)$/;
+// The Java gates that run before any JDK command (tools/verify/engine/java-build.ts, ADR 0009): at most one count, with
+// as many `JAVA <file>:<line>: <message>` lines.
+const JAVA_SUMMARY = /^JAVA: ([0-9]+) violation\(s\)$/;
 // A line that starts with a gate's name and a colon is a summary line and must have the exact form above.
-const SUMMARY_PREFIX = /^(?:G[0-9]+|DOTNET|PARITY)\s*:/;
+const SUMMARY_PREFIX = /^(?:G[0-9]+|DOTNET|PARITY|JAVA)\s*:/;
 const EDGE_ROW = /^design vs code: (?:(dotnet) )?([a-z0-9-]+) ([0-9]+)\/([0-9]+) edges built(?: \(([1-9][0-9]*) not designed\))?$/;
 // tools/verify/not-built.ts, appended to the report by the site workflow: one line per designed edge the code does not
 // have yet, named as the diagram writes it, then one count. Each edge row's designed minus built must equal the edges
@@ -355,8 +359,8 @@ const NOT_BUILT_COUNT = /^design vs code: ([0-9]+) designed edge\(s\) not built$
 // A violation line of a gate: `<gate> <file>:<line>: <message>` (tools/verify/engine/report.ts).
 // A file name may hold spaces. Any line that starts with a gate name and a space is a violation line and must have
 // this form, so a line of another gate (G5, G7) or of another shape is refused rather than ignored.
-const DETAIL = /^(G1|G2|G3|G4|G6|G8|DOTNET) (.+?):([0-9]+): (.*)$/;
-const DETAIL_PREFIX = /^(?:G[0-9]+|DOTNET) /;
+const DETAIL = /^(G1|G2|G3|G4|G6|G8|DOTNET|JAVA) (.+?):([0-9]+): (.*)$/;
+const DETAIL_PREFIX = /^(?:G[0-9]+|DOTNET|JAVA) /;
 // PARITY's one informational line; every other `PARITY ` line is one discrepancy record (engine/report.ts).
 const PARITY_SKIPPED = /^PARITY skipped [0-9]+ Node tests with computed names$/;
 // A C# violation that names its diagram (engine/dotnet-extraction.ts `judge`): "<kind> edge not in <diagram>: <edge>"
@@ -383,7 +387,7 @@ const DOCS_DETAIL = /^DOCS (.+?):([1-9][0-9]*): (\S.*)$/;
 
 // The verifier's report (`npm run verify`, tools/verify/all.ts), read strictly. It must have: one inventory line first
 // (with `contracts`, the number of contract diagrams in docs/architecture/); one Node summary with G1-G4, G6 and G8;
-// at most one C# summary (DOTNET and PARITY), with exactly one PARITY "skipped" line; as many violation lines per gate
+// at most one C# summary (DOTNET and PARITY), with exactly one PARITY "skipped" line; at most one JAVA count; as many violation lines per gate
 // as its count (PARITY: discrepancy records); any number of well-formed G1-container findings in
 // docs/architecture/README.md, each counted against the containers contract; one Docs Standard count with as many
 // DOCS lines; exactly one edge row for each diagram and port in REPORTED_EDGES (C#
@@ -437,11 +441,14 @@ export function parseVerify(text, { contracts } = {}) {
     if (SUMMARY_PREFIX.test(line)) {
       const node = NODE_SUMMARY.exec(line);
       const dotnet = DOTNET_SUMMARY.exec(line);
+      const java = JAVA_SUMMARY.exec(line);
       if (node) {
         ['G1', 'G2', 'G3', 'G4', 'G6', 'G8'].forEach((gate, i) => set(gate, node[i + 1]));
       } else if (dotnet) {
         set('DOTNET', dotnet[1]);
         set('PARITY', dotnet[2]);
+      } else if (java) {
+        set('JAVA', java[1]);
       } else {
         fail(`a malformed summary line: ${JSON.stringify(line.slice(0, 80))}`);
       }
@@ -1013,9 +1020,9 @@ export function contractPages(root, commit, { verify, flows: flowReport, runUrl,
     return 'not in this run';
   };
   const gateRows = Object.entries(GATES).map(([gate, { checker, port }]) => `| ${gate} (${port}) | [\`${checker}\`](${REPO}/blob/${commit}/${checker}) | ${thisRun(gate)} |`);
-  // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, DOTNET as a whole, and the container check)
+  // Gates that fail no flowchart contract by themselves (G6, G8, PARITY, DOTNET as a whole, JAVA, and the container check)
   // still show here when they count any violation, so the summary never says "no violations" while the report has some.
-  const others = [...['G6', 'G8', 'DOTNET', 'PARITY'].filter((g) => result.violations.get(g) > 0)
+  const others = [...['G6', 'G8', 'DOTNET', 'PARITY', 'JAVA'].filter((g) => result.violations.get(g) > 0)
     .map((g) => `${g} ${plural(result.violations.get(g), 'violation')}`),
   ...(findings.length ? [`${CONTAINERS.gate} ${plural(findings.length, 'finding')}`] : [])].join(', ');
   const elsewhere = others ? `; other gates with violations in this run: ${others} (see Gates)` : '';
