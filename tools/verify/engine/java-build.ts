@@ -356,16 +356,31 @@ export function configuredJava(library: LibraryConfig, policy: JavaPolicy) {
       .sort((left, right) => (left.file === right.file ? left.line - right.line : left.file < right.file ? -1 : 1))
   }
 
-  /** all.ts's JAVA lines. An absent Java tree adds none, as an absent .NET tree does. */
-  function javaReport(repo: string, contractsDir: string, without: Without, classify: (id: string) => RuleKind): RunResult {
+  /** The Java root must be a real directory: a missing root is JAVA-pin (every pin is missing), a link or a file is
+   * JAVA-tree (the gates, and later javac, would read a tree outside apps/). Otherwise every finding of checkJava.
+   * File names are relative to `repo`. */
+  function checkJavaRepository(repo: string, contractsDir: string): JavaViolation[] {
     const base = path.join(repo, root)
-    if (!existsSync(base)) return { lines: [], exitCode: 0, dropped: 0 }
-    const all = checkJava(base, contractsDir)
+    let stats
+    try { stats = lstatSync(base) } catch {
+      return [{ rule: 'JAVA-pin', file: root, line: 1, message: `the configured Java root is missing: ${root} holds the pinned build files (ADR 0005, ADR 0009)` }]
+    }
+    if (!stats.isDirectory()) {
+      return [{ rule: 'JAVA-tree', file: root, line: 1, message: `${root} must be a real directory, not a link or a file (ADR 0009)` }]
+    }
+    return checkJava(base, contractsDir).map(violation => ({ ...violation, file: root + '/' + violation.file }))
+  }
+
+  /** all.ts's JAVA lines. A detached tree with no apps directory adds none; in a repository with apps/, a missing,
+   * linked or broken Java tree fails. */
+  function javaReport(repo: string, contractsDir: string, without: Without, classify: (id: string) => RuleKind): RunResult {
+    try { lstatSync(path.join(repo, library.roots.apps)) } catch { return { lines: [], exitCode: 0, dropped: 0 } }
+    const all = checkJavaRepository(repo, contractsDir)
     const kept = without === null ? all : all.filter(violation => classify(violation.rule) !== without)
-    const lines = kept.map(violation => `JAVA ${root}/${violation.file}:${violation.line}: ${violation.message}`)
+    const lines = kept.map(violation => `JAVA ${violation.file}:${violation.line}: ${violation.message}`)
     lines.push(`JAVA: ${kept.length} violation(s)`)
     return { lines, exitCode: kept.length > 0 ? 1 : 0, dropped: all.length - kept.length }
   }
 
-  return { root, entry, PINNED_JAVA_FILES: pins, PINNED_JAVA_TESTS: tests, checkJavaTree, checkModuleInfo, checkModules, javacFiles, checkFileList, checkJava, javaReport }
+  return { root, entry, PINNED_JAVA_FILES: pins, PINNED_JAVA_TESTS: tests, checkJavaTree, checkModuleInfo, checkModules, javacFiles, checkFileList, checkJava, checkJavaRepository, javaReport }
 }

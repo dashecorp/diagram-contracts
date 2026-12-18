@@ -58,7 +58,7 @@ design rule's finding. <!-- verified-by: tools/verify/all.test.ts > D52: --witho
 The `JAVA` rules check `apps/java` before any JDK command runs ([ADR 0009](../adr/0009-java-gates.md)), with
 text reads only: the tree's allow-list, the pins of the lead's build files and tests, each `module-info.java` against
 the modules diagram, and the committed javac file list against the one `tools/verify/java-build-files.ts --files`
-generates. all.ts prints a `JAVA: N violation(s)` line; an absent `apps/java` adds no line. <!-- verified-by: tools/verify/java-build-files.test.ts > JAVA report: all.ts prints each finding under apps/java and a JAVA count; an absent tree prints nothing -->
+generates. all.ts prints a `JAVA: N violation(s)` line; a missing `apps/java` fails as `JAVA-pin`, and a linked one as `JAVA-tree`. <!-- verified-by: tools/verify/java-build-files.test.ts > JAVA report: all.ts prints each finding under apps/java and a JAVA count; a missing or linked apps/java fails -->
 
 ## G7 domain policy checks
 

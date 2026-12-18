@@ -2,7 +2,7 @@
 // the same tree passes without the break, so the finding comes from the rule and not from the fixture.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -273,7 +273,7 @@ test('JAVA-module: only module, plain requires and exports; requires equal the d
     ]
     for (const [body, expected] of cases) assert.deepEqual(check(body), expected, body)
     const stray = 'module-info.java holds only ASCII names, ; , { }, spaces and newlines: no comment, annotation, tab, carriage return or unicode escape (ADR 0009)'
-    for (const body of [good + '    // a comment\n', good + '    /* a comment */\n', '@Deprecated\n' + good, good.replace(';', '\\u003b'), '\t' + good, good.replace('\n', '\r\n'), good + '    requires library.\u00e9;\n']) {
+    for (const body of [good + '    // a comment\n', good + '    /* a comment */\n', '@Deprecated\n' + good, good.replaceAll(';', '\\u003b'), '\t' + good, good.replaceAll('\n', '\r\n'), good + '    requires library.\u00e9;\n']) {
       assert.equal(check(body).at(0)?.message, stray, JSON.stringify(body))
     }
     const whole = (text: string) => java.checkModuleInfo(text, 'library.lending', edges)
@@ -317,18 +317,33 @@ test('JAVA-files: the committed javac file list equals the generated one, every 
   })
 })
 
-test('JAVA report: all.ts prints each finding under apps/java and a JAVA count; an absent tree prints nothing', () => {
+test('JAVA report: all.ts prints each finding under apps/java and a JAVA count; a missing or linked apps/java fails', () => {
   const classify = configuredKind('tools/verify')
   const root = mkdtempSync(path.join(tmpdir(), 'java-report-'))
   try {
     withFixture({}, f => {
       const java = gates(f)
+      // A detached tree with no apps directory (a gate fixture) adds no lines.
       assert.deepEqual(java.javaReport(root, contracts, null, classify), { lines: [], exitCode: 0, dropped: 0 })
       mkdirSync(path.join(root, 'apps'))
+      // P3-1: apps/java is configured, so a repository without it fails, as JAVA-pin.
+      assert.deepEqual(java.javaReport(root, contracts, null, classify), {
+        lines: ['JAVA apps/java:1: the configured Java root is missing: apps/java holds the pinned build files (ADR 0005, ADR 0009)', 'JAVA: 1 violation(s)'],
+        exitCode: 1, dropped: 0,
+      })
+      // P3-2: a linked root is refused, even when the tree it points at passes.
       symlinkSync(f.root, path.join(root, 'apps/java'))
-      assert.deepEqual(java.javaReport(root, contracts, null, classify), { lines: ['JAVA: 0 violation(s)'], exitCode: 0, dropped: 0 })
-      write(f, 'build.gradle', '')
-      assert.deepEqual(java.javaReport(root, contracts, 'worker', classify), {
+      assert.deepEqual(findings(f), [])
+      assert.deepEqual(java.javaReport(root, contracts, null, classify), {
+        lines: ['JAVA apps/java:1: apps/java must be a real directory, not a link or a file (ADR 0009)', 'JAVA: 1 violation(s)'],
+        exitCode: 1, dropped: 0,
+      })
+      // The negative control: the same tree as a real directory passes.
+      const real = path.join(root, 'real')
+      cpSync(f.root, path.join(real, 'apps/java'), { recursive: true })
+      assert.deepEqual(java.javaReport(real, contracts, null, classify), { lines: ['JAVA: 0 violation(s)'], exitCode: 0, dropped: 0 })
+      writeFileSync(path.join(real, 'apps/java/build.gradle'), '')
+      assert.deepEqual(java.javaReport(real, contracts, 'worker', classify), {
         lines: [
           'JAVA apps/java/build.gradle:1: only the pinned build files, Java sources (.java) and Markdown (.md) may be in apps/java; a resource or a new build file is refused, a build file is the lead\'s, with its pin (ADR 0009)',
           'JAVA: 1 violation(s)',
