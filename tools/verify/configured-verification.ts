@@ -29,7 +29,8 @@ export function configuredVerification(policy: ReturnType<typeof loadRepositoryC
       ? dotnet.runDotnet(repo, contracts, without)
       : { lines: [], dropped: 0, exitCode: 0 }
     for (const line of managed.lines) print(line)
-    // ADR 0009: the Java gates that run before any JDK command. An absent Java tree adds no lines, as for .NET.
+    // ADR 0009: the Java gates that run before any JDK command. A missing Java tree is a JAVA-pin finding; only a
+    // detached fixture with no apps/ directory adds no lines.
     const javaTree = existsSync(path.join(repo, java.root))
     const jvm = java.javaReport(repo, contracts, without, classify)
     for (const line of jvm.lines) print(line)
