@@ -18,8 +18,9 @@ date: 2026-11-26
 - **Claude** plans each job and reviews the plan and the patch. The patch is built and tested inside
   the VM, then in CI on a runner without secrets; generated code never runs on the Mac.
 - **A change to diagrams, gates or a ported test's expected outcome** needs an owner decision: the
-  owner's own, or Claude's as the owner's delegate under the rule at the top of the
-  [decisions log](../decisions-log.md), recorded there. The owner merges.
+  owner's own, or Claude's as the owner's delegate under
+  [the mandate](../reviews/decisions-2026-11-26.md#the-mandate), recorded in the
+  [decisions log](../decisions-log.md). The owner merges.
 - Each worker patch's commit records its origin, sha256, requests and cost in a "Worker record"
   paragraph; its only trailer is the co-author line ([worker](../experiments/worker.md)).
 - **Data boundary:** the worker sees only this repo (public MIT port plus our design). Never customer
@@ -30,6 +31,8 @@ date: 2026-11-26
   `Directory.Build.*`, `.editorconfig`, `.gitignore`, each `.csproj` with its `packages.lock.json`, and the
   test entry point `Program.cs`), a Java build file or any Java test (the list is in
   [ADR 0009](0009-java-gates.md)) or a ported test's expected values needs the owner's approval.
+- **What CI holds:** `NET-tree` and `NET-pin` hold the .NET build files. The other protected paths are held by
+  review and the owner's merge, the VM boundary by the VM itself; the Java clause gets its gates with ADR 0009.
 
 ## Consequences
 
