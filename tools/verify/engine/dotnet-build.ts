@@ -1,4 +1,5 @@
 import { buildReaders } from './build-checks.ts'
+import { dotfileAdvice } from './build-tree.ts'
 import type { LibraryConfig } from './config.ts'
 import { unique } from './config-data.ts'
 import type { Placement } from './dotnet-placement.ts'
@@ -82,17 +83,11 @@ export function configuredBuild(config: LibraryConfig, policy: BuildPolicy) {
     if (pkg.direct) packages.add(key)
     content.set(key, pkg.contentHash)
   }
-  const dotfiles = policy.pins.map(pin => pin.path).filter(file => file.split('/').at(-1)?.startsWith('.')).sort()
   const root = config.roots.dotnet
-  let dotfileAdvice = `no dotfiles are allowed in ${root} (D31)`
-  if (dotfiles.length === 1) dotfileAdvice = `the only dotfile in ${root} is the pinned ${dotfiles[0]} (D31)`
-  if (dotfiles.length > 1) {
-    const list = new Intl.ListFormat('en').format(dotfiles)
-    dotfileAdvice = `the only dotfiles in ${root} are the pinned ${list} (D31)`
-  }
+  const dotfiles = dotfileAdvice(root, policy.pins.map(pin => pin.path))
   const pins: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(policy.pins.map(pin => [pin.path, pin.sha256])))
   const checks = buildReaders({
-    dotfileAdvice,
+    dotfileAdvice: dotfiles,
     placement: placementFor(config, policy), pins,
     hostFrameworks: new Map(policy.hosts.map(host => [host.project, host.framework])),
     testProject: config.roots.dotnetTests + '/' + config.dotnet.testAssembly + '/' + config.dotnet.testAssembly + '.csproj',

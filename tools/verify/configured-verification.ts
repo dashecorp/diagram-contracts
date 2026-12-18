@@ -4,7 +4,8 @@ import { droppedLine, readWithout } from './engine/report.ts'
 import { checkRepositoryContainers } from './engine/containers.ts'
 import { configuredDotnet } from './configured-dotnet.ts'
 import { configuredNode } from './configured-node.ts'
-import { configuredRules } from './engine/rule-register.ts'
+import { configuredJava } from './engine/java-build.ts'
+import { configuredKind, configuredRules } from './engine/rule-register.ts'
 import { kitConfig } from '../docs-kit/config.ts'
 import { docsReport, gatedContracts, standardPages } from './docs-standard.ts'
 import type { loadRepositoryConfig } from './repository-config.ts'
@@ -14,7 +15,9 @@ export function configuredVerification(policy: ReturnType<typeof loadRepositoryC
   const { library, build, parity, notes } = policy
   const node = configuredNode(library)
   const dotnet = configuredDotnet(library, build, parity)
+  const java = configuredJava(library, policy.java)
   const rules = configuredRules(notes)
+  const classify = configuredKind(library.roots.verifier)
   const usage = 'usage: node ' + library.roots.verifier + '/all.ts [--without worker]'
   function command(repo: string, args: string[], today: string, print: (line: string) => void): number {
     const without = readWithout(args, usage)
@@ -26,9 +29,14 @@ export function configuredVerification(policy: ReturnType<typeof loadRepositoryC
       ? dotnet.runDotnet(repo, contracts, without)
       : { lines: [], dropped: 0, exitCode: 0 }
     for (const line of managed.lines) print(line)
+    // ADR 0009: the Java gates that run before any JDK command. A missing Java tree is a JAVA-pin finding; only a
+    // detached fixture with no apps/ directory adds no lines.
+    const javaTree = existsSync(path.join(repo, java.root))
+    const jvm = java.javaReport(repo, contracts, without, classify)
+    for (const line of jvm.lines) print(line)
     // A detached fixture with no app tree still supports the partial-source report.
     const inventory = existsSync(path.join(repo, '.git')) || existsSync(path.join(repo, library.roots.apps))
-      ? checkRepositoryContainers(repo, library) : []
+      ? checkRepositoryContainers(repo, library, javaTree ? [java.entry] : []) : []
     for (const finding of inventory) print(finding)
     // The Docs Standard (issue #239): design rules only, so the switch drops none. A detached tree with no
     // docs-kit.config.json and no page adds no lines. Security review S1 (issue #304, finding M2): the kit's report
@@ -36,8 +44,8 @@ export function configuredVerification(policy: ReturnType<typeof loadRepositoryC
     const detached = kitConfig(repo).source === 'default' && standardPages(repo).length === 0
     const docs = detached ? { lines: [], exitCode: 0 } : docsReport(repo, gatedContracts(library))
     for (const line of docs.lines) print(line)
-    if (without !== null) print(droppedLine(without, result.dropped + managed.dropped))
-    return Math.max(result.exitCode, managed.exitCode, inventory.length ? 1 : 0, docs.exitCode)
+    if (without !== null) print(droppedLine(without, result.dropped + managed.dropped + jvm.dropped))
+    return Math.max(result.exitCode, managed.exitCode, jvm.exitCode, inventory.length ? 1 : 0, docs.exitCode)
   }
-  return { node, dotnet, command, rules }
+  return { node, dotnet, java, command, rules }
 }

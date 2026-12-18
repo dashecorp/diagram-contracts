@@ -53,6 +53,14 @@ test('the shipped Node readers, gates and commands follow a reviewed policy chan
     const adapter = path.join(verifier, 'repository-build-target.ts')
     writeFileSync(adapter, readFileSync(adapter, 'utf8').replace(digest(original), digest(revised)))
     writeFileSync(library, revised)
+    // ADR 0009: a Java module is named after its module id, so the Java pins follow the renamed module.
+    const javaPolicy = path.join(verifier, 'config/java-build.json')
+    const javaBefore = readFileSync(javaPolicy, 'utf8')
+    const javaAfter = javaBefore.replaceAll('/library.lending/', '/library.' + lending.id + '/')
+    assert.notEqual(javaAfter, javaBefore)
+    const snapshotsFile = path.join(verifier, 'repository-config.ts')
+    writeFileSync(snapshotsFile, readFileSync(snapshotsFile, 'utf8').replace(digest(javaBefore), digest(javaAfter)))
+    writeFileSync(javaPolicy, javaAfter)
 
     const contracts = path.join(root, policy.roots.contracts)
     cpSync(path.join(repo, 'docs/architecture'), contracts, { recursive: true })

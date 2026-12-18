@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "root": "apps/java",
+  "mainSource": "src/main",
+  "testSource": "src/test",
+  "modulePrefix": "library.",
+  "fileList": "javac-sources.txt",
+  "pins": [
+    {
+      "path": "javac-sources.txt",
+      "sha256": "c3811cb113c7926177b167bcb9c67f90799197240d05b5825e7767d98ae6a098"
+    },
+    {
+      "path": "src/main/library.catalogue/module-info.java",
+      "sha256": "bb8c3ee1e31398f5ed87b8240de56197d91e8b18ae812ea381ecaa277a583b97"
+    },
+    {
+      "path": "src/main/library.commons/module-info.java",
+      "sha256": "176c3a56d9fba87bd8a911b4e30f816a75a02899f5d46a3f08e3b6c79bd71cf9"
+    },
+    {
+      "path": "src/main/library.lending/module-info.java",
+      "sha256": "883c1a84a144624b68697bb4bfc1ab6d1c44861a248278f922dddb01a141e22c"
+    },
+    {
+      "path": "src/main/library.main/module-info.java",
+      "sha256": "d7573f9136ef45e5359d81e99b2da23e8d14323a054b67791df3e91bcc553d3a"
+    }
+  ],
+  "tests": []
+}

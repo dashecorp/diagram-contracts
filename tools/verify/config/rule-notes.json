@@ -332,6 +332,31 @@
       "motivatedBy": "P9-2 reviews D3, D5, S3, S4 (the SQL capability for C#)"
     },
     {
+      "id": "JAVA-tree",
+      "summary": "apps/java holds only src/main (one directory per module of the modules diagram, each with only its own packages), src/test, the pinned build files, Java sources and Markdown, with plain names, no other dotfile, no link, no resource, META-INF, class file or jar",
+      "motivatedBy": "ADR 0009 (NET-tree's twin); ADR 0005; D31; review R35"
+    },
+    {
+      "id": "JAVA-pin",
+      "summary": "Every pinned Java build file (each module-info.java, the javac file list) is present and matches its SHA-256",
+      "motivatedBy": "ADR 0005; ADR 0009"
+    },
+    {
+      "id": "JAVA-test-tree",
+      "summary": "apps/java/src/test holds exactly the pinned test files, each matching its SHA-256: an edited, an added or a deleted test fails",
+      "motivatedBy": "ADR 0009 (every Java test is the lead's)"
+    },
+    {
+      "id": "JAVA-module",
+      "summary": "A module-info.java holds only module, plain requires and exports (plain or qualified to a module with an edge to it), in plain ASCII with no comment; its requires are exactly the modules diagram's edges from its module",
+      "motivatedBy": "ADR 0009; modules.md contract"
+    },
+    {
+      "id": "JAVA-files",
+      "summary": "The committed javac file list equals the generated one: every .java file under each module root, sorted",
+      "motivatedBy": "ADR 0009 (the reader and javac read exactly the committed list)"
+    },
+    {
       "id": "DOCS-frontmatter",
       "summary": "Every Markdown page under docs/ has non-empty title and status front matter",
       "motivatedBy": "issue #195; report-only first; fails CI since issue #321"

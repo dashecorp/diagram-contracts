@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+import { walkTree } from './build-tree.ts'
 import { checkCSharp, lineAt } from './dotnet-code.ts'
 import { inspectPlacement, type Placement } from './dotnet-placement.ts'
 
@@ -30,9 +31,6 @@ const PROJECT_PROPERTIES = new Set([
 
 // The VM refuses these directories in the build copy (check-runner.py dotnet_policy).
 const FORBIDDEN_DIRECTORIES = new Set(['bin', 'obj', '.config', 'properties', 'artifacts'])
-// Review 4, R35, and review 5, R36: plain ASCII names only, so no name can carry a newline or a switch into a
-// compiler response file. JavaScript's `$` without the m flag matches only at the very end.
-const SAFE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/
 
 function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex')
@@ -209,38 +207,15 @@ export function buildReaders(policy: BuildRules) {
 
   // ---------------------------------------------------------------- the tree
 
-  function walk(root: string, relative: string, files: string[], violations: BuildFileViolation[], pins: Readonly<Record<string, string>>): void {
-    for (const entry of readdirSync(path.join(root, relative), { withFileTypes: true })) {
-      const rel = relative === '' ? entry.name : `${relative}/${entry.name}`
-      const stats = lstatSync(path.join(root, rel))
-      if (!SAFE_NAME.test(entry.name) && !isPinned(pins, rel)) {
-        violations.push({
-          rule: 'NET-tree',
-          file: rel,
-          line: 1,
-          message: entry.name.startsWith('.')
-            ? policy.dotfileAdvice
-            : 'name not allowed: only A-Z a-z 0-9 _ . - (the VM refuses others, review R35)',
-        })
-      } else if (stats.isSymbolicLink() || !(stats.isFile() || stats.isDirectory())) {
-        violations.push({ rule: 'NET-tree', file: rel, line: 1, message: 'not a regular file or directory' })
-      } else if (stats.isDirectory()) {
-        if (FORBIDDEN_DIRECTORIES.has(entry.name.toLowerCase())) {
-          violations.push({ rule: 'NET-tree', file: rel, line: 1, message: `this directory is not allowed in ${policy.placement.root} (build output or tool settings)` })
-        } else {
-          walk(root, rel, files, violations, pins)
-        }
-      } else {
-        files.push(rel)
-      }
-    }
-  }
-
   /** Every violation in the .NET tree at `root`, against the pinned build files `pins` (path -> SHA-256). */
   function checkDotnetTree(root: string, pins: Pins = policy.pins): BuildFileViolation[] {
-    const violations: BuildFileViolation[] = []
-    const files: string[] = []
-    walk(root, '', files, violations, pins)
+    const { files, findings: violations } = walkTree(root, {
+      rule: 'NET-tree',
+      pinned: file => isPinned(pins, file),
+      dotfileAdvice: policy.dotfileAdvice,
+      directoryProblem: (_file, name) => FORBIDDEN_DIRECTORIES.has(name.toLowerCase())
+        ? `this directory is not allowed in ${policy.placement.root} (build output or tool settings)` : null,
+    })
     const present = new Set(files)
     for (const pinned of Object.keys(pins)) {
       if (!present.has(pinned)) violations.push({ rule: 'NET-pin', file: pinned, line: 1, message: 'a pinned build file is missing' })

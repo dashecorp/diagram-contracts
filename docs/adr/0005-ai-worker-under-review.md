@@ -4,7 +4,7 @@ kind: decision
 status: current
 owner: lead
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule); current again for the Java experiment (D90, D96)
-enforced_by: [NET-tree, NET-pin]
+enforced_by: [NET-tree, NET-pin, JAVA-tree, JAVA-pin, JAVA-test-tree]
 date: 2026-11-26
 ---
 
@@ -31,8 +31,9 @@ date: 2026-11-26
   `Directory.Build.*`, `.editorconfig`, `.gitignore`, each `.csproj` with its `packages.lock.json`, and the
   test entry point `Program.cs`), a Java build file or any Java test (the list is in
   [ADR 0009](0009-java-gates.md)) or a ported test's expected values needs the owner's approval.
-- **What CI holds:** `NET-tree` and `NET-pin` hold the .NET build files. The other protected paths are held by
-  review and the owner's merge, the VM boundary by the VM itself; the Java clause gets its gates with ADR 0009.
+- **What CI holds:** `NET-tree` and `NET-pin` hold the .NET build files; `JAVA-tree`, `JAVA-pin` and
+  `JAVA-test-tree` hold the Java tree, its build files and its tests. The other protected paths are held by review and
+  the owner's merge, the VM boundary by the VM itself; the Java class checks come with ADR 0009's later slices.
 
 ## Consequences
 

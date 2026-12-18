@@ -113,7 +113,7 @@ test('issue #321: the gates table lists every registered rule once, by gate, and
   // A worker rule is marked, and only a worker rule.
   const kind = configuredKind('tools/verify')
   for (const id of rows.flatMap(row => row.ids)) assert.equal(id.endsWith(' (worker)'), kind(id.replace(/^`([^`]+)`.*$/, '$1')) === 'worker', id)
-  assert.deepEqual(rows.map(row => row.gate), ['G1', 'G2', 'G3', 'G4', 'G6', 'G7', 'G8', 'DOTNET', 'DOTNET-TESTS', 'PARITY', 'BUILD-FILES',
+  assert.deepEqual(rows.map(row => row.gate), ['G1', 'G2', 'G3', 'G4', 'G6', 'G7', 'G8', 'DOTNET', 'DOTNET-TESTS', 'PARITY', 'BUILD-FILES', 'JAVA',
     'DOCS, fails CI'])
   const fails = rows.find(row => row.gate === 'DOCS, fails CI')?.ids ?? []
   for (const id of REPORT_ONLY_RULES) assert.ok(fails.includes(`\`${id}\``), id)

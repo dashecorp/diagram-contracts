@@ -26,13 +26,14 @@ No external systems: the original has none either (fees and notifications are ou
 
 ## C4 level 2: containers
 
-Run either implementation. Each runs the catalogue and lending modules in one process, with an in-process event bus and a SQLite file per module. The app boxes show the files that wire those modules together.
+Run either implementation. Each runs the catalogue and lending modules in one process, with an in-process event bus and a SQLite file per module. The app boxes show the files that wire those modules together. The third box, the Java app ([ADR 0009](../adr/0009-java-gates.md)), is a skeleton that does not run yet: it shows the composition root's module declaration and opens no database.
 
 ```mermaid
 flowchart TB
   %% contract: containers
   node["Node 24<br/>apps/node/src/main.ts"]
   dotnet["C# / .NET 10<br/>apps/dotnet/src/Library/Main.cs"]
+  java["Java 25<br/>apps/java/src/main/library.main/module-info.java"]
   node --> catalogueDb[(catalogue.db)]
   node --> lendingDb[(lending.db)]
   dotnet --> catalogueDb

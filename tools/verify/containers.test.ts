@@ -5,11 +5,16 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { checkRepositoryContainers } from './engine/containers.ts'
+import { configuredJava } from './engine/java-build.ts'
 import { loadRepositoryConfig } from './repository-config.ts'
 
 test('C4 checks the displayed boxes, Git inventory and entry files', () => {
   const repo = path.resolve(import.meta.dirname, '../..')
-  const config = loadRepositoryConfig(repo).library
+  const policy = loadRepositoryConfig(repo)
+  const config = policy.library
+  // ADR 0009: the Java skeleton's entry is its composition root's module declaration.
+  const java = configuredJava(config, policy.java).entry
+  assert.equal(java, 'apps/java/src/main/library.main/module-info.java')
   const root = mkdtempSync(path.join(tmpdir(), 'container-views-'))
   const document = config.roots.contracts + '/README.md'
   const chart = readFileSync(path.join(repo, document), 'utf8')
@@ -25,16 +30,23 @@ test('C4 checks the displayed boxes, Git inventory and entry files', () => {
       env: { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', PATH: '/usr/bin:/bin' } })
     assert.equal(run.status, 0, run.stderr)
   }
-  const findings = () => checkRepositoryContainers(root, config)
+  const findings = () => checkRepositoryContainers(root, config, [java])
   try {
     write(document, chart)
-    for (const entry of [node, managed, 'apps/node/src/other.ts']) write(entry, '')
+    for (const entry of [node, managed, java, 'apps/node/src/other.ts']) write(entry, '')
     git('init', '--quiet')
     git('add', '.')
     git('commit', '--quiet', '-m', 'fixture')
     write('apps/probe/src/main.ts', '')
     mkdirSync(path.join(root, 'apps/empty'))
     assert.deepEqual(findings(), [])
+    // ADR 0009: the shipped Java tree needs its box and its configured entry; without either it fails.
+    const javaBox = /^ {2}java\[.*\n/m
+    assert.match(chart, javaBox)
+    write(document, chart.replace(javaBox, ''))
+    assert.match(findings().join('\n'), /shipped app missing from diagram: apps\/java/)
+    write(document, chart)
+    assert.match(checkRepositoryContainers(root, config).join('\n'), /configure an entry point for shipped app apps\/java/)
 
     write(document, chart.replace(`<br/>${node}`, '<br/>apps/node/src/other.ts'))
     assert.match(findings().join('\n'), /entry for node must be apps\/node\/src\/main.ts/)

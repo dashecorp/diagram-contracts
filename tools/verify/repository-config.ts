@@ -2,6 +2,7 @@ import path from 'node:path'
 import { readConfigFile } from './engine/config-data.ts'
 import { reviewedConfig, withConfigDirectory } from './engine/config-snapshot.ts'
 import { validateParityPolicy, validateRuleNotes } from './engine/policy-data.ts'
+import { validateJavaPolicy } from './engine/java-build.ts'
 import { bindBuildTarget, readReviewedBuildTarget } from './repository-build-target.ts'
 import { ruleIds } from './engine/rule-register.ts'
 
@@ -11,7 +12,8 @@ function bindPolicy(target: ReturnType<typeof bindBuildTarget>, data: (file: str
   if (target.library.roots.verifier !== 'tools/verify') throw new Error('configured verifier root differs from the shipped test facades')
   const parity = validateParityPolicy(data('parity-exceptions.json'))
   const notes = validateRuleNotes(data('rule-notes.json'), ruleIds)
-  return { ...target, parity, notes }
+  const java = validateJavaPolicy(data('java-build.json'), target.library)
+  return { ...target, parity, notes, java }
 }
 
 /** Read a caller-supplied policy from a stable input tree for validation and comparison. */
@@ -21,8 +23,9 @@ export function loadRepositoryConfig(repo: string) {
 }
 
 const reviewedNotes: Readonly<Record<string, string>> = {
+  'java-build.json': '65aa468b321e9406bd56095c28d1434e51f74c316be20ad85b7da314976e2adb',
   'parity-exceptions.json': '40d540e99f3a2e8e5c28fd53c10919ba11a571c6609db6c0dc5667ce7784c0dd',
-  'rule-notes.json': '2c7f98e56f1ade83ce68f065ef34588baa64cb1b10aa8f5159cfe59eb1c73ad4',
+  'rule-notes.json': '0fc76f9c9b36eeaab38c0185cb44b4c292f4b4f0bc69008234a175f38130cb8e',
 }
 
 /** All production gate settings come from reviewed bytes in the verifier's own checkout. */

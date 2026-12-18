@@ -11,6 +11,7 @@ import { configuredVerification } from './configured-verification.ts'
 import { docsReport, gatedContracts } from './docs-standard.ts'
 import { loadRepositoryConfig } from './repository-config.ts'
 import { RULES } from './rules.ts'
+import { configuredKind } from './engine/rule-register.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 const policy = loadRepositoryConfig(repo)
@@ -24,9 +25,11 @@ test('both CLI modes reproduce production stdout and exit status on the full che
     const without = args.length ? 'worker' : null
     const node = runAll(path.join(repo, 'apps/node/src'), contracts, repositoryStandards(repo, new Date().toISOString().slice(0, 10)), without)
     const managed = runDotnet(repo, contracts, without)
-    const lines = [...node.lines, ...managed.lines, ...docsReport(repo, gatedContracts(policy.library)).lines]
-    if (without) lines.push(droppedLine(without, node.dropped + managed.dropped))
-    const status = Math.max(node.exitCode, managed.exitCode)
+    // ADR 0009: the Java gates print after the C# lines and before the Docs Standard's.
+    const jvm = configuredVerification(policy).java.javaReport(repo, contracts, without, configuredKind(policy.library.roots.verifier))
+    const lines = [...node.lines, ...managed.lines, ...jvm.lines, ...docsReport(repo, gatedContracts(policy.library)).lines]
+    if (without) lines.push(droppedLine(without, node.dropped + managed.dropped + jvm.dropped))
+    const status = Math.max(node.exitCode, managed.exitCode, jvm.exitCode)
     assert.equal(cli.status, 0, cli.stderr + cli.stdout)
     assert.equal(status, cli.status)
     assert.equal(lines.join('\n') + '\n', cli.stdout)

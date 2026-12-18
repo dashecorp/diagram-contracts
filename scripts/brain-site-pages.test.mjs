@@ -298,7 +298,7 @@ const PILOTS = ['add-book-instance', 'duplicate-hold', 'place-on-hold'];
 function contractsFixture(t, verify = VERIFY, flows = FLOWS) {
   const f = fixture(t);
   for (const path of ['docs/architecture', 'tools/verify/g1-modules.ts', 'tools/verify/g2-layers.ts', 'tools/verify/g3-events.ts',
-    'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts', 'tools/verify/engine/containers.ts',
+    'tools/verify/g4-data.ts', 'tools/verify/g6-clones.ts', 'tools/verify/g8-standards.ts', 'tools/verify/flows.ts', 'tools/verify/dotnet-extract.ts', 'tools/verify/test-parity.ts', 'tools/verify/engine/containers.ts', 'tools/verify/engine/java-build.ts',
     'apps/node/test/flows', 'apps/dotnet/tests/Library.Tests/Flows',
     // The Docs section, built with the Contracts section: the pages the Docs Standard covers and its root-page config.
     'docs', 'README.md', 'PRINCIPLES.md', 'tools/verify/config/docs-standard.json']) {
@@ -692,6 +692,30 @@ test('container findings are counted and fail the containers page, the index row
   const one = contractsFixture(t, `${VERIFY}\n${containerFinding(29, 'duplicate container node')}`);
   one.generate();
   assert.ok(one.page('contracts/containers.md').includes(`| Status | Failing in this run: 1 G1-container finding (${README_FILE} line 29) |`));
+});
+
+test('ADR 0009: the JAVA count and its lines are read strictly, and a Java violation shows in the Gates table', (t) => {
+  const java = (n, ...lines) => `${VERIFY}\nJAVA: ${n} violation(s)\n${lines.join('\n')}`;
+  const finding = 'JAVA apps/java/build.gradle:1: only the pinned build files may be in apps/java';
+  assert.equal(parseVerify(java(0)).violations.get('JAVA'), 0);
+  assert.equal(parseVerify(java(1, finding)).violations.get('JAVA'), 1);
+  // Negative controls: a count that does not match its lines, two counts, and malformed JAVA lines refuse the report.
+  assert.throws(() => parseVerify(java(0, finding)), /1 JAVA violation line\(s\), but the summary counts 0/);
+  assert.throws(() => parseVerify(java(2, finding)), /1 JAVA violation line\(s\), but the summary counts 2/);
+  assert.throws(() => parseVerify(java(1)), /the summary counts 1 JAVA violation\(s\), but the report lists 0/);
+  assert.throws(() => parseVerify(`${VERIFY}\n${finding}`), /1 JAVA violation line\(s\), but the summary counts none/);
+  assert.throws(() => parseVerify(`${java(0)}\nJAVA: 0 violation(s)`), /two JAVA counts/);
+  for (const line of ['JAVA: 1 violations', 'JAVA: violation(s)', 'JAVA : 0 violation(s)']) {
+    assert.throws(() => parseVerify(`${VERIFY}\n${line}`), /a malformed summary line/, line);
+  }
+  for (const line of ['JAVA apps/java/x.java: no line number', 'JAVA something odd']) {
+    assert.throws(() => parseVerify(`${java(0)}\n${line}`), /a malformed violation line/, line);
+  }
+  const f = contractsFixture(t, java(1, finding));
+  f.generate();
+  const index = f.page('contracts/index.md');
+  assert.match(index, /^\| JAVA \(Java\) \| \[`tools\/verify\/engine\/java-build\.ts`\]\([^)]*\) \| 1 violation \|$/m);
+  assert.match(index, /other gates with violations in this run: JAVA 1 violation \(see Gates\)/);
 });
 
 test('a malformed G1-container line refuses the report; a finding\'s message carries nothing onto the page', (t) => {
