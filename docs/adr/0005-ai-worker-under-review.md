@@ -4,7 +4,7 @@ kind: decision
 status: current
 owner: lead
 decided: accepted (Claude as owner, 2026-11-26; owner may overrule); current again for the Java experiment (D90, D96)
-enforced_by: [NET-tree, NET-pin]
+enforced_by: [NET-tree, NET-pin, JAVA-tree, JAVA-pin, JAVA-test-tree]
 date: 2026-11-26
 ---
 

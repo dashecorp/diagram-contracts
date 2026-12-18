@@ -16,7 +16,8 @@ function trackedFiles(repo: string, apps: string): Set<string> {
   return new Set(git.stdout.split('\0').filter(Boolean))
 }
 
-export function checkRepositoryContainers(repo: string, config: LibraryConfig): string[] {
+/** `extraEntries` are the entry files of further configured apps, such as the Java app's (ADR 0009). */
+export function checkRepositoryContainers(repo: string, config: LibraryConfig, extraEntries: readonly string[] = []): string[] {
   const { roots, modules: { composition } } = config
   const file = roots.contracts + '/README.md'
   const rule = 'G1-container'
@@ -36,7 +37,7 @@ export function checkRepositoryContainers(repo: string, config: LibraryConfig): 
       if (slash > 0) shipped.add(rest.slice(0, slash))
     }
     const entries = [roots.nodeSource + '/' + composition.nodeEntry,
-      [roots.dotnet, roots.dotnetSource, composition.dotnetProject, composition.dotnetEntry].join('/')]
+      [roots.dotnet, roots.dotnetSource, composition.dotnetProject, composition.dotnetEntry].join('/'), ...extraEntries]
     const configured = new Map<string, string>()
     for (const entry of entries) {
       const app = entry.slice(prefix.length).split('/')[0] ?? ''

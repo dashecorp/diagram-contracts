@@ -3,6 +3,7 @@ title: "ADR 0009: The Java app's layout and gates"
 kind: decision
 status: draft
 owner: lead
+describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts]
 decided: accepted (lead, Claude, 2026-12-18, D96, within the owner's plan D90; design #356 approved by the fourth fresh Opus review, 2026-12-15)
 date: 2026-12-18
 ---
