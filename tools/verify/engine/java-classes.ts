@@ -49,6 +49,11 @@ const MEMBER_KINDS = new Set(['Fieldref', 'Methodref', 'InterfaceMethodref'])
 /** Split javap -v -p output into one section per class file and read each one's constant pool. Throws on anything it
  * does not know. */
 export function parseJavap(output: string): ClassFacts[] {
+  return splitJavap(output).map(section => readSection(section))
+}
+
+/** javap's output cut into one section per class file, each starting with its `Classfile <path>` line. */
+export function splitJavap(output: string): string[][] {
   const lines = output.split('\n')
   if (lines.at(-1) === '') lines.pop()
   const sections: string[][] = []
@@ -57,7 +62,7 @@ export function parseJavap(output: string): ClassFacts[] {
     else if (sections.length === 0 || /^(Error|Warning):/.test(line)) throw new Error('javap: unexpected line: ' + line.slice(0, 200))
     else sections.at(-1)?.push(line)
   }
-  return sections.map(section => readSection(section))
+  return sections
 }
 
 function readSection(section: string[]): ClassFacts {
@@ -70,7 +75,10 @@ function readSection(section: string[]): ClassFacts {
   let at = start + 1
   for (; at < section.length && /^\s+#\d+ = /.test(section[at] ?? ''); at++) {
     const match = /^\s+#(\d+) = (\w+)(?:\s+(.*))?$/.exec(section[at] ?? '') ?? fail('bad entry: ' + section[at])
-    const [, index = '', kind = '', rest = ''] = match
+    const [, index = '', found = '', rest = ''] = match
+    // javap 25 may print a module-info's Module and Package constants with the label Unknown (dc#374's first run).
+    // Only there, and only as a reference to a name, is that label read as Module; anywhere else it fails.
+    const kind = found === 'Unknown' && file.endsWith('/module-info.class') && /^#\d+(\s|$)/.test(rest) ? 'Module' : found
     if (Number(index) !== next) fail(`entry #${index} out of order`)
     next += kind === 'Long' || kind === 'Double' ? 2 : 1
     if (kind === 'Utf8') { pool.set(Number(index), { kind, refs: [], text: rest }); continue }
@@ -153,13 +161,23 @@ export function classFiles(dir: string, relative = ''): string[] {
 
 /** Judge the javap output of `files` (relative to `dir`, in order). */
 export function judgeClasses(output: string, dir: string, files: readonly string[], policy: JavaClassesPolicy): ClassViolation[] {
-  const sections = parseJavap(output)
+  const sections = splitJavap(output)
   const root = realpathSync(dir)
   if (sections.length !== files.length) throw new Error(`javap printed ${sections.length} class file(s) for ${files.length}`)
   const violations: ClassViolation[] = []
-  for (const [index, facts] of sections.entries()) {
+  for (const [index, section] of sections.entries()) {
     const file = files[index] ?? ''
-    if (facts.path !== path.join(root, file)) throw new Error(`javap printed ${facts.path} where ${file} was expected`)
+    const printed = (section[0] ?? '').slice('Classfile '.length)
+    if (printed !== path.join(root, file)) throw new Error(`javap printed ${printed} where ${file} was expected`)
+    let facts: ClassFacts
+    try {
+      facts = readSection(section)
+    } catch (error) {
+      // A class javap's output cannot be read for is its own finding; the other classes are still judged.
+      const message = error instanceof Error ? error.message : String(error)
+      violations.push({ rule: 'JAVA-javap', file, name: message.replace(`javap ${printed}: `, '') })
+      continue
+    }
     const granted = new Set(policy.grants.filter(grant => grant.file === file).flatMap(grant => grant.names))
     for (const refusal of refusals(facts)) if (!granted.has(refusal.name)) violations.push({ ...refusal, file })
   }
@@ -171,7 +189,7 @@ export const JAVAP_OUTPUT_LIMIT = 32 * 1024 * 1024
 
 /** Run javap on every class under `dir`; the violations, or the reason the classes could not be read. */
 export function checkClasses(javap: string, dir: string, work: string, policy: JavaClassesPolicy): { files: number; violations: ClassViolation[] } {
-  let files: string[]
+  let files: string[] = []
   try {
     files = classFiles(dir)
     if (files.length === 0) throw new Error('no class file to check')
@@ -183,7 +201,7 @@ export function checkClasses(javap: string, dir: string, work: string, policy: J
     }
     return { files: files.length, violations: judgeClasses(new TextDecoder('utf-8', { fatal: true }).decode(run.stdout), dir, files, policy) }
   } catch (error) {
-    return { files: 0, violations: [{ rule: 'JAVA-javap', file: '.', name: error instanceof Error ? error.message : String(error) }] }
+    return { files: files.length, violations: [{ rule: 'JAVA-javap', file: '.', name: error instanceof Error ? error.message : String(error) }] }
   }
 }
 

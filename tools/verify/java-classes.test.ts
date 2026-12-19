@@ -107,6 +107,27 @@ test('ADR 0009: javap output the reader does not know fails closed', () => {
   ] as const) assert.throws(() => parseJavap(text), error)
 })
 
+test('ADR 0009: a module-info pool reads; Unknown is read as Module only in a module-info, and a bad class is its own finding', () => {
+  const module = ['Classfile /x/m/module-info.class', 'module library.commons', 'Constant pool:',
+    '   #1 = Utf8               module-info', '   #2 = Class              #1             // "module-info"',
+    '   #3 = Utf8               library.commons', '   #4 = Module             #3             // library.commons',
+    '   #5 = Utf8               library/commons', '   #6 = Package            #5             // library/commons',
+    '   #7 = Unknown            #3             // library.commons', '{', '}', ''].join('\n')
+  assert.deepEqual(found(module), [])
+  assert.throws(() => parseJavap(module.replace('/x/m/module-info.class', '/x/m/A.class')), /unknown constant kind Unknown/)
+  assert.throws(() => parseJavap(module.replace('Unknown            #3', 'Unknown            12')), /unknown constant kind Unknown/)
+  const root = mkdtempSync(path.join(tmpdir(), 'java-classes-bad-'))
+  try {
+    writeFileSync(path.join(root, 'A.class'), '')
+    writeFileSync(path.join(root, 'B.class'), '')
+    const real = realpathSync(root)
+    const exit = pool(['java/lang/System.exit:(I)V'])
+    const output = exit.replace('/x/A.class', path.join(real, 'A.class')).replace('= Methodref', '= Mystery  ') + exit.replace('/x/A.class', path.join(real, 'B.class'))
+    assert.deepEqual(judgeClasses(output, root, ['A.class', 'B.class'], NO_GRANTS).map(v => `${v.file} ${v.rule} ${v.name}`),
+      ['A.class JAVA-javap unknown constant kind Mystery', 'B.class JAVA-member java/lang/System.exit'])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 test('ADR 0009: classes are judged in javap order by their real path; a grant lifts only its own findings', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'java-classes-'))
   try {
