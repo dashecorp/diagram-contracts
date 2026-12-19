@@ -198,6 +198,10 @@ declare const process: {
 declare module 'node:child_process' {
   export function spawnSync(command: string, args: string[], options: { cwd: string; encoding: 'utf8'; env: Record<string, string> }):
     { status: number | null; stdout: string; stderr: string; error?: Error }
+  // ADR 0009: the Java fact adapter runs the reader with a time limit and reads its bytes, bounded.
+  export function spawnSync(command: string, args: string[], options: {
+    cwd: string; env: Record<string, string>; timeout: number; killSignal: 'SIGKILL'; maxBuffer: number; stdio: ['ignore', 'pipe', 'pipe']
+  }): { status: number | null; signal: string | null; stdout: Uint8Array | null; stderr: Uint8Array | null; error?: Error }
   // Slice 3b: the guide runner starts a step without a shell and reads its output as it comes.
   interface Readable {
     on(event: 'data', listener: (chunk: Uint8Array) => void): void

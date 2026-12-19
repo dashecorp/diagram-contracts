@@ -1,0 +1,6 @@
+src/main/library.catalogue/module-info.java
+src/main/library.commons/library/commons/Clock.java
+src/main/library.commons/library/commons/Ids.java
+src/main/library.commons/module-info.java
+src/main/library.lending/module-info.java
+src/main/library.main/module-info.java

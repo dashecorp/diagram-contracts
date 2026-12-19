@@ -44,12 +44,12 @@ overdue reviews stay report-only. <!-- verified-by: tools/verify/verification-re
 | DOTNET-TESTS | 1: `CS-test-reads-only` |
 | PARITY | 3: `PARITY-unreadable`, `PARITY-missing`, `PARITY-exception` |
 | BUILD-FILES | 14: `NET-ancestor`, `NET-tree`, `NET-pin`, `NET-project`, `NET-lock`, `CS-sqlite-extension`, `CS-unsafe`, `CS-collection-expressions`, `CS-params-span`, `CS-unreadable-code`, `CS-internals`, `CS-synchronous`, `CS-reflection`, `CS-sql-placement` |
-| JAVA | 5: `JAVA-tree`, `JAVA-pin`, `JAVA-test-tree`, `JAVA-module`, `JAVA-files` |
+| JAVA | 7: `JAVA-tree`, `JAVA-pin`, `JAVA-test-tree`, `JAVA-module`, `JAVA-files`, `JAVA-reader`, `JAVA-module-edge` |
 | DOCS, fails CI | 16: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only`, `DOCS-inventory` |
 <!-- /generated:verification-gates -->
 
 <!-- generated:rule-kinds -->
-**Rule kinds (D52):** 84 design and 3 worker rules.
+**Rule kinds (D52):** 86 design and 3 worker rules.
 <!-- /generated:rule-kinds -->
 
 With `--without worker`, all.ts leaves out the worker rules' findings, says how many it dropped, and still fails on a
@@ -59,6 +59,12 @@ The `JAVA` rules check `apps/java` before any JDK command runs ([ADR 0009](../ad
 text reads only: the tree's allow-list, the pins of the lead's build files and tests, each `module-info.java` against
 the modules diagram, and the committed javac file list against the one `tools/verify/java-build-files.ts --files`
 generates. all.ts prints a `JAVA: N violation(s)` line; a missing `apps/java` fails as `JAVA-pin`, and a linked one as `JAVA-tree`. <!-- verified-by: tools/verify/java-build-files.test.ts > JAVA report: all.ts prints each finding under apps/java and a JAVA count; a missing or linked apps/java fails -->
+
+`JAVA-reader` and `JAVA-module-edge` need the JDK, so they run only in CI's `jdk` job, never in all.ts or on a Mac
+(D24): the job compiles `tools/verify/java/FactReader.java` with no javac plugins, and `tools/verify/java-extract.ts`
+runs it on the javac file list with a time limit, refuses output that fails, is too large or does not match the
+schema, and prints `design vs code: java modules N/M edges built` and a `java facts: N violation(s)` line. A designed
+edge not built fails, unlike the Node and C# lines, because the Java slice is built at once. <!-- verified-by: tools/verify/java-extract.test.ts > ADR 0009: a designed module edge that is not built fails; the whole slice is built at once --> <!-- verified-by: tools/verify/java-extract.test.ts > ADR 0009: the reader's output is refused on a non-zero exit, a timeout, too much output or bad JSON -->
 
 ## G7 domain policy checks
 
@@ -98,7 +104,15 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 <!-- generated:ci-steps -->
 | Job | Step |
 |---|---|
-| `jdk` (Java extractor toolchain) | Verify the reviewed Temurin runtime, compiler and tree API |
+| `jdk` (Java extractor toolchain) | `actions/checkout` |
+|  | `actions/setup-node` |
+|  | Gate the Java tree before any JDK command (ADR 0009) |
+|  | Verify the reviewed Temurin runtime, compiler and tree API |
+|  | Compile the fact reader with no javac plugins (ADR 0009) |
+|  | Read apps/java and compare its modules with the modules diagram (ADR 0009) |
+|  | The reader prints exactly the expected facts for the good fixture |
+|  | The reader and adapter refuse each broken fixture |
+|  | A planted annotation processor and javac plugin never run (ADR 0009) |
 | `project-brain` | `actions/checkout` |
 |  | Check project brain against pinned public evidence |
 |  | Brain Standard kit 0.1.3 content check (pinned by commit) |
