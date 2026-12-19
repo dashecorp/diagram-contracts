@@ -19,16 +19,30 @@ jobs:
   jdk:
     name: Java extractor toolchain
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      # D24 and D54: P10 reads the original Java through the JDK compiler API.
-      # Checking the toolchain alone needs no repository checkout.
+      # ADR 0009: the fact reader reads apps/java, so this job checks the repository out (no credentials kept).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+
+      # ADR 0009, "Gates before any JDK command": the tree, pins, test tree, module files and javac list first.
+      - name: Gate the Java tree before any JDK command (ADR 0009)
+        run: node --disallow-code-generation-from-strings tools/verify/java-build-files.ts
+
+      # D24 and D54: the Java extractor reads Java through the JDK compiler API.
       - name: Verify the reviewed Temurin runtime, compiler and tree API
         run: |
           set -euo pipefail
-          cd "$(mktemp -d "$RUNNER_TEMP/temurin.XXXXXXXX")"
+          mkdir "$RUNNER_TEMP/temurin"
+          cd "$RUNNER_TEMP/temurin"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --tlsv1.2 --retry 2 --max-time 120 -o jdk.tar.gz \
             'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz'
@@ -46,6 +60,181 @@ jobs:
           "${clean[@]}" "$jdk/bin/javac" -version | grep -Fx 'javac 25.0.5.1'
           "${clean[@]}" "$jdk/bin/java" -XX:+DisableAttachMechanism -XX:-UsePerfData --describe-module jdk.compiler \
             | grep -Fx 'exports com.sun.source.tree'
+
+      # ADR 0009, "No javac plugins": every javac run gets -proc:none, an empty class path and processor path (an empty
+      # directory outside the checkout) and a working directory outside the tree, in a clean environment. Everything the
+      # JDK writes goes to /dev/shm/java-reader, never to the checkout.
+      - name: Compile the fact reader with no javac plugins (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-reader
+          mkdir "$work" "$work/empty" "$work/reader" "$work/cwd" "$work/home"
+          cd "$work/cwd"
+          env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javac" \
+            -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData \
+            -proc:none -implicit:none -classpath "$work/empty" --processor-path "$work/empty" \
+            --release 25 -encoding UTF-8 -Xlint:all -Werror -d "$work/reader" "$GITHUB_WORKSPACE/tools/verify/java/FactReader.java"
+          test -f "$work/reader/FactReader.class"
+          # javac left nothing in the empty paths or the working directory.
+          test -z "$(find "$work/empty" "$work/cwd" -mindepth 1 -print -quit)"
+
+      - name: Read apps/java and compare its modules with the modules diagram (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-reader
+          node --disallow-code-generation-from-strings tools/verify/java-extract.ts \
+            --java "$jdk/bin/java" --reader "$work/reader" --work "$work/cwd" | tee "$work/extract.out"
+          # The run passed, not only exited 0: the one design line and a zero count, and nothing else.
+          printf '%s\n' 'design vs code: java modules 6/6 edges built' 'java facts: 0 violation(s)' | diff - "$work/extract.out"
+
+      # The reader's own output on a fixture that exercises the module and class forms, byte for byte, and the adapter
+      # on the same tree.
+      - name: The reader prints exactly the expected facts for the good fixture
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-reader
+          fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-reader"
+          cd "$work/cwd"
+          env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/java" \
+            -XX:+DisableAttachMechanism -XX:-UsePerfData --limit-modules jdk.compiler -Djava.io.tmpdir="$work/cwd" \
+            -cp "$work/reader" FactReader "$fixtures/good" "$fixtures/good/javac-sources.txt" \
+            library.catalogue library.commons library.lending library.main > "$work/good.json"
+          cmp "$fixtures/good-facts.json" "$work/good.json"
+          cd "$GITHUB_WORKSPACE"
+          node --disallow-code-generation-from-strings tools/verify/java-extract.ts --facts "$work/good.json" \
+            --root tools/verify/fixtures/java-reader/good | tee "$work/good.out"
+          printf '%s\n' 'design vs code: java modules 6/6 edges built' 'java facts: 0 violation(s)' | diff - "$work/good.out"
+
+      # Negative controls: each broken fixture fails with its own reason (exit 1, a message, no facts), so a pass above
+      # comes from the reader and not from a reader that accepts anything.
+      - name: The reader and adapter refuse each broken fixture
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-reader
+          fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-reader"
+          cd "$work/cwd"
+          refused() { # <name> <expected stderr text> <root> <module>...
+            local name=$1 want=$2 root=$3 status=0
+            shift 3
+            env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/java" \
+              -XX:+DisableAttachMechanism -XX:-UsePerfData --limit-modules jdk.compiler -Djava.io.tmpdir="$work/cwd" \
+              -cp "$work/reader" FactReader "$root" "$root/javac-sources.txt" "$@" \
+              > "$work/$name.out" 2> "$work/$name.err" || status=$?
+            cat "$work/$name.err"
+            if [ "$status" != 1 ] || [ -s "$work/$name.out" ] || ! grep -qF -- "$want" "$work/$name.err"; then
+              echo "::error::$name: expected exit 1, no facts and \"$want\"; got exit $status"
+              exit 1
+            fi
+          }
+          refused on-demand 'an on-demand import' "$fixtures/on-demand" library.commons
+          refused static-import 'a static import' "$fixtures/static-import" library.commons
+          refused parse-error 'a parse error in src/main/library.commons/library/commons/A.java' "$fixtures/parse-error" library.commons
+          refused qualified-name 'a qualified name java.util.List' "$fixtures/qualified-name" library.commons
+          refused unknown-form 'a form the reader does not know: SYNCHRONIZED' "$fixtures/unknown-form" library.commons
+          refused outside-root 'a list entry outside the Java root' "$fixtures/outside-root" library.commons
+          refused missing-module 'configured module library.main has no module-info.java' "$fixtures/missing-module" library.commons library.main
+          # A link in the tree, made here because the repository holds none.
+          cp -R "$fixtures/good" "$work/linked"
+          rm "$work/linked/src/main/library.commons/library/commons/Clock.java"
+          ln -s "$fixtures/good/src/main/library.commons/library/commons/Clock.java" "$work/linked/src/main/library.commons/library/commons/Clock.java"
+          refused linked 'a link in a list entry' "$work/linked" library.catalogue library.commons library.lending library.main
+          # The negative control of the controls: the same copy with the file back passes.
+          rm "$work/linked/src/main/library.commons/library/commons/Clock.java"
+          cp "$fixtures/good/src/main/library.commons/library/commons/Clock.java" "$work/linked/src/main/library.commons/library/commons/"
+          env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/java" \
+            -XX:+DisableAttachMechanism -XX:-UsePerfData --limit-modules jdk.compiler -Djava.io.tmpdir="$work/cwd" \
+            -cp "$work/reader" FactReader "$work/linked" "$work/linked/javac-sources.txt" \
+            library.catalogue library.commons library.lending library.main | cmp "$fixtures/good-facts.json" -
+          # The adapter: an extra requires the diagram lacks, and a designed edge not built, each fail.
+          cd "$GITHUB_WORKSPACE"
+          adapter() { # <fixture> <expected line>
+            local status=0
+            node --disallow-code-generation-from-strings tools/verify/java-extract.ts --java "$jdk/bin/java" \
+              --reader "$work/reader" --work "$work/cwd" --root "tools/verify/fixtures/java-reader/$1" > "$work/$1.out" || status=$?
+            cat "$work/$1.out"
+            if [ "$status" != 1 ] || ! grep -qxF -- "$2" "$work/$1.out" || ! grep -qx 'java facts: 1 violation(s)' "$work/$1.out"; then
+              echo "::error::$1: expected exit 1 and \"$2\"; got exit $status"
+              exit 1
+            fi
+          }
+          adapter extra-requires 'JAVA tools/verify/fixtures/java-reader/extra-requires/src/main/library.catalogue/module-info.java:3: module edge not in modules: catalogue --> lending'
+          adapter unbuilt 'JAVA tools/verify/fixtures/java-reader/unbuilt/src/main/library.main/module-info.java:1: designed edge not built: main --> lending (ADR 0009: the whole slice is built at once)'
+
+      # ADR 0009's negative control: a planted annotation processor and an auto-starting javac plugin, each of which
+      # writes a marker file when loaded, sit where javac would find them if the flags were wrong (the working directory,
+      # which an empty class path means, and next to the sources). First the positive controls show each plant works when
+      # asked for, and that the plugin starts by itself under -proc:none from a class path that holds it; then the reader and the reviewed javac flags run beside them and no marker appears.
+      - name: A planted annotation processor and javac plugin never run (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-reader
+          planted="$GITHUB_WORKSPACE/tools/verify/fixtures/java-reader/planted"
+          clean=(env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home")
+          nojvm=(-J-XX:+DisableAttachMechanism -J-XX:-UsePerfData)
+          plant="$work/plant"
+          mkdir "$plant" "$work/probe-out"
+          cd "$work/cwd"
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath "$work/empty" \
+            --processor-path "$work/empty" -d "$plant" "$planted"/src/planted/*.java
+          cp -R "$planted/META-INF" "$plant/"
+          test -f "$plant/planted/PlantedProcessor.class"
+          test -f "$plant/META-INF/services/com.sun.source.util.Plugin"
+          # Positive controls, each in its own directory outside the job's scratch tree.
+          positive="$RUNNER_TEMP/positive"
+          mkdir -p "$positive/processor" "$positive/plugin"
+          cd "$positive/processor"
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:full --processor-path "$plant" -classpath "$work/empty" \
+            -d "$positive/processor" "$planted/probe/Probe.java"
+          test -f "$positive/processor/PLANTED-PROCESSOR-RAN"
+          cd "$positive/plugin"
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" --processor-path "$plant" -Xplugin:Planted -classpath "$work/empty" \
+            -d "$positive/plugin" "$planted/probe/Probe.java"
+          test -f "$positive/plugin/PLANTED-PLUGIN-RAN"
+          # The plugin starts by itself, with no -Xplugin and with -proc:none, when javac looks for plugins on a class
+          # path that holds it (here '', the working directory) and no processor path is set. So -proc:none stops
+          # annotation processors only; the empty class path and processor path are what stop auto-start plugins.
+          cp -R "$plant" "$positive/autostart"
+          mkdir "$positive/autostart-out"
+          cd "$positive/autostart"
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath '' \
+            -d "$positive/autostart-out" "$planted/probe/Probe.java"
+          test -f "$positive/autostart/PLANTED-PLUGIN-RAN"
+          # In the same run -proc:none kept the planted processor from loading.
+          # Two lines: under set -e the first half of an && list cannot fail the step (review P3-A).
+          test ! -e "$positive/autostart/PLANTED-PROCESSOR-LOADED"
+          test ! -e "$positive/autostart/PLANTED-PROCESSOR-RAN"
+          # Negative controls, with the plants in the working directory.
+          cd "$plant"
+          # 1. The reviewed javac flags compile a source beside the plants.
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath "$work/empty" \
+            --processor-path "$work/empty" -encoding UTF-8 -d "$work/probe-out" "$planted/probe/Probe.java"
+          # 2. With the class path left as the working directory, where the plants are, the empty processor path keeps
+          #    both the processor and the auto-start plugin out (javac looks for both on the processor path when one is set).
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath '' \
+            --processor-path "$work/empty" -encoding UTF-8 -d "$work/probe-out" "$planted/probe/Probe.java"
+          test -f "$work/probe-out/probe/Probe.class"
+          # 3. The reader on apps/java, run from the plants' directory.
+          cd "$GITHUB_WORKSPACE"
+          node --disallow-code-generation-from-strings tools/verify/java-extract.ts --java "$jdk/bin/java" \
+            --reader "$work/reader" --work "$plant" | tee "$work/planted.out"
+          grep -qx 'design vs code: java modules 6/6 edges built' "$work/planted.out"
+          # 4. The reader on a copy of apps/java with the plants beside the sources: at its root and in every module.
+          copy="$work/copy"
+          cp -R apps/java "$copy"
+          for dir in "$copy" "$copy"/src/main/*/; do cp -R "$plant/planted" "$plant/META-INF" "$dir"; done
+          node --disallow-code-generation-from-strings tools/verify/java-extract.ts --java "$jdk/bin/java" \
+            --reader "$work/reader" --work "$plant" --root "$copy" | tee "$work/copy.out"
+          grep -qx 'design vs code: java modules 6/6 edges built' "$work/copy.out"
+          # No marker anywhere the JDK ran or read, and the checkout unchanged.
+          found=$(find "$work" "$GITHUB_WORKSPACE" -name 'PLANTED-*' -print)
+          if [ -n "$found" ]; then echo "::error::a planted processor or plugin ran: $found"; exit 1; fi
+          git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$work/status.txt"
+          if [ -s "$work/status.txt" ]; then cat "$work/status.txt"; echo "::error::the checkout changed"; exit 1; fi
 
   project-brain:
     runs-on: ubuntu-24.04

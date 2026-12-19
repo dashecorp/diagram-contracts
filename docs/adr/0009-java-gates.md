@@ -3,7 +3,7 @@ title: "ADR 0009: The Java app's layout and gates"
 kind: decision
 status: draft
 owner: lead
-describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts]
+describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts]
 decided: accepted (lead, Claude, 2026-12-18, D96, within the owner's plan D90; design #356 approved by the fourth fresh Opus review, 2026-12-15)
 date: 2026-12-18
 ---
@@ -93,7 +93,7 @@ are filtered of Node and C# file and type names, and each request records the mo
 
 **Where it runs.** Every JDK command runs only in CI and the worker VM (D24), never on the Mac; the VM's `repo-tool`
 runs the same commands. No Java language server runs on the worker's tree on the Mac. The CI job changes `.github/workflows/`, so its pull request stays a draft until the owner says
-yes; `java` becomes a required check through dashecorp/infra before the worker jobs.
+yes; `java` becomes a required check (branch protection, changed only through OpenTofu) before the worker jobs.
 
 **Order.** This record; the skeleton with the tree, pin and test-tree gates; module and layer extraction; the class
 checks; the CI job (owner's yes); then the tests first and the worker jobs (#353 steps 3 and 4). The original

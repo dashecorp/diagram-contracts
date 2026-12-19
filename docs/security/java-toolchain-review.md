@@ -542,3 +542,29 @@ the conventional stack for show.
   Tests use an **in-repo runner that needs only the JDK**; JUnit is not unavoidable.
 - **CI:** install the JDK with a **plain hash-checked tarball step**, not `actions/setup-java`, which
   is not on the approved list. One open owner decision remains: the JDK ships no database (§2.7).
+
+## Addendum (2026-12-19): no javac plugins on every run (ADR 0009)
+
+Added by the lead (Claude) with the Java fact reader (issue #371), as [ADR 0009](../adr/0009-java-gates.md) requires
+("The toolchain review's compile command gets the same change, as an addendum"). The text above is unchanged.
+
+- **The change to §2.5 condition 2.** Every `javac` run, the reader's in-process `JavacTask` included, adds an explicit
+  class path and `--processor-path`, each an empty directory outside the checkout, to `-proc:none`, and runs with
+  its working directory outside the tree, in a clean environment (`env -i`). Why more than `-proc:none`: `-proc:none` turns off
+  annotation processors only. A javac plugin that declares `autoStart()` is loaded while javac sets up, even for
+  `parse()` alone and even with `-proc:none`, from the processor path, or the class path when no processor path is
+  given; an empty class path means the working directory. So the empty class and processor paths, not `-proc:none`,
+  are what keep plugins out (the review's reading of jdk25u `BasicJavacTask.initPlugins` and
+  `JavacProcessingEnvironment.getServiceLoader`; CI's auto-start positive control below shows it on the reviewed JDK). The compile command becomes:
+  `env -i PATH=/usr/bin:/bin HOME="$T" "$JDK/bin/javac" --release 25 -proc:none -implicit:none -classpath "$EMPTY"
+  --processor-path "$EMPTY" -encoding UTF-8 -Xlint:all -Werror -d "$T/out" --module-source-path ... --module ...`,
+  run from a directory outside the checkout, where `$EMPTY` is an empty directory outside it.
+- **The reader** (`tools/verify/java/FactReader.java`) calls `JavacTask.parse()` only, never `analyze` or
+  `generate`, with those options, and refuses a working directory in or above the Java tree. It is compiled with the
+  same flags (no `--module-source-path`: it is one file in the unnamed module) and run with
+  `--limit-modules jdk.compiler`, `-XX:+DisableAttachMechanism` and `-XX:-UsePerfData`.
+- **The negative control** (CI's `jdk` job): a planted annotation processor and an auto-starting javac plugin, each
+  writing a marker file when loaded, are compiled and placed in the working directory and next to the sources. Positive
+  controls show each runs when javac is asked for it, and that the plugin starts by itself under `-proc:none` with the
+  class path left as the working directory and no processor path. Then the reviewed flags, and the reader run beside
+  the plants, leave no marker.
