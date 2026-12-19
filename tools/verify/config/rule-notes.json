@@ -373,12 +373,12 @@
     },
     {
       "id": "JAVA-member",
-      "summary": "A compiled Java class references none of ADR 0009's refused members: System and Runtime exit, halt, getenv, properties, streams, shutdown hooks, exec and load; reflection lookups, set, setAccessible, invoke and newInstance; java.lang.invoke and java.lang.runtime beyond the lambda, string-concatenation, record and switch bootstraps; parallel streams and Arrays.parallel*; CompletableFuture's *Async; defineClass; setExecutor; finalize",
+      "summary": "A compiled Java class references none of ADR 0009's refused members: System and Runtime exit, halt, getenv, properties, streams, shutdown hooks, exec and load; reflection lookups, set, setAccessible, invoke and newInstance; java.lang.invoke and java.lang.runtime beyond the lambda, string-concatenation, record and switch bootstraps; parallel streams and Arrays.parallel*; any *Async member and delayedExecutor, defaultExecutor, orTimeout and completeOnTimeout on any owner; defineClass; setExecutor; finalize",
       "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
     },
     {
       "id": "JAVA-type",
-      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors and ForkJoinPool, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types",
+      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
       "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
     },
     {

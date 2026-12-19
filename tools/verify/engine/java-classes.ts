@@ -26,6 +26,9 @@ const BOOTSTRAP_TYPES = new Set([...BOOTSTRAPS].map(member => member.split('.')[
   .concat(['java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandles$Lookup']))
 const REFUSED_TYPES = [/^java\/lang\/Thread($|\$)/, /ClassLoader$/, /^java\/lang\/ProcessBuilder($|\$)/, /^java\/util\/ServiceLoader($|\$)/,
   /^java\/util\/Timer$/, /^java\/lang\/ref\/Cleaner($|\$)/, /^java\/util\/concurrent\/(Executors|ExecutorService|ScheduledExecutorService|ForkJoinPool|ThreadPoolExecutor|ScheduledThreadPoolExecutor)($|\$)/,
+  // Review of dc#374, P2-1: other common-pool entry points, refused as whole types (stricter than their members).
+  /^java\/util\/concurrent\/(ForkJoinTask|RecursiveTask|RecursiveAction|CountedCompleter|SubmissionPublisher|ConcurrentHashMap)($|\$)/,
+  /^java\/util\/stream\/StreamSupport$/,
   /^java\/lang\/reflect\//, /^java\/lang\/foreign\//, /^sun\/misc\//, /^jdk\/internal\//, /^java\/lang\/(invoke|runtime)\//]
 const REFUSED_MEMBERS: Array<[RegExp, RegExp]> = [
   [/^java\/lang\/System$/, /^(exit|getenv|getProperties|setProperties|setProperty|clearProperty|setIn|setOut|setErr|load|loadLibrary)$/],
@@ -34,7 +37,8 @@ const REFUSED_MEMBERS: Array<[RegExp, RegExp]> = [
   [/^java\/lang\/reflect\//, /^(set\w*|invoke|newInstance)$/],
   [/^java\/lang\/(invoke|runtime)\//, /./],
   [/^java\/util\/Arrays$/, /^parallel/],
-  [/^java\/util\/concurrent\/CompletableFuture$/, /Async$/],
+  // Review of dc#374, P1-1: async work on any owner (CompletionStage, a CompletableFuture subclass, ...).
+  [/./, /Async$|^(delayedExecutor|defaultExecutor|orTimeout|completeOnTimeout)$/],
   [/./, /^(setAccessible|invokeExact|invokeWithArguments|defineClass|parallel|parallelStream|setExecutor)$/],
 ]
 
@@ -85,9 +89,12 @@ function readSection(section: string[]): ClassFacts {
     const grammar = ARGS[kind] ?? fail('unknown constant kind ' + kind)
     const args = (rest.split(/\s+\/\//)[0] ?? '').trim()
     const parts = grammar.exec(args) ?? fail(`bad ${kind} entry: ${args}`)
-    pool.set(Number(index), { kind, refs: parts.slice(1).map(Number), text: '' })
+    pool.set(Number(index), { kind, refs: parts.slice(1).map(Number), text: found === kind ? '' : found })
   }
   if (pool.size === 0) fail('an empty constant pool')
+  // The pool ends at javap's `{` line: a pool that stops early, or an entry printed later, is not read silently.
+  if (section[at] !== '{') fail('the constant pool does not end at the { line: ' + (section[at] ?? 'the end of the output').slice(0, 200))
+  if (section.slice(at).some(line => /^\s+#\d+ = /.test(line))) fail('a constant pool entry after the pool')
   const get = (index: number | undefined, kinds: string[]): Entry => {
     const entry = pool.get(index ?? -1)
     return entry !== undefined && kinds.includes(entry.kind) ? entry : fail(`#${index} is not ${kinds.join(' or ')}`)
@@ -110,13 +117,17 @@ function readSection(section: string[]): ClassFacts {
       descriptors.push(desc)
     } else if (entry.kind === 'MethodType') descriptors.push(utf8(entry.refs[0]))
     else if (entry.kind === 'MethodHandle') get(entry.refs[0], [...MEMBER_KINDS])
-    else if (entry.kind === 'String' || entry.kind === 'Module' || entry.kind === 'Package') utf8(entry.refs[0])
+    else if (entry.kind === 'String' || entry.kind === 'Module' || entry.kind === 'Package') {
+      const name = utf8(entry.refs[0])
+      // An Unknown-labelled entry read as Module must name a module or package: lower-case parts, dots or slashes.
+      if (entry.text === 'Unknown' && !/^[a-z][a-z0-9_]*(?:[./][a-z][a-z0-9_]*)*$/.test(name)) fail('an Unknown constant that does not name a module: ' + name.slice(0, 200))
+    }
   }
   // The members' own descriptors and generic signatures, from the rest of the javap output.
   for (const line of section.slice(at)) {
     const descriptor = /^\s+descriptor: (\S+)$/.exec(line)
     if (descriptor?.[1] !== undefined) descriptors.push(descriptor[1])
-    const signature = /^\s*Signature: #(\d+)\s/.exec(line)
+    const signature = /^\s*Signature: #(\d+)(?:\s|$)/.exec(line)
     if (signature?.[1] !== undefined) descriptors.push(utf8(Number(signature[1])))
   }
   const types = new Set<string>()

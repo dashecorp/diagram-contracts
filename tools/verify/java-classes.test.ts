@@ -59,6 +59,9 @@ test('ADR 0009: each refused member fails by owner and name; its neighbours pass
     'java/lang/reflect/AccessibleObject.setAccessible java/lang/invoke/MethodHandle.invokeExact java/lang/invoke/MethodHandles.lookup',
     'java/util/stream/Stream.parallel java/util/List.parallelStream java/util/Arrays.parallelSort java/util/Arrays.parallelSetAll',
     'java/util/concurrent/CompletableFuture.runAsync java/util/concurrent/CompletableFuture.supplyAsync',
+    // Review of dc#374, P1-1: async work through an interface or a subclass, and the timeout and executor members.
+    'java/util/concurrent/CompletionStage.thenRunAsync Mine.supplyAsync java/util/concurrent/CompletableFuture.delayedExecutor',
+    'java/util/concurrent/CompletableFuture.defaultExecutor java/util/concurrent/CompletableFuture.orTimeout Mine.completeOnTimeout',
     'com/sun/net/httpserver/HttpServer.setExecutor A$1.defineClass'].join(' ').split(' ')
   for (const member of refused) {
     // A member of a refused type (reflection, java.lang.invoke) also brings its owner's type finding.
@@ -79,13 +82,16 @@ test('ADR 0009: each refused type fails, from a class entry, an array or a descr
   const refused = ['java/lang/Thread', 'java/lang/Thread$Builder', 'java/lang/ClassLoader', 'java/net/URLClassLoader', 'java/lang/ProcessBuilder',
     'java/util/ServiceLoader', 'java/util/Timer', 'java/lang/ref/Cleaner', 'java/util/concurrent/Executors', 'java/util/concurrent/ExecutorService',
     'java/util/concurrent/ForkJoinPool', 'java/lang/reflect/Method', 'java/lang/foreign/Arena', 'sun/misc/Unsafe', 'jdk/internal/misc/Unsafe',
-    'java/lang/invoke/MethodHandle', 'java/lang/runtime/Carriers']
+    'java/lang/invoke/MethodHandle', 'java/lang/runtime/Carriers', 'java/util/concurrent/ForkJoinTask', 'java/util/concurrent/RecursiveTask',
+    'java/util/concurrent/RecursiveAction', 'java/util/concurrent/CountedCompleter', 'java/util/concurrent/SubmissionPublisher',
+    'java/util/concurrent/ConcurrentHashMap', 'java/util/stream/StreamSupport']
   for (const type of refused) {
     assert.deepEqual(found(pool([], [type])), ['JAVA-type ' + type], type)
     assert.deepEqual(found(pool([], ['[L' + type + ';'])), ['JAVA-type ' + type], type)
     assert.deepEqual(found(pool(['A.run:(L' + type + ';)V'])), ['JAVA-type ' + type], type)
   }
-  for (const type of ['java/lang/ThreadLocal', 'java/lang/String', 'java/util/concurrent/Executor', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/Process']) {
+  for (const type of ['java/lang/ThreadLocal', 'java/lang/String', 'java/util/concurrent/CompletionStage', 'java/util/concurrent/CompletableFuture',
+    'java/util/HashMap', 'java/util/stream/Stream', 'java/util/concurrent/Executor', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/Process']) {
     assert.deepEqual(found(pool([], [type])), [], type)
   }
   // A member's own descriptor and generic signature, outside the pool, are read too.
@@ -103,8 +109,13 @@ test('ADR 0009: javap output the reader does not know fails closed', () => {
     [good.replace('#2.#4', '#3.#4'), /#3 is not Class/],
     [good.replace('Constant pool:', 'Constant pools:'), /no constant pool/],
     ['Warning: something\n' + good, /unexpected line/],
+    // Review of dc#374, P2-2: a pool that stops early, or an entry after it, fails instead of being read silently.
+    [pool(['java/lang/String.length:()I', 'java/lang/System.exit:(I)V']).replace('\n  #7 = Methodref', '\n\n  #7 = Methodref'), /does not end at the \{ line/],
+    [good.replace('{\n}', '{\n  #9 = Utf8               x\n}'), /entry after the pool/],
     [good + 'Error: class not found: B\n', /unexpected line/],
   ] as const) assert.throws(() => parseJavap(text), error)
+  // Negative control: without the blank line the same pool is read whole, and its System.exit is found.
+  assert.deepEqual(found(pool(['java/lang/String.length:()I', 'java/lang/System.exit:(I)V'])), ['JAVA-member java/lang/System.exit'])
 })
 
 test('ADR 0009: a module-info pool reads; Unknown is read as Module only in a module-info, and a bad class is its own finding', () => {
@@ -116,6 +127,7 @@ test('ADR 0009: a module-info pool reads; Unknown is read as Module only in a mo
   assert.deepEqual(found(module), [])
   assert.throws(() => parseJavap(module.replace('/x/m/module-info.class', '/x/m/A.class')), /unknown constant kind Unknown/)
   assert.throws(() => parseJavap(module.replace('Unknown            #3', 'Unknown            12')), /unknown constant kind Unknown/)
+  assert.throws(() => parseJavap(module.replace('Unknown            #3', 'Unknown            #1').replace('module-info\n', 'Module-Info\n')), /does not name a module: Module-Info/)
   const root = mkdtempSync(path.join(tmpdir(), 'java-classes-bad-'))
   try {
     writeFileSync(path.join(root, 'A.class'), '')
