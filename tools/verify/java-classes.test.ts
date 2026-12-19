@@ -84,14 +84,16 @@ test('ADR 0009: each refused type fails, from a class entry, an array or a descr
     'java/util/concurrent/ForkJoinPool', 'java/lang/reflect/Method', 'java/lang/foreign/Arena', 'sun/misc/Unsafe', 'jdk/internal/misc/Unsafe',
     'java/lang/invoke/MethodHandle', 'java/lang/runtime/Carriers', 'java/util/concurrent/ForkJoinTask', 'java/util/concurrent/RecursiveTask',
     'java/util/concurrent/RecursiveAction', 'java/util/concurrent/CountedCompleter', 'java/util/concurrent/SubmissionPublisher',
-    'java/util/concurrent/ConcurrentHashMap', 'java/util/stream/StreamSupport']
+    'java/util/concurrent/ConcurrentHashMap', 'java/util/stream/StreamSupport', 'java/nio/channels/AsynchronousSocketChannel',
+    'java/nio/channels/AsynchronousFileChannel', 'java/nio/channels/AsynchronousChannelGroup']
   for (const type of refused) {
     assert.deepEqual(found(pool([], [type])), ['JAVA-type ' + type], type)
     assert.deepEqual(found(pool([], ['[L' + type + ';'])), ['JAVA-type ' + type], type)
     assert.deepEqual(found(pool(['A.run:(L' + type + ';)V'])), ['JAVA-type ' + type], type)
   }
   for (const type of ['java/lang/ThreadLocal', 'java/lang/String', 'java/util/concurrent/CompletionStage', 'java/util/concurrent/CompletableFuture',
-    'java/util/HashMap', 'java/util/stream/Stream', 'java/util/concurrent/Executor', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/Process']) {
+    'java/util/HashMap', 'java/util/stream/Stream', 'java/util/concurrent/Executor', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/Process',
+    'java/nio/channels/SocketChannel', 'java/nio/channels/FileChannel']) {
     assert.deepEqual(found(pool([], [type])), [], type)
   }
   // A member's own descriptor and generic signature, outside the pool, are read too.

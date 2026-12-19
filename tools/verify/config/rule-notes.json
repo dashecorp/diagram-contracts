@@ -378,7 +378,7 @@
     },
     {
       "id": "JAVA-type",
-      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
+      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, the java.nio.channels Asynchronous* channels, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
       "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
     },
     {

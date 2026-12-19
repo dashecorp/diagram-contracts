@@ -29,6 +29,8 @@ const REFUSED_TYPES = [/^java\/lang\/Thread($|\$)/, /ClassLoader$/, /^java\/lang
   // Review of dc#374, P2-1: other common-pool entry points, refused as whole types (stricter than their members).
   /^java\/util\/concurrent\/(ForkJoinTask|RecursiveTask|RecursiveAction|CountedCompleter|SubmissionPublisher|ConcurrentHashMap)($|\$)/,
   /^java\/util\/stream\/StreamSupport$/,
+  // Re-review of dc#374, P2-A: asynchronous channels run their handlers on JDK pool threads.
+  /^java\/nio\/channels\/Asynchronous/,
   /^java\/lang\/reflect\//, /^java\/lang\/foreign\//, /^sun\/misc\//, /^jdk\/internal\//, /^java\/lang\/(invoke|runtime)\//]
 const REFUSED_MEMBERS: Array<[RegExp, RegExp]> = [
   [/^java\/lang\/System$/, /^(exit|getenv|getProperties|setProperties|setProperty|clearProperty|setIn|setOut|setErr|load|loadLibrary)$/],
