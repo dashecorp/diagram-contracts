@@ -1,0 +1,10 @@
+JAVA Threads.class: JAVA-member com/sun/net/httpserver/HttpServer.setExecutor
+JAVA Threads.class: JAVA-member java/lang/Runtime.addShutdownHook
+JAVA Threads.class: JAVA-member java/util/concurrent/CompletableFuture.runAsync
+JAVA Threads.class: JAVA-type java/lang/Thread
+JAVA Threads.class: JAVA-type java/lang/ref/Cleaner
+JAVA Threads.class: JAVA-type java/util/Timer
+JAVA Threads.class: JAVA-type java/util/concurrent/ExecutorService
+JAVA Threads.class: JAVA-type java/util/concurrent/Executors
+JAVA Threads.class: JAVA-type java/util/concurrent/ForkJoinPool
+java classes: 9 violation(s) in 1 class file(s)

@@ -1,0 +1,15 @@
+JAVA Reflect.class: JAVA-member java/lang/Class.forName
+JAVA Reflect.class: JAVA-member java/lang/Class.getConstructor
+JAVA Reflect.class: JAVA-member java/lang/Class.getDeclaredConstructor
+JAVA Reflect.class: JAVA-member java/lang/Class.getDeclaredField
+JAVA Reflect.class: JAVA-member java/lang/Class.getDeclaredMethod
+JAVA Reflect.class: JAVA-member java/lang/Class.getField
+JAVA Reflect.class: JAVA-member java/lang/Class.getMethod
+JAVA Reflect.class: JAVA-member java/lang/Class.newInstance
+JAVA Reflect.class: JAVA-member java/lang/reflect/Field.set
+JAVA Reflect.class: JAVA-member java/lang/reflect/Field.setAccessible
+JAVA Reflect.class: JAVA-member java/lang/reflect/Method.invoke
+JAVA Reflect.class: JAVA-type java/lang/reflect/Constructor
+JAVA Reflect.class: JAVA-type java/lang/reflect/Field
+JAVA Reflect.class: JAVA-type java/lang/reflect/Method
+java classes: 14 violation(s) in 1 class file(s)

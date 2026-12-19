@@ -236,6 +236,69 @@ jobs:
           git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$work/status.txt"
           if [ -s "$work/status.txt" ]; then cat "$work/status.txt"; echo "::error::the checkout changed"; exit 1; fi
 
+      # ADR 0009, class checks 1/2: apps/java compiled with the reviewed flags, every class's constant pool read by
+      # javap, and the members and types the ADR lists refused (tools/verify/java-classes.ts). The source list is the
+      # committed javac list (JAVA-files checked it), made absolute in scratch: no argument file from the checkout.
+      - name: Compile apps/java with the reviewed flags and check its classes (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-classes
+          java_root="$GITHUB_WORKSPACE/apps/java"
+          mkdir "$work" "$work/empty" "$work/cwd" "$work/home" "$work/app"
+          sed "s#^#$java_root/#" "$java_root/javac-sources.txt" > "$work/sources.args"
+          cd "$work/cwd"
+          env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javac" \
+            -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData --release 25 -proc:none -implicit:none \
+            -classpath "$work/empty" --processor-path "$work/empty" --module-source-path "$java_root/src/main" \
+            -encoding UTF-8 -Xlint:all -Werror -d "$work/app" "@$work/sources.args"
+          for module in catalogue commons lending main; do
+            test -f "$work/app/library.$module/module-info.class"
+          done
+          count=$(find "$work/app" -type f -name '*.class' | wc -l)
+          test "$count" -gt 0
+          cd "$GITHUB_WORKSPACE"
+          node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
+            --classes "$work/app" --work "$work/cwd" | tee "$work/app.out"
+          printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$work/app.out"
+
+      # Negative controls: each fixture compiled with the same flags (no -Werror: some warn by design) must give exactly
+      # its expected findings and exit 1; Clean must give none and exit 0; 54 findings in all, so no run passes empty.
+      - name: The class check refuses each listed member and type, and passes a clean class (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-classes
+          fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-classes"
+          total=0
+          for name in Clean Host Reflect Invoke Threads Streams Spawn Sample; do
+            mkdir "$work/classes-$name"
+            cd "$work/cwd"
+            env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javac" \
+              -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData --release 25 -proc:none -implicit:none \
+              -classpath "$work/empty" --processor-path "$work/empty" -encoding UTF-8 -Xlint:all \
+              -d "$work/classes-$name" "$fixtures/$name.java"
+            cd "$GITHUB_WORKSPACE"
+            if [ "$name" = Sample ]; then continue; fi
+            status=0
+            node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
+              --classes "$work/classes-$name" --work "$work/cwd" > "$work/$name.out" || status=$?
+            cat "$work/$name.out"
+            diff "$fixtures/$name.expected" "$work/$name.out"
+            want=1
+            if [ "$name" = Clean ]; then want=0; fi
+            test "$status" = "$want"
+            total=$((total + $(grep -c '^JAVA ' "$work/$name.out" || true)))
+          done
+          test "$total" = 54
+          # The hand-written javap sample the local tests read has the facts of real javap output for its source.
+          node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
+            --classes "$work/classes-Sample" --work "$work/cwd" --facts > "$work/sample-real.facts"
+          node --disallow-code-generation-from-strings tools/verify/java-classes.ts \
+            --javap-text "$fixtures/Sample.javap.txt" --facts > "$work/sample-text.facts"
+          test -s "$work/sample-text.facts"
+          diff "$work/sample-text.facts" "$work/sample-real.facts"
+
   project-brain:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

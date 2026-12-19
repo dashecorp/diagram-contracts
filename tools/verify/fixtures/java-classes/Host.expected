@@ -1,0 +1,15 @@
+JAVA Host.class: JAVA-member java/lang/Runtime.exit
+JAVA Host.class: JAVA-member java/lang/Runtime.halt
+JAVA Host.class: JAVA-member java/lang/Runtime.load
+JAVA Host.class: JAVA-member java/lang/Runtime.loadLibrary
+JAVA Host.class: JAVA-member java/lang/System.clearProperty
+JAVA Host.class: JAVA-member java/lang/System.exit
+JAVA Host.class: JAVA-member java/lang/System.getProperties
+JAVA Host.class: JAVA-member java/lang/System.getenv
+JAVA Host.class: JAVA-member java/lang/System.load
+JAVA Host.class: JAVA-member java/lang/System.loadLibrary
+JAVA Host.class: JAVA-member java/lang/System.setErr
+JAVA Host.class: JAVA-member java/lang/System.setOut
+JAVA Host.class: JAVA-member java/lang/System.setProperties
+JAVA Host.class: JAVA-member java/lang/System.setProperty
+java classes: 14 violation(s) in 1 class file(s)

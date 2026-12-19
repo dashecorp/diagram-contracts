@@ -1,0 +1,5 @@
+JAVA Streams.class: JAVA-member finalize
+JAVA Streams.class: JAVA-member java/util/Arrays.parallelSort
+JAVA Streams.class: JAVA-member java/util/List.parallelStream
+JAVA Streams.class: JAVA-member java/util/stream/Stream.parallel
+java classes: 4 violation(s) in 1 class file(s)

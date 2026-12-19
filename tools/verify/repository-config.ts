@@ -3,6 +3,7 @@ import { readConfigFile } from './engine/config-data.ts'
 import { reviewedConfig, withConfigDirectory } from './engine/config-snapshot.ts'
 import { validateParityPolicy, validateRuleNotes } from './engine/policy-data.ts'
 import { validateJavaPolicy } from './engine/java-build.ts'
+import { validateJavaClassesPolicy } from './engine/java-classes.ts'
 import { bindBuildTarget, readReviewedBuildTarget } from './repository-build-target.ts'
 import { ruleIds } from './engine/rule-register.ts'
 
@@ -13,7 +14,8 @@ function bindPolicy(target: ReturnType<typeof bindBuildTarget>, data: (file: str
   const parity = validateParityPolicy(data('parity-exceptions.json'))
   const notes = validateRuleNotes(data('rule-notes.json'), ruleIds)
   const java = validateJavaPolicy(data('java-build.json'), target.library)
-  return { ...target, parity, notes, java }
+  const classes = validateJavaClassesPolicy(data('java-classes.json'))
+  return { ...target, parity, notes, java, classes }
 }
 
 /** Read a caller-supplied policy from a stable input tree for validation and comparison. */
@@ -23,9 +25,10 @@ export function loadRepositoryConfig(repo: string) {
 }
 
 const reviewedNotes: Readonly<Record<string, string>> = {
+  'java-classes.json': 'eb34016113243d4672a3c5964a68b86ea9c719d262c48f6372c5b5765340f603',
   'java-build.json': '65aa468b321e9406bd56095c28d1434e51f74c316be20ad85b7da314976e2adb',
   'parity-exceptions.json': '40d540e99f3a2e8e5c28fd53c10919ba11a571c6609db6c0dc5667ce7784c0dd',
-  'rule-notes.json': '0424c9fc9ea814d99acbbc6d3dfae0e370765402f62104b3e76a7fa8cdd31635',
+  'rule-notes.json': '7038a6032f5304e43388fad120ce293b6e3fb6856e31c27803f72a988ba5dc4a',
 }
 
 /** All production gate settings come from reviewed bytes in the verifier's own checkout. */

@@ -100,13 +100,13 @@ export function parseJavaFacts(bytes: Uint8Array): JavaFacts {
 export type ReaderRun = { status: number | null; signal: string | null; stdout: Uint8Array; stderr: string; error: string | null }
 
 /** Run a reader command with a clean environment, a working directory outside the tree and a time limit. */
-export function runCommand(command: string, args: string[], work: string, timeoutMs: number): ReaderRun {
+export function runCommand(command: string, args: string[], work: string, timeoutMs: number, maxBuffer = JAVA_FACTS_LIMIT + 1): ReaderRun {
   const result = spawnSync(command, args, {
     cwd: work,
     env: { PATH: '/usr/bin:/bin', HOME: work, TMPDIR: work, LANG: 'C' },
     timeout: timeoutMs,
     killSignal: 'SIGKILL',
-    maxBuffer: JAVA_FACTS_LIMIT + 1,
+    maxBuffer,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const error = result.error === undefined ? null : result.error.message

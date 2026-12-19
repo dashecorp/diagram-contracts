@@ -1,0 +1,8 @@
+JAVA Spawn$1.class: JAVA-member Spawn$1.defineClass
+JAVA Spawn$1.class: JAVA-type java/lang/ClassLoader
+JAVA Spawn.class: JAVA-member java/lang/Runtime.exec
+JAVA Spawn.class: JAVA-type java/lang/ClassLoader
+JAVA Spawn.class: JAVA-type java/lang/ProcessBuilder
+JAVA Spawn.class: JAVA-type java/lang/foreign/Arena
+JAVA Spawn.class: JAVA-type java/util/ServiceLoader
+java classes: 7 violation(s) in 2 class file(s)

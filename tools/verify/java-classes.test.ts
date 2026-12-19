@@ -1,0 +1,132 @@
+// ADR 0009, class checks 1/2: the javap constant-pool reader and the refused members and types. No JDK runs here
+// (D24). The javap text is hand-written in the JDK 25 `javap -v -p` format: fixtures/java-classes/Sample.javap.txt is
+// a whole sample, which CI's jdk job compares, by its parsed facts, with real javap output for the same source; the
+// small pools below are built from it. Every refusal has a negative control that passes.
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import { checkClasses, classFiles, judgeClasses, parseJavap, refusals } from './engine/java-classes.ts'
+
+const fixtures = path.join(import.meta.dirname, 'fixtures/java-classes')
+const sample = readFileSync(path.join(fixtures, 'Sample.javap.txt'), 'utf8')
+const NO_GRANTS = { schemaVersion: 1 as const, grants: [] }
+
+/** A javap section whose pool holds a Methodref per `owner.name:desc` and a Class per `type`. */
+function pool(members: string[], types: string[] = [], utf8: string[] = []): string {
+  const lines: string[] = []
+  const add = (kind: string, rest: string) => { lines.push(`  #${lines.length + 1} = ${kind.padEnd(18)} ${rest}`); return lines.length }
+  const text = (value: string) => add('Utf8', value)
+  const klass = (name: string) => { const at = lines.length + 1; add('Class', `#${at + 1}`); text(name); return at }
+  for (const member of members) {
+    const [owner = '', rest = ''] = member.split('.')
+    const [name = '', desc = ''] = rest.split(':')
+    const at = lines.length + 1
+    add('Methodref', `#${at + 1}.#${at + 3}          // ${member}`)
+    klass(owner)
+    add('NameAndType', `#${at + 4}:#${at + 5}`)
+    text(name)
+    text(desc)
+  }
+  for (const type of types) klass(type)
+  for (const value of utf8) text(value)
+  return ['Classfile /x/A.class', 'public final class A', 'Constant pool:', ...lines, '{', '}', 'SourceFile: "A.java"', ''].join('\n')
+}
+const found = (text: string) => parseJavap(text).flatMap(facts => refusals(facts).map(r => `${r.rule} ${r.name}`))
+
+test('ADR 0009: the hand-written javap sample parses to its constant-pool facts, and its bootstraps pass', () => {
+  const [facts] = parseJavap(sample)
+  assert.ok(facts)
+  assert.deepEqual(facts.classes, ['Sample', 'java/io/PrintStream', 'java/lang/Object', 'java/lang/System', 'java/lang/invoke/LambdaMetafactory',
+    'java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/invoke/StringConcatFactory'])
+  assert.deepEqual(facts.indy, ['makeConcatWithConstants:(Ljava/lang/String;)Ljava/lang/String;', 'run:(Ljava/lang/String;)Ljava/lang/Runnable;'])
+  assert.equal(facts.members.length, 6)
+  assert.ok(facts.members.includes('java/lang/System.out:Ljava/io/PrintStream;'))
+  assert.deepEqual(refusals(facts), [])
+  // Negative control: the same bootstrap from a class outside the list is refused, member and type.
+  assert.deepEqual(found(sample.replaceAll('java/lang/invoke/LambdaMetafactory', 'java/lang/invoke/ConstantBootstraps')),
+    ['JAVA-member java/lang/invoke/ConstantBootstraps.metafactory', 'JAVA-type java/lang/invoke/CallSite', 'JAVA-type java/lang/invoke/ConstantBootstraps',
+      'JAVA-type java/lang/invoke/MethodHandle', 'JAVA-type java/lang/invoke/MethodType'])
+})
+
+test('ADR 0009: each refused member fails by owner and name; its neighbours pass', () => {
+  const refused = ['java/lang/System.' + 'exit getenv getProperties setProperties setProperty clearProperty setOut setErr load loadLibrary'.split(' ').join(' java/lang/System.'),
+    'java/lang/Runtime.' + 'exit halt addShutdownHook exec load loadLibrary'.split(' ').join(' java/lang/Runtime.'),
+    'java/lang/Class.' + 'forName getMethod getField getConstructor getDeclaredConstructor getDeclaredMethod getDeclaredField newInstance'.split(' ').join(' java/lang/Class.'),
+    'java/lang/reflect/Field.set java/lang/reflect/Field.setInt java/lang/reflect/Method.invoke java/lang/reflect/Constructor.newInstance',
+    'java/lang/reflect/AccessibleObject.setAccessible java/lang/invoke/MethodHandle.invokeExact java/lang/invoke/MethodHandles.lookup',
+    'java/util/stream/Stream.parallel java/util/List.parallelStream java/util/Arrays.parallelSort java/util/Arrays.parallelSetAll',
+    'java/util/concurrent/CompletableFuture.runAsync java/util/concurrent/CompletableFuture.supplyAsync',
+    'com/sun/net/httpserver/HttpServer.setExecutor A$1.defineClass'].join(' ').split(' ')
+  for (const member of refused) {
+    // A member of a refused type (reflection, java.lang.invoke) also brings its owner's type finding.
+    const owner = member.slice(0, member.indexOf('.'))
+    const typeToo = /^java\/lang\/(reflect|invoke)\//.test(owner) && owner !== 'java/lang/invoke/MethodHandles'
+    assert.deepEqual(found(pool([member + ':()V'])), ['JAVA-member ' + member, ...typeToo ? ['JAVA-type ' + owner] : []], member)
+  }
+  const allowed = ['java/lang/System.currentTimeMillis', 'java/lang/Runtime.getRuntime', 'java/lang/Class.getName', 'java/util/List.stream',
+    'java/util/Arrays.sort', 'java/util/concurrent/CompletableFuture.completedFuture', 'java/lang/invoke/LambdaMetafactory.metafactory',
+    'java/lang/runtime/ObjectMethods.bootstrap', 'java/lang/runtime/SwitchBootstraps.typeSwitch']
+  for (const member of allowed) assert.deepEqual(found(pool([member + ':()V'])), [], member)
+  assert.deepEqual(found(pool([], [], ['finalize'])), ['JAVA-member finalize'])
+  assert.deepEqual(found(pool(['java/lang/Object.finalize:()V'])), ['JAVA-member finalize'])
+  assert.deepEqual(found(pool([], [], ['finalizer'])), [])
+})
+
+test('ADR 0009: each refused type fails, from a class entry, an array or a descriptor; its neighbours pass', () => {
+  const refused = ['java/lang/Thread', 'java/lang/Thread$Builder', 'java/lang/ClassLoader', 'java/net/URLClassLoader', 'java/lang/ProcessBuilder',
+    'java/util/ServiceLoader', 'java/util/Timer', 'java/lang/ref/Cleaner', 'java/util/concurrent/Executors', 'java/util/concurrent/ExecutorService',
+    'java/util/concurrent/ForkJoinPool', 'java/lang/reflect/Method', 'java/lang/foreign/Arena', 'sun/misc/Unsafe', 'jdk/internal/misc/Unsafe',
+    'java/lang/invoke/MethodHandle', 'java/lang/runtime/Carriers']
+  for (const type of refused) {
+    assert.deepEqual(found(pool([], [type])), ['JAVA-type ' + type], type)
+    assert.deepEqual(found(pool([], ['[L' + type + ';'])), ['JAVA-type ' + type], type)
+    assert.deepEqual(found(pool(['A.run:(L' + type + ';)V'])), ['JAVA-type ' + type], type)
+  }
+  for (const type of ['java/lang/ThreadLocal', 'java/lang/String', 'java/util/concurrent/Executor', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/Process']) {
+    assert.deepEqual(found(pool([], [type])), [], type)
+  }
+  // A member's own descriptor and generic signature, outside the pool, are read too.
+  const declared = pool([], [], ['Ljava/util/List<Ljava/lang/Thread;>;']).replace('{\n}', '{\n  java.lang.Object x;\n    descriptor: Ljava/util/Timer;\n    Signature: #1                          // x\n}')
+  assert.deepEqual(found(declared), ['JAVA-type java/lang/Thread', 'JAVA-type java/util/Timer'])
+})
+
+test('ADR 0009: javap output the reader does not know fails closed', () => {
+  const good = pool(['java/lang/String.length:()I'])
+  assert.equal(parseJavap(good).length, 1)
+  for (const [text, error] of [
+    [good.replace('= Methodref', '= Dynamite '), /unknown constant kind Dynamite/],
+    [good.replace('#2.#4', '#2-#4'), /bad Methodref entry/],
+    [good.replace('#3 = Utf8', '#4 = Utf8'), /out of order/],
+    [good.replace('#2.#4', '#3.#4'), /#3 is not Class/],
+    [good.replace('Constant pool:', 'Constant pools:'), /no constant pool/],
+    ['Warning: something\n' + good, /unexpected line/],
+    [good + 'Error: class not found: B\n', /unexpected line/],
+  ] as const) assert.throws(() => parseJavap(text), error)
+})
+
+test('ADR 0009: classes are judged in javap order by their real path; a grant lifts only its own findings', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'java-classes-'))
+  try {
+    mkdirSync(path.join(root, 'p'))
+    writeFileSync(path.join(root, 'p/A.class'), '')
+    writeFileSync(path.join(root, 'B.class'), '')
+    const files = classFiles(root)
+    assert.deepEqual(files, ['B.class', 'p/A.class'])
+    const real = realpathSync(root)
+    const exit = pool(['java/lang/System.exit:(I)V'])
+    const output = exit.replace('/x/A.class', path.join(real, 'B.class')) + exit.replace('/x/A.class', path.join(real, 'p/A.class'))
+    assert.deepEqual(judgeClasses(output, root, files, NO_GRANTS).map(v => `${v.file} ${v.name}`), ['B.class java/lang/System.exit', 'p/A.class java/lang/System.exit'])
+    const grants = { schemaVersion: 1 as const, grants: [{ file: 'p/A.class', names: ['java/lang/System.exit'] }] }
+    assert.deepEqual(judgeClasses(output, root, files, grants).map(v => v.file), ['B.class'])
+    assert.throws(() => judgeClasses(output, root, [...files].reverse(), NO_GRANTS), /where p\/A.class was expected/)
+    assert.throws(() => judgeClasses(exit, root, files, NO_GRANTS), /1 class file\(s\) for 2/)
+    // A link or a file that is not a class is refused, and a javap that fails is a JAVA-javap finding.
+    symlinkSync(path.join(root, 'B.class'), path.join(root, 'C.class'))
+    assert.throws(() => classFiles(root), /not a regular .class file or a directory: C.class/)
+    rmSync(path.join(root, 'C.class'))
+    assert.deepEqual(checkClasses('/usr/bin/false', root, root, NO_GRANTS).violations.map(v => v.rule), ['JAVA-javap'])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

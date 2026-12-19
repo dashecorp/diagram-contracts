@@ -44,12 +44,12 @@ overdue reviews stay report-only. <!-- verified-by: tools/verify/verification-re
 | DOTNET-TESTS | 1: `CS-test-reads-only` |
 | PARITY | 3: `PARITY-unreadable`, `PARITY-missing`, `PARITY-exception` |
 | BUILD-FILES | 14: `NET-ancestor`, `NET-tree`, `NET-pin`, `NET-project`, `NET-lock`, `CS-sqlite-extension`, `CS-unsafe`, `CS-collection-expressions`, `CS-params-span`, `CS-unreadable-code`, `CS-internals`, `CS-synchronous`, `CS-reflection`, `CS-sql-placement` |
-| JAVA | 7: `JAVA-tree`, `JAVA-pin`, `JAVA-test-tree`, `JAVA-module`, `JAVA-files`, `JAVA-reader`, `JAVA-module-edge` |
+| JAVA | 10: `JAVA-tree`, `JAVA-pin`, `JAVA-test-tree`, `JAVA-module`, `JAVA-files`, `JAVA-reader`, `JAVA-module-edge`, `JAVA-javap`, `JAVA-member`, `JAVA-type` |
 | DOCS, fails CI | 16: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only`, `DOCS-inventory` |
 <!-- /generated:verification-gates -->
 
 <!-- generated:rule-kinds -->
-**Rule kinds (D52):** 86 design and 3 worker rules.
+**Rule kinds (D52):** 89 design and 3 worker rules.
 <!-- /generated:rule-kinds -->
 
 With `--without worker`, all.ts leaves out the worker rules' findings, says how many it dropped, and still fails on a
@@ -65,6 +65,12 @@ generates. all.ts prints a `JAVA: N violation(s)` line; a missing `apps/java` fa
 runs it on the javac file list with a time limit, refuses output that fails, is too large or does not match the
 schema, and prints `design vs code: java modules N/M edges built` and a `java facts: N violation(s)` line. A designed
 edge not built fails, unlike the Node and C# lines, because the Java slice is built at once. <!-- verified-by: tools/verify/java-extract.test.ts > ADR 0009: a designed module edge that is not built fails; the whole slice is built at once --> <!-- verified-by: tools/verify/java-extract.test.ts > ADR 0009: the reader's output is refused on a non-zero exit, a timeout, too much output or bad JSON -->
+
+`JAVA-javap`, `JAVA-member` and `JAVA-type` also run only in the `jdk` job: it compiles `apps/java` with the reviewed
+flags, and `tools/verify/java-classes.ts` reads every class's constant pool through `javap -v -p` and refuses, by owner
+and name, the members and types ADR 0009 lists (exit, getenv, reflection, `java.lang.invoke` beyond the javac
+bootstraps, threads, executors, class loaders, processes, `finalize` and the rest). A javap error or a pool line it
+cannot read fails. Grants, none yet, live in `tools/verify/config/java-classes.json`. <!-- verified-by: tools/verify/java-classes.test.ts > ADR 0009: each refused member fails by owner and name; its neighbours pass --> <!-- verified-by: tools/verify/java-classes.test.ts > ADR 0009: javap output the reader does not know fails closed -->
 
 ## G7 domain policy checks
 
@@ -113,6 +119,8 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | The reader prints exactly the expected facts for the good fixture |
 |  | The reader and adapter refuse each broken fixture |
 |  | A planted annotation processor and javac plugin never run (ADR 0009) |
+|  | Compile apps/java with the reviewed flags and check its classes (ADR 0009) |
+|  | The class check refuses each listed member and type, and passes a clean class (ADR 0009) |
 | `project-brain` | `actions/checkout` |
 |  | Check project brain against pinned public evidence |
 |  | Brain Standard kit 0.1.3 content check (pinned by commit) |
