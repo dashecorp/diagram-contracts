@@ -550,10 +550,12 @@ Added by the lead (Claude) with the Java fact reader (issue #371), as [ADR 0009]
 
 - **The change to §2.5 condition 2.** Every `javac` run, the reader's in-process `JavacTask` included, adds an explicit
   class path and `--processor-path`, each an empty directory outside the checkout, to `-proc:none`, and runs with
-  its working directory outside the tree, in a clean environment (`env -i`). Why more than `-proc:none` (the lead's
-  reading of the JDK sources, not verified by running them): `-proc:none` turns off annotation processing, but javac
-  finds plugins through the processor path, or the class path when none is given, and an empty class path means the
-  working directory. The compile command becomes:
+  its working directory outside the tree, in a clean environment (`env -i`). Why more than `-proc:none`: `-proc:none` turns off
+  annotation processors only. A javac plugin that declares `autoStart()` is loaded while javac sets up, even for
+  `parse()` alone and even with `-proc:none`, from the processor path, or the class path when no processor path is
+  given; an empty class path means the working directory. So the empty class and processor paths, not `-proc:none`,
+  are what keep plugins out (the review's reading of jdk25u `BasicJavacTask.initPlugins` and
+  `JavacProcessingEnvironment.getServiceLoader`; CI's auto-start positive control below shows it on the reviewed JDK). The compile command becomes:
   `env -i PATH=/usr/bin:/bin HOME="$T" "$JDK/bin/javac" --release 25 -proc:none -implicit:none -classpath "$EMPTY"
   --processor-path "$EMPTY" -encoding UTF-8 -Xlint:all -Werror -d "$T/out" --module-source-path ... --module ...`,
   run from a directory outside the checkout, where `$EMPTY` is an empty directory outside it.
@@ -563,5 +565,6 @@ Added by the lead (Claude) with the Java fact reader (issue #371), as [ADR 0009]
   `--limit-modules jdk.compiler`, `-XX:+DisableAttachMechanism` and `-XX:-UsePerfData`.
 - **The negative control** (CI's `jdk` job): a planted annotation processor and an auto-starting javac plugin, each
   writing a marker file when loaded, are compiled and placed in the working directory and next to the sources. Positive
-  controls show each runs when javac is asked for it; the reviewed flags, `-proc:none` with the class path left as the
-  working directory, and the reader beside them leave no marker.
+  controls show each runs when javac is asked for it, and that the plugin starts by itself under `-proc:none` with the
+  class path left as the working directory and no processor path. Then the reviewed flags, and the reader run beside
+  the plants, leave no marker.
