@@ -182,7 +182,8 @@ jobs:
           "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath "$work/empty" \
             --processor-path "$work/empty" -d "$plant" "$planted"/src/planted/*.java
           cp -R "$planted/META-INF" "$plant/"
-          test -f "$plant/planted/PlantedProcessor.class" && test -f "$plant/META-INF/services/com.sun.source.util.Plugin"
+          test -f "$plant/planted/PlantedProcessor.class"
+          test -f "$plant/META-INF/services/com.sun.source.util.Plugin"
           # Positive controls, each in its own directory outside the job's scratch tree.
           positive="$RUNNER_TEMP/positive"
           mkdir -p "$positive/processor" "$positive/plugin"
@@ -204,7 +205,9 @@ jobs:
             -d "$positive/autostart-out" "$planted/probe/Probe.java"
           test -f "$positive/autostart/PLANTED-PLUGIN-RAN"
           # In the same run -proc:none kept the planted processor from loading.
-          test ! -e "$positive/autostart/PLANTED-PROCESSOR-LOADED" && test ! -e "$positive/autostart/PLANTED-PROCESSOR-RAN"
+          # Two lines: under set -e the first half of an && list cannot fail the step (review P3-A).
+          test ! -e "$positive/autostart/PLANTED-PROCESSOR-LOADED"
+          test ! -e "$positive/autostart/PLANTED-PROCESSOR-RAN"
           # Negative controls, with the plants in the working directory.
           cd "$plant"
           # 1. The reviewed javac flags compile a source beside the plants.
