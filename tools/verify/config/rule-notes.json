@@ -367,6 +367,21 @@
       "motivatedBy": "ADR 0009 (a designed edge that is not built fails); modules.md contract"
     },
     {
+      "id": "JAVA-javap",
+      "summary": "Every compiled Java class is read by javap within its time and output limits: a javap error, a link or other non-class file in the output, an unknown constant kind or a line the reader cannot parse fails",
+      "motivatedBy": "ADR 0009 (Gates on compiled classes; fail closed); runs in CI's jdk job, not in all.ts (D24)"
+    },
+    {
+      "id": "JAVA-member",
+      "summary": "A compiled Java class references none of ADR 0009's refused members: System and Runtime exit, halt, getenv, properties, streams, shutdown hooks, exec and load; reflection lookups, set, setAccessible, invoke and newInstance; java.lang.invoke and java.lang.runtime beyond the lambda, string-concatenation, record and switch bootstraps; parallel streams and Arrays.parallel*; any *Async member and delayedExecutor, defaultExecutor, orTimeout and completeOnTimeout on any owner; defineClass; setExecutor; finalize",
+      "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
+    },
+    {
+      "id": "JAVA-type",
+      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, the java.nio.channels Asynchronous* channels, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
+      "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
+    },
+    {
       "id": "DOCS-frontmatter",
       "summary": "Every Markdown page under docs/ has non-empty title and status front matter",
       "motivatedBy": "issue #195; report-only first; fails CI since issue #321"

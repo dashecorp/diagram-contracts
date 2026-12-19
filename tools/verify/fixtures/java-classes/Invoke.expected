@@ -1,0 +1,7 @@
+JAVA Invoke.class: JAVA-member java/lang/invoke/MethodHandle.invokeExact
+JAVA Invoke.class: JAVA-member java/lang/invoke/MethodHandles$Lookup.findStatic
+JAVA Invoke.class: JAVA-member java/lang/invoke/MethodHandles.lookup
+JAVA Invoke.class: JAVA-member java/lang/invoke/MethodType.methodType
+JAVA Invoke.class: JAVA-type java/lang/invoke/MethodHandle
+JAVA Invoke.class: JAVA-type java/lang/invoke/MethodType
+java classes: 6 violation(s) in 1 class file(s)
