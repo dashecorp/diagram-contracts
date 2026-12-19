@@ -93,7 +93,7 @@ are filtered of Node and C# file and type names, and each request records the mo
 
 **Where it runs.** Every JDK command runs only in CI and the worker VM (D24), never on the Mac; the VM's `repo-tool`
 runs the same commands. No Java language server runs on the worker's tree on the Mac. The CI job changes `.github/workflows/`, so its pull request stays a draft until the owner says
-yes; `java` becomes a required check through dashecorp/infra before the worker jobs.
+yes; `java` becomes a required check (branch protection, changed only through OpenTofu) before the worker jobs.
 
 **Order.** This record; the skeleton with the tree, pin and test-tree gates; module and layer extraction; the class
 checks; the CI job (owner's yes); then the tests first and the worker jobs (#353 steps 3 and 4). The original
