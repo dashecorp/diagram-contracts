@@ -74,7 +74,7 @@ jobs:
           env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javac" \
             -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData \
             -proc:none -implicit:none -classpath "$work/empty" --processor-path "$work/empty" \
-            -encoding UTF-8 -Xlint:all -Werror -d "$work/reader" "$GITHUB_WORKSPACE/tools/verify/java/FactReader.java"
+            --release 25 -encoding UTF-8 -Xlint:all -Werror -d "$work/reader" "$GITHUB_WORKSPACE/tools/verify/java/FactReader.java"
           test -f "$work/reader/FactReader.class"
           # javac left nothing in the empty paths or the working directory.
           test -z "$(find "$work/empty" "$work/cwd" -mindepth 1 -print -quit)"
@@ -167,7 +167,7 @@ jobs:
       # ADR 0009's negative control: a planted annotation processor and an auto-starting javac plugin, each of which
       # writes a marker file when loaded, sit where javac would find them if the flags were wrong (the working directory,
       # which an empty class path means, and next to the sources). First the positive controls show each plant works when
-      # asked for; then the reader and the reviewed javac flags run beside them and no marker appears.
+      # asked for, and that the plugin starts by itself under -proc:none from a class path that holds it; then the reader and the reviewed javac flags run beside them and no marker appears.
       - name: A planted annotation processor and javac plugin never run (ADR 0009)
         run: |
           set -euo pipefail
@@ -194,12 +194,24 @@ jobs:
           "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" --processor-path "$plant" -Xplugin:Planted -classpath "$work/empty" \
             -d "$positive/plugin" "$planted/probe/Probe.java"
           test -f "$positive/plugin/PLANTED-PLUGIN-RAN"
+          # The plugin starts by itself, with no -Xplugin and with -proc:none, when javac looks for plugins on a class
+          # path that holds it (here '', the working directory) and no processor path is set. So -proc:none stops
+          # annotation processors only; the empty class path and processor path are what stop auto-start plugins.
+          cp -R "$plant" "$positive/autostart"
+          mkdir "$positive/autostart-out"
+          cd "$positive/autostart"
+          "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath '' \
+            -d "$positive/autostart-out" "$planted/probe/Probe.java"
+          test -f "$positive/autostart/PLANTED-PLUGIN-RAN"
+          # In the same run -proc:none kept the planted processor from loading.
+          test ! -e "$positive/autostart/PLANTED-PROCESSOR-LOADED" && test ! -e "$positive/autostart/PLANTED-PROCESSOR-RAN"
           # Negative controls, with the plants in the working directory.
           cd "$plant"
           # 1. The reviewed javac flags compile a source beside the plants.
           "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath "$work/empty" \
             --processor-path "$work/empty" -encoding UTF-8 -d "$work/probe-out" "$planted/probe/Probe.java"
-          # 2. -proc:none holds even with the class path left as the working directory, where the plants are.
+          # 2. With the class path left as the working directory, where the plants are, the empty processor path keeps
+          #    both the processor and the auto-start plugin out (javac looks for both on the processor path when one is set).
           "${clean[@]}" "$jdk/bin/javac" "${nojvm[@]}" -proc:none -implicit:none -classpath '' \
             --processor-path "$work/empty" -encoding UTF-8 -d "$work/probe-out" "$planted/probe/Probe.java"
           test -f "$work/probe-out/probe/Probe.class"

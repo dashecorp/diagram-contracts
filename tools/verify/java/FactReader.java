@@ -121,6 +121,10 @@ public final class FactReader {
         } catch (IOException | RuntimeException error) {
             System.err.println("java-reader: failed: " + error);
             status = 2;
+        } catch (StackOverflowError error) {
+            // Very deep nesting overflows the tree walk: a refusal, with a clear message (review P3-4).
+            System.err.println("java-reader: a tree nested too deeply to read");
+            status = 1;
         }
         System.exit(status);
     }
