@@ -379,7 +379,7 @@ top-level folder git tracks (`apps/`, `tools/`, `demo/` ...) must exist (`DOCS-e
 
 ## Reading a CI log
 
-The `Java extractor toolchain` job checks the reviewed Temurin archive, compiler version and tree API for P10. The extractor itself is planned. [JDK review](../security/java-toolchain-review.md)
+The `Java extractor toolchain` job gates `apps/java`, checks the reviewed Temurin archive, compiler version and tree API, compiles the fact reader with no javac plugins and compares the Java modules with the modules diagram (ADR 0009), with its negative controls: broken fixtures and a planted annotation processor and plugin that must not run. [JDK review](../security/java-toolchain-review.md)
 
 Open the failed job’s log. In `check`, look for the secret scan, architecture gates, strict types, Node tests or flow comparison. In `dotnet`, the build-file gate verifies the protected inputs before the SDK builds the test project. The job then checks the exact test count and compares the C# recordings. Both jobs must pass on the reviewed commit before merge. The worker VM runs the full suite with `repo-tool check all`. [CI workflow](../../.github/workflows/ci.yml) · [Reviewed build policy](../../tools/verify/config/dotnet-build.json)
 

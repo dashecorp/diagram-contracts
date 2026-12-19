@@ -4,7 +4,7 @@ kind: guide
 status: draft
 owner: lead
 describes: [apps, docs/architecture, tools/verify, brain/references.json]
-updated: by hand 2026-12-18 by Claude (the apps/java rows under Layout, #369); before that 2026-12-15 by Claude (the Linux note under Commands, #342); before that 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
+updated: by hand 2026-12-19 by Claude (the Java fact reader under Commands, #371); before that 2026-12-18 by Claude (the apps/java rows under Layout, #369); before that 2026-12-15 by Claude (the Linux note under Commands, #342); before that 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
 checked_on: 2026-12-02
 review_by: 2027-01-01
 ---
@@ -126,6 +126,10 @@ The gates run on Linux, as in CI. They open each configuration directory beneath
 
 `npm run verify` prints one `design vs code: <diagram> N/M edges built` line per diagram for each app;
 an edge that is designed but not built yet is counted, not failed.
+
+The Java fact reader (`tools/verify/java/FactReader.java`) and its adapter (`tools/verify/java-extract.ts`) need the
+JDK, so they run only in CI's `jdk` job (ADR 0009, D24), never on a Mac and not in `npm run verify`. There a designed
+Java module edge that is not built fails.
 
 ## How a change lands
 
