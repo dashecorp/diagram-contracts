@@ -672,18 +672,29 @@ condition stands.
   class of the test output is considered, and the exact count (condition 7.1.5) catches a test that does not run.
 - **Isolation.** The console runs as `nobody` through `sudo unshare --net --mount` and `runuser`, as the C# job's live
   hold does, but with no interface brought up, so the run has no network, not even loopback (stricter than 7.3.1 for
-  CI). `org.sqlite.tmpdir` is a `noexec,nosuid,nodev` tmpfs mounted in that namespace (condition 7.2.3), and CI
-  requires it empty after the run. `--finalization=disabled` is added (ADR 0009). The JDK, the jars and the library are
+  CI). The run's `HOME`, `TMPDIR`, `java.io.tmpdir` and `org.sqlite.tmpdir` are one `noexec,nosuid,nodev` tmpfs mounted
+  in that namespace, and `/tmp` and `/var/tmp` get their own (condition 7.2.3). `/dev/shm`, which holds the run's JDK
+  and output, stays executable and world-writable in the namespace: a follow-up. `--finalization=disabled` is added
+  (ADR 0009). The JDK, the jars and the library are
   read-only copies outside the checkout that the `nobody` account can read.
 - **The result check.** `tools/verify/java-tests.ts` reads the console's own summary (the last one in its output, with
   `--details tree`; no `--reports-dir`, condition 7.1.2) and requires exit 0 and found = started = successful = the
   Java count in `tools/verify/expected-tests.json`, with no test or container failed, aborted or skipped
   (`JAVA-test-run`). Condition 7.1.5's source rules are a constant-pool allow-list: a test may name only JUnit's
   `Test`, `Assertions`, `DisplayName` and `function` types (`JAVA-test-api`), which refuses `@Disabled` and the
-  conditions, `Assumptions`, `@ExtendWith`, `@RegisterExtension`, the launcher and opentest4j's abort.
+  conditions, `Assumptions`, `@ExtendWith`, `@RegisterExtension`, the launcher and opentest4j's abort; and
+  `assertTimeoutPreemptively` is refused, since it runs the test on another thread. For 7.2.4 and 7.2.5, no constant
+  of a main or test class may name `load_extension` (any case, so `enable_load_extension` and `enableLoadExtension`
+  too), `:resource:` or `org.sqlite`, and the only JDBC URL constants are `jdbc:sqlite::memory:` and `jdbc:sqlite:`
+  followed by one path value at run time (`JAVA-sqlite`). A URL or SQL built from fragments, and 7.2.6, wait for the
+  SQL gates.
 - **The first-run probes (7.3.2), in CI.** The smoke test opens `jdbc:sqlite::memory:` through the driver module and
   must read SQLite 3.54.1; run with `org.sqlite.lib.path` at an empty directory, that test must fail. A test that loads
   the driver's library itself must fail with `IllegalCallerException`, a failing, a disabled and an aborted test, a
-  loopback connection with no network and a wrong expected count must each fail the run check. The `/proc/self/maps`
-  probe is not run: the empty `noexec` directory stands for it (no copy was extracted, so the pinned file was loaded).
+  loopback connection with no network and a wrong expected count must each fail the run check. Instead of
+  `/proc/self/maps`, the run logs the JVM's library loads (`-Xlog:os=info`, JDK 25's `os::dll_load`), and CI requires
+  that its only `libsqlitejdbc` load attempts are one successful load of the pinned file. So the driver's first path
+  loaded it, with no extraction, no `uname` and no `java.library.path` search. In the empty-library control, the same
+  log must show the driver's extracted copy refused by the `noexec` mount. The extracted file itself cannot be checked
+  afterwards: the driver deletes it at exit.
   The `--limit-modules` list is the smallest the smoke test needs, and is confirmed by the first green run.
