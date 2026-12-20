@@ -3,8 +3,8 @@ title: "ADR 0009: The Java app's layout and gates"
 kind: decision
 status: current
 owner: lead
-describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts, tools/verify/engine/java-classes.ts, tools/verify/java-classes.ts, tools/verify/config/java-classes.json, tools/verify/config/java-layers.json]
-enforced_by: [JAVA-tree, JAVA-pin, JAVA-test-tree, JAVA-module, JAVA-files, JAVA-reader, JAVA-module-edge, JAVA-javap, JAVA-member, JAVA-type, JAVA-layer-jdk, JAVA-class-root, JAVA-class-name]
+describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts, tools/verify/engine/java-classes.ts, tools/verify/java-classes.ts, tools/verify/config/java-classes.json, tools/verify/config/java-layers.json, apps/java/src/test/library/SkeletonTest.java, tools/verify/engine/java-tests.ts, tools/verify/java-tests.ts]
+enforced_by: [JAVA-tree, JAVA-pin, JAVA-test-tree, JAVA-module, JAVA-files, JAVA-reader, JAVA-module-edge, JAVA-javap, JAVA-member, JAVA-type, JAVA-layer-jdk, JAVA-class-root, JAVA-class-name, JAVA-test-api, JAVA-test-run]
 decided: accepted (lead, Claude, 2026-12-18, D96, within the owner's plan D90; design #356 approved by the fourth fresh Opus review, 2026-12-15)
 date: 2026-12-18
 ---
@@ -12,11 +12,12 @@ date: 2026-12-18
 # ADR 0009: The Java app's layout and gates
 
 Current for the parts that are built (D101): the layout, the lead-owned files, the pre-JDK gates (#370, in `all.ts`
-and the required `check` job), the reader's module, import and type facts with the module edges (#372), and the class
-checks with the thread, file, HttpServer and driver rules (#374, #376), in CI's `jdk` job, which is not yet a required
-check. Later slices of #353, not built yet: the reader's event, handler and SQL facts with G3 and G4 shapes and "SQL
-only through the owning module's capability"; component and layer edges between app classes; tests read only; the test
-runs; parity by scenario id with the CS twins; the worker-input filter, model ids and the VM's `repo-tool` and pins.
+and the required `check` job), the reader's module, import and type facts with the module edges (#372), the class
+checks with the thread, file, HttpServer and driver rules (#374, #376), and the JUnit test runs with the lead's pinned
+smoke test and the JUnit API allow-list (#379), in CI's `jdk` job, which is not yet a required check. Later slices of
+#353, not built yet: the reader's event, handler and SQL facts with G3 and G4 shapes and "SQL only through the owning
+module's capability"; component and layer edges between app classes; tests read only; parity by scenario id with the
+CS twins; the worker-input filter, model ids and the VM's `repo-tool` and pins.
 The design with its four reviews is #356; the experiment is #353 and D90.
 
 ## Context
@@ -55,7 +56,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: the Java root's `src/test` holds exactly the pinned files (none yet). Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test so far). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):
@@ -93,7 +94,10 @@ access and `--add-modules` for `org.xerial.sqlitejdbc` only (D32's JNDI and rows
 `--finalization=disabled`. JUnit runs as `nobody` with no network, under every condition of D24 and D27 (exact count,
 nothing aborted or skipped, no `@Disabled` or assumptions; no `org.sqlite` properties from code, the fixed URL). The
 class-path order and the module rename are an addendum to [the JUnit and sqlite-jdbc review](../security/junit-sqlite-jdbc-review.md)
-§6, not a silent edit.
+§6, not a silent edit. Built (#379): the tests are compiled on the class path against the main output's module
+directories, run by the review's fixed console command in new network and mount namespaces, and judged from the
+console's summary (`JAVA-test-run`); a test may name only JUnit's `Test`, `Assertions`, `DisplayName` and function
+types (`JAVA-test-api`).
 
 **Parity and fairness.** Scenario tests (citing S1 to S26) are matched by scenario id across the three apps; tests of
 app-internal behaviour are exempt for Java. Every `CS-*` rule gets a Java twin or a reasoned "n/a". The worker's inputs

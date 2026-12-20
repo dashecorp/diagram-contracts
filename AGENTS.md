@@ -4,7 +4,7 @@ kind: guide
 status: draft
 owner: lead
 describes: [apps, docs/architecture, tools/verify, brain/references.json]
-updated: by hand 2026-12-20 by Claude (the Java layer allow-lists under Commands, #375); before that 2026-12-19 by Claude (the Java class check under Commands, #373); before that 2026-12-19 by Claude (the Java fact reader under Commands, #371); before that 2026-12-18 by Claude (the apps/java rows under Layout, #369); before that 2026-12-15 by Claude (the Linux note under Commands, #342); before that 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
+updated: by hand 2026-12-20 by Claude (the Java test runs under Commands, the test tree under Layout, #379); before that 2026-12-20 by Claude (the Java layer allow-lists under Commands, #375); before that 2026-12-19 by Claude (the Java class check under Commands, #373); before that 2026-12-19 by Claude (the Java fact reader under Commands, #371); before that 2026-12-18 by Claude (the apps/java rows under Layout, #369); before that 2026-12-15 by Claude (the Linux note under Commands, #342); before that 2026-12-02 by the lead (Claude) at the handover to Codex (A-1, D51, D54)
 checked_on: 2026-12-02
 review_by: 2027-01-01
 ---
@@ -74,7 +74,7 @@ Use the [generated repository map](docs/repo-map.md) to find a public symbol, di
 | `apps/dotnet/src/Library/Main.cs` | The C# composition root: `LibraryMain.CreateLibrary` |
 | `apps/dotnet/tests/Library.Tests` | C# tests; every Node test has a C# test with the same name (test-name parity) |
 | `apps/java/src/main/library.{commons,catalogue,lending,main}` | The Java modules, one JPMS module each ([ADR 0009](docs/adr/0009-java-gates.md)); `module-info.java` `requires` exactly the modules diagram's edges. A skeleton: no classes yet, and it does not run |
-| `apps/java/javac-sources.txt`, `apps/java/src/test` | The javac file list (every `.java` file under each module root, sorted; `node tools/verify/java-build-files.ts --files` prints it) and the test tree, which holds exactly the pinned tests (none yet). The pins are in `tools/verify/config/java-build.json` |
+| `apps/java/javac-sources.txt`, `apps/java/src/test` | The javac file list (every `.java` file under each module root, sorted; `node tools/verify/java-build-files.ts --files` prints it) and the test tree, which holds exactly the pinned tests (the lead's smoke test so far; `node tools/verify/java-build-files.ts --tests` lists them). The pins are in `tools/verify/config/java-build.json` |
 | `tools/verify` | The gates, their tests and their deliberately broken fixtures |
 | `tools/docs-kit` | The Docs Standard kit, version 0.1.0: one command (`docs-kit.ts`), the docs checks and the Docs Standard's rules other repositories can vendor (its README), with a config file, one plugin module for what a repository owns, and a lock and manifest; it imports nothing outside its folder but that plugin (D68) |
 | `docs/` | Contracts, decisions, reviews, security reviews of every third-party tool |
@@ -132,6 +132,9 @@ JDK, so they run only in CI's `jdk` job (ADR 0009, D24), never on a Mac and not 
 Java module edge that is not built fails. The same job compiles `apps/java` and runs the class check
 (`tools/verify/java-classes.ts`, `javap` on every class: no exit, getenv, reflection, threads and the rest of ADR 0009's list;
 with `--test-classes`, each layer's JDK allow-list from `tools/verify/config/java-layers.json` and the main and test names).
+It then compiles the pinned tests, runs them with the JUnit console as `nobody` with no network, and
+`tools/verify/java-tests.ts` requires the exact Java count from `tools/verify/expected-tests.json`, with nothing
+failed, aborted or skipped (ADR 0009, "Test runs").
 
 ## How a change lands
 
