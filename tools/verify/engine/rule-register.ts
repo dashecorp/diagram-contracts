@@ -26,7 +26,7 @@ register('BUILD-FILES', 'design', `NET-ancestor NET-tree NET-pin NET-project NET
 CS-collection-expressions CS-params-span CS-unreadable-code CS-internals CS-synchronous
 CS-reflection CS-sql-placement`)
 register('JAVA', 'design', `JAVA-tree JAVA-pin JAVA-test-tree JAVA-module JAVA-files JAVA-reader JAVA-module-edge
-JAVA-javap JAVA-member JAVA-type JAVA-layer-jdk JAVA-class-root JAVA-class-name`)
+JAVA-javap JAVA-member JAVA-type JAVA-layer-jdk JAVA-class-root JAVA-class-name JAVA-test-api JAVA-test-run`)
 
 register('DOCS', 'design', `DOCS-frontmatter DOCS-links DOCS-decisions DOCS-generated DOCS-line-numbers DOCS-freshness DOCS-diagrams
 DOCS-fields DOCS-scope DOCS-current DOCS-exists DOCS-blocks DOCS-guide DOCS-verified DOCS-append-only DOCS-inventory`)

@@ -122,6 +122,11 @@ const REFUSED_MEMBERS: Array<[RegExp, RegExp]> = [
   [/./, /^(setAccessible|invokeExact|invokeWithArguments|defineClass|parallel|parallelStream|setExecutor)$/],
 ]
 
+// ADR 0009, "Test runs" (D27, review condition 7.1.5): a test names only these of JUnit's types, so no @Disabled or
+// condition, no assumption or abort, no extension, timeout or launcher API can skip, drop or change a test.
+const JUNIT = /^org\/(junit|opentest4j|apiguardian)\//
+const JUNIT_ALLOWED = /^org\/junit\/jupiter\/api\/(Test|Assertions|DisplayName|function\/[A-Za-z]+)$/
+
 const ARGS: Record<string, RegExp> = {
   Class: /^#(\d+)$/, String: /^#(\d+)$/, MethodType: /^#(\d+)$/, Module: /^#(\d+)$/, Package: /^#(\d+)$/,
   Fieldref: /^#(\d+)\.#(\d+)$/, Methodref: /^#(\d+)\.#(\d+)$/, InterfaceMethodref: /^#(\d+)\.#(\d+)$/,
@@ -231,7 +236,8 @@ function readSection(section: string[]): ClassFacts {
   return facts
 }
 
-/** The refused names in one class's facts: members by owner and name, types by name, and finalize anywhere. */
+/** The refused names in one class's facts: members by owner and name, types by name, finalize anywhere, and JUnit's
+ * types beyond the test API's allow-list. */
 export function refusals(facts: ClassFacts): Array<{ rule: string; name: string }> {
   const found = new Map<string, string>()
   for (const member of facts.members) {
@@ -243,6 +249,7 @@ export function refusals(facts: ClassFacts): Array<{ rule: string; name: string 
   if (facts.utf8.includes('finalize')) found.set('finalize', 'JAVA-member')
   for (const type of facts.types) {
     if (!BOOTSTRAP_TYPES.has(type) && REFUSED_TYPES.some(pattern => pattern.test(type))) found.set(type, 'JAVA-type')
+    else if (JUNIT.test(type) && !JUNIT_ALLOWED.test(type)) found.set(type, 'JAVA-test-api')
   }
   return [...found].map(([name, rule]) => ({ rule, name }))
 }

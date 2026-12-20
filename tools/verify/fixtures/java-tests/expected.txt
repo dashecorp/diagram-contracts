@@ -1,0 +1,4 @@
+JAVA library/AssumedTest.class: JAVA-test-api org/junit/jupiter/api/Assumptions
+JAVA library/NativeTest.class: JAVA-member java/lang/System.loadLibrary
+JAVA library/SkippedTest.class: JAVA-test-api org/junit/jupiter/api/Disabled
+java classes: 3 violation(s) in 5 class file(s)

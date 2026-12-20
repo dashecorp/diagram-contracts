@@ -27,7 +27,12 @@
       "sha256": "d7573f9136ef45e5359d81e99b2da23e8d14323a054b67791df3e91bcc553d3a"
     }
   ],
-  "tests": [],
+  "tests": [
+    {
+      "path": "src/test/library/SkeletonTest.java",
+      "sha256": "105fd8f80edec207215ea6d9843e83be066fb36f0d35b74c3f9cf68c707845ac"
+    }
+  ],
   "jdkModules": [
     { "module": "commons", "requires": ["java.sql", "org.xerial.sqlitejdbc"] },
     { "module": "catalogue", "requires": ["java.sql"] },
