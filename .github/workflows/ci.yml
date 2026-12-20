@@ -463,7 +463,7 @@ jobs:
               # The places nobody can write by default are noexec in this namespace (review of dc#380, P3-A): /dev/shm,
               # /tmp, /var/tmp and the directory of the run. /dev/shm is remounted noexec after the run tree and the pinned
               # library are bind-mounted to themselves, so they keep exec. The control: a copy of /usr/bin/true that nobody
-              # writes to /dev/shm runs before the remount (silently) and fails with EACCES after it. Other world-writable
+              # writes to /dev/shm runs before the remount (exit 0) and fails with EACCES after it. Other world-writable
               # directories on the runner image are not swept: a whole-disk find as nobody ran past the job limit (round 3).
               findmnt -T /dev/shm
               mount --bind "$t" "$t"
@@ -476,8 +476,11 @@ jobs:
               findmnt -T /dev/shm
               probed=0
               runuser -u nobody -- "$probe" 2> "$t/$name.probe" || probed=$?
-              if [ "$probed" != 126 ]; then echo "::error::$name: nobody ran a file it wrote to /dev/shm (exit $probed)"; exit 97; fi
-              grep -qF "failed to execute $probe: Permission denied" "$t/$name.probe"
+              # runuser exits 1 when it cannot execute the program, with exactly this line (round 3 and 4 logs).
+              if [ "$probed" != 1 ]; then echo "::error::$name: the probe after the remount exited $probed, not 1"; exit 97; fi
+              if ! grep -qxF "runuser: failed to execute $probe: Permission denied" "$t/$name.probe"; then
+                echo "::error::$name: nobody ran, or failed otherwise to run, a file it wrote to /dev/shm"; cat "$t/$name.probe"; exit 97
+              fi
               runuser -u nobody -- rm -f "$probe"
               # The home, temp and extraction directory of the run are one noexec tmpfs, on a root-owned directory; /tmp
               # and /var/tmp get their own.
