@@ -673,9 +673,13 @@ condition stands.
 - **Isolation.** The console runs as `nobody` through `sudo unshare --net --mount` and `runuser`, as the C# job's live
   hold does, but with no interface brought up, so the run has no network, not even loopback (stricter than 7.3.1 for
   CI). The run's `HOME`, `TMPDIR`, `java.io.tmpdir` and `org.sqlite.tmpdir` are one `noexec,nosuid,nodev` tmpfs mounted
-  in that namespace, and `/tmp` and `/var/tmp` get their own (condition 7.2.3). `/dev/shm`, which holds the run's JDK
-  and output, stays executable and world-writable in the namespace: a follow-up. `--finalization=disabled` is added
-  (ADR 0009). The JDK, the jars and the library are
+  in that namespace, and `/tmp` and `/var/tmp` get their own (condition 7.2.3). `/dev/shm` is remounted `noexec` in
+  the namespace after the run's tree and the pinned library are bind-mounted to themselves, so they keep exec; a file
+  `nobody` writes there runs before the remount and not after it. Every other directory `nobody` can write, and
+  every executable file it can write, on a mount that allows exec (listed by `nobody` before any test code runs,
+  `/proc` and `/sys` aside) gets a `noexec` tmpfs (a file, `/dev/null`) over it, and the smoke run lists them again
+  and requires none. Files are read out of the namespace as `nobody`, never by root through a path `nobody` controls.
+  `--finalization=disabled` is added (ADR 0009). The JDK, the jars and the library are
   read-only copies outside the checkout that the `nobody` account can read.
 - **The result check.** `tools/verify/java-tests.ts` reads the console's own summary (the last one in its output, with
   `--details tree`; no `--reports-dir`, condition 7.1.2) and requires exit 0 and found = started = successful = the
