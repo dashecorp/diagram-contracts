@@ -44,12 +44,12 @@ overdue reviews stay report-only. <!-- verified-by: tools/verify/verification-re
 | DOTNET-TESTS | 1: `CS-test-reads-only` |
 | PARITY | 3: `PARITY-unreadable`, `PARITY-missing`, `PARITY-exception` |
 | BUILD-FILES | 14: `NET-ancestor`, `NET-tree`, `NET-pin`, `NET-project`, `NET-lock`, `CS-sqlite-extension`, `CS-unsafe`, `CS-collection-expressions`, `CS-params-span`, `CS-unreadable-code`, `CS-internals`, `CS-synchronous`, `CS-reflection`, `CS-sql-placement` |
-| JAVA | 13: `JAVA-tree`, `JAVA-pin`, `JAVA-test-tree`, `JAVA-module`, `JAVA-files`, `JAVA-reader`, `JAVA-module-edge`, `JAVA-javap`, `JAVA-member`, `JAVA-type`, `JAVA-layer-jdk`, `JAVA-class-root`, `JAVA-class-name` |
+| JAVA | 16: `JAVA-tree`, `JAVA-pin`, `JAVA-test-tree`, `JAVA-module`, `JAVA-files`, `JAVA-reader`, `JAVA-module-edge`, `JAVA-javap`, `JAVA-member`, `JAVA-type`, `JAVA-layer-jdk`, `JAVA-class-root`, `JAVA-class-name`, `JAVA-test-api`, `JAVA-test-run`, `JAVA-sqlite` |
 | DOCS, fails CI | 16: `DOCS-frontmatter`, `DOCS-links`, `DOCS-decisions`, `DOCS-generated`, `DOCS-line-numbers`, `DOCS-freshness`, `DOCS-diagrams`, `DOCS-fields`, `DOCS-scope`, `DOCS-current`, `DOCS-exists`, `DOCS-blocks`, `DOCS-guide`, `DOCS-verified`, `DOCS-append-only`, `DOCS-inventory` |
 <!-- /generated:verification-gates -->
 
 <!-- generated:rule-kinds -->
-**Rule kinds (D52):** 92 design and 3 worker rules.
+**Rule kinds (D52):** 95 design and 3 worker rules.
 <!-- /generated:rule-kinds -->
 
 With `--without worker`, all.ts leaves out the worker rules' findings, says how many it dropped, and still fails on a
@@ -76,6 +76,13 @@ With `--test-classes`, the same command judges the app's main output: `JAVA-laye
 types `tools/verify/config/java-layers.json` lists (annotation types included), `JAVA-class-root` keeps every main
 class in a `library.<module>` package, and `JAVA-class-name` refuses a type name in both the main and the test output.
 `JAVA-module` lets a module require the JDK and library modules `tools/verify/config/java-build.json` grants it. <!-- verified-by: tools/verify/java-classes.test.ts > ADR 0009: each class may name only its layer's JDK types, from its module packages; main and test share no type name -->
+
+The same job then runs the Java tests (ADR 0009, "Test runs"): the pinned tests compiled against the main output, the
+class check on them (`JAVA-test-api`: a test names only JUnit's `Test`, `Assertions`, `DisplayName` and function
+types, so no `@Disabled`, assumption or extension), and the JUnit console as `nobody` with no network. `JAVA-test-run`
+(`tools/verify/java-tests.ts`) reads the console's last summary and requires exit 0 and exactly the Java count in
+`tools/verify/expected-tests.json` found, started and successful, with nothing failed, aborted or skipped; fixtures in
+`tools/verify/fixtures/java-tests` show a failing, disabled, aborted, networked and native test each fail. <!-- verified-by: tools/verify/java-tests.test.ts > ADR 0009: a run passes only with exit 0 and exactly the expected tests found, started and successful --> <!-- verified-by: tools/verify/java-classes.test.ts > ADR 0009: a test names only JUnit's Test, Assertions, DisplayName and function types (JAVA-test-api) -->
 
 ## G7 domain policy checks
 
@@ -127,6 +134,10 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | Compile apps/java with the reviewed flags and check its classes (ADR 0009) |
 |  | The class check refuses each listed member and type, and passes a clean class (ADR 0009) |
 |  | The layer allow-lists and the main and test names refuse their fixtures (ADR 0009) |
+|  | Fetch the reviewed JUnit 6.1.3 and sqlite-jdbc 3.54.1.0 and its native library by hash (D27) |
+|  | Compile the pinned Java tests with the reviewed flags and check their classes (ADR 0009) |
+|  | Run the Java tests as nobody with no network (ADR 0009) |
+|  | The Java test run refuses a failing, skipped, aborted, networked or native test (ADR 0009) |
 | `project-brain` | `actions/checkout` |
 |  | Check project brain against pinned public evidence |
 |  | Brain Standard kit 0.1.3 content check (pinned by commit) |

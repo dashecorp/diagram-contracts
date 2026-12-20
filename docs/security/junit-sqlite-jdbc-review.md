@@ -644,3 +644,61 @@ Recommended to the owner:
 The owner decides. If accepted, the lead records the decision and the pins in the decisions log
 and the approved-tools list, and adds the gates of 7.1.4/7.1.5 and 7.2.5/7.2.6 with their broken
 fixtures before the first Java worker job.
+
+## Addendum (2026-12-20): §6 for the class-path order and the module name (ADR 0009)
+
+Added by the lead (Claude) with the JUnit test-run step (issue #379), as [ADR 0009](../adr/0009-java-gates.md)
+requires ("The class-path order and the module rename are an addendum to ... §6, not a silent edit"). The text above
+is unchanged. Where §6 and §7 differ from what CI's `jdk` job runs, this section says what changed and why; every other
+condition stands.
+
+- **The module name.** The jar is a named module, `org.xerial.sqlitejdbc` (its `module-info`, not a name derived from
+  the file name), and it `requires transitive java.sql.rowset`, which brings `java.naming` (D32, the first Java run).
+  So §6 and conditions 7.2.1 and 7.2.2 read `--add-modules org.xerial.sqlitejdbc
+  --enable-native-access=org.xerial.sqlitejdbc`, and `--limit-modules` adds `java.sql.rowset`. The file name stays
+  part of the pin, but no longer sets the module name. Never `ALL-UNNAMED`, never the jar on the class path.
+- **The class-path order.** `--class-path` puts the main output before the test output (§6 had `out/test:out/main`),
+  so a test class can never shadow a main class of the same name; `JAVA-class-name` also refuses a name in both. The
+  main output is javac's module-mode output, one directory per module, so the class path is
+  `out/main/library.catalogue:out/main/library.commons:out/main/library.lending:out/main/library.main:out/test`: the
+  app's classes run in the unnamed module of the console's loader, and their module graph is checked by `javac` and
+  the gates, not at run time. Test packages need no `opens` (condition 7.1.6, the class-path case).
+- **The test compile.** The tests are compiled by `javac` with the toolchain review's flags and its addendum's
+  (`-proc:none`, an empty `--processor-path` outside the checkout, a working directory outside it, `env -i`,
+  `--release 25`, `-Xlint:all -Werror`), except that the class path is the main output's module directories and the
+  JUnit jar, which the compile needs. The empty processor path keeps javac from loading a processor or plugin from that
+  class path.
+- **The selection.** `--scan-class-path <test output> --include-classname ".*"` instead of `--select-package`: every
+  class of the test output is considered, and the exact count (condition 7.1.5) catches a test that does not run.
+- **Isolation.** The console runs as `nobody` through `sudo unshare --net --mount` and `runuser`, as the C# job's live
+  hold does, but with no interface brought up, so the run has no network, not even loopback (stricter than 7.3.1 for
+  CI). The run's `HOME`, `TMPDIR`, `java.io.tmpdir` and `org.sqlite.tmpdir` are one `noexec,nosuid,nodev` tmpfs mounted
+  in that namespace, and `/tmp` and `/var/tmp` get their own (condition 7.2.3). `/dev/shm` is remounted `noexec` in
+  the namespace after the run's tree and the pinned library are bind-mounted to themselves, so they keep exec; a file
+  `nobody` writes there runs before the remount and fails with `EACCES` after it. Other world-writable directories of
+  the runner image are not covered: a whole-disk `find` as `nobody` to list them ran past the job's time limit, so it
+  was dropped (a follow-up). Files are read out of the namespace as `nobody`, never by root through a path `nobody`
+  controls. The namespace script is bounded (`timeout`, 300 s; the JUnit run itself 180 s). `--finalization=disabled`
+  is added (ADR 0009). The JDK, the jars and the library are
+  read-only copies outside the checkout that the `nobody` account can read.
+- **The result check.** `tools/verify/java-tests.ts` reads the console's own summary (the last one in its output, with
+  `--details tree`; no `--reports-dir`, condition 7.1.2) and requires exit 0 and found = started = successful = the
+  Java count in `tools/verify/expected-tests.json`, with no test or container failed, aborted or skipped
+  (`JAVA-test-run`). Condition 7.1.5's source rules are a constant-pool allow-list: a test may name only JUnit's
+  `Test`, `Assertions`, `DisplayName` and `function` types (`JAVA-test-api`), which refuses `@Disabled` and the
+  conditions, `Assumptions`, `@ExtendWith`, `@RegisterExtension`, the launcher and opentest4j's abort; and
+  `assertTimeoutPreemptively` is refused, since it runs the test on another thread. For 7.2.4 and 7.2.5, no constant
+  of a main or test class may name `load_extension` (any case, so `enable_load_extension` and `enableLoadExtension`
+  too), `:resource:` or `org.sqlite`, and the only JDBC URL constants are `jdbc:sqlite::memory:` and `jdbc:sqlite:`
+  followed by one path value at run time (`JAVA-sqlite`). A URL or SQL built from fragments, and 7.2.6, wait for the
+  SQL gates.
+- **The first-run probes (7.3.2), in CI.** The smoke test opens `jdbc:sqlite::memory:` through the driver module and
+  must read SQLite 3.54.1; run with `org.sqlite.lib.path` at an empty directory, that test must fail. A test that loads
+  the driver's library itself must fail with `IllegalCallerException`, a failing, a disabled and an aborted test, a
+  loopback connection with no network and a wrong expected count must each fail the run check. Instead of
+  `/proc/self/maps`, the run logs the JVM's library loads (`-Xlog:os=info`, JDK 25's `os::dll_load`), and CI requires
+  that its only `libsqlitejdbc` load attempts are one successful load of the pinned file. So the driver's first path
+  loaded it, with no extraction, no `uname` and no `java.library.path` search. In the empty-library control, the same
+  log must show the driver's extracted copy refused by the `noexec` mount. The extracted file itself cannot be checked
+  afterwards: the driver deletes it at exit.
+  The `--limit-modules` list is the smallest the smoke test needs, and is confirmed by the first green run.

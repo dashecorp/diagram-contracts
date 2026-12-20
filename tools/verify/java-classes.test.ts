@@ -206,3 +206,27 @@ test('ADR 0009: each class may name only its layer\'s JDK types, from its module
   assert.deepEqual(names('library/lending/patron/domain/Kind.class', enumClass), [])
   assert.deepEqual(names('library/lending/patron/domain/Kind.class', valueOf), ['JAVA-layer-jdk java/lang/Class (domain)'])
 })
+
+test('ADR 0009: a test names only JUnit\'s Test, Assertions, DisplayName and function types (JAVA-test-api)', () => {
+  const allowed = pool(['org/junit/jupiter/api/Assertions.assertEquals:(II)V', 'org/junit/jupiter/api/Assertions.assertThrows:(Ljava/lang/Class;Lorg/junit/jupiter/api/function/Executable;)Ljava/lang/Throwable;'],
+    [], ['Lorg/junit/jupiter/api/Test;', 'Lorg/junit/jupiter/api/DisplayName;'])
+  assert.deepEqual(found(allowed), [])
+  const refused = pool(['org/junit/jupiter/api/Assumptions.assumeTrue:(Z)V', 'org/opentest4j/TestAbortedException.getMessage:()Ljava/lang/String;'],
+    ['org/junit/platform/launcher/LauncherSession', 'org/junit/jupiter/api/Assertions$TimeoutFailureFactory'],
+    ['Lorg/junit/jupiter/api/Disabled;', 'Lorg/junit/jupiter/api/condition/EnabledIf;', 'Lorg/junit/jupiter/api/extension/ExtendWith;', 'Lorg/apiguardian/api/API;'])
+  assert.deepEqual(found(refused).sort(), ['org/apiguardian/api/API', 'org/junit/jupiter/api/Assertions$TimeoutFailureFactory', 'org/junit/jupiter/api/Assumptions',
+    'org/junit/jupiter/api/Disabled', 'org/junit/jupiter/api/condition/EnabledIf', 'org/junit/jupiter/api/extension/ExtendWith',
+    'org/junit/platform/launcher/LauncherSession', 'org/opentest4j/TestAbortedException'].map(name => 'JAVA-test-api ' + name))
+})
+
+test('ADR 0009: assertTimeoutPreemptively and SQLite constants beyond the reviewed URLs are refused (review of dc#380)', () => {
+  assert.deepEqual(found(pool(['org/junit/jupiter/api/Assertions.assertTimeoutPreemptively:(Ljava/time/Duration;Lorg/junit/jupiter/api/function/Executable;)V',
+    'org/junit/jupiter/api/Assertions.assertTimeout:(Ljava/time/Duration;Lorg/junit/jupiter/api/function/Executable;)V'])),
+  ['JAVA-test-api org/junit/jupiter/api/Assertions.assertTimeoutPreemptively'])
+  const refused = ['jdbc:sqlite::memory:?enable_load_extension=true', 'jdbc:sqlite::resource:http://x/db', 'jdbc:h2:mem:', 'JDBC:SQLITE:/tmp/a.db',
+    'select load_extension(1)', 'enableLoadExtension', 'org.sqlite.lib.path', 'Lorg/sqlite/SQLiteConfig;', 'jdbc:sqlite:\\u0001?x']
+  assert.deepEqual(found(pool([], [], refused)).filter(line => line.startsWith('JAVA-sqlite')),
+    refused.map(text => 'JAVA-sqlite ' + JSON.stringify(text)))
+  // The reviewed forms pass: the in-memory URL, the bare prefix and javac's one-argument concatenation recipe.
+  assert.deepEqual(found(pool([], [], ['jdbc:sqlite::memory:', 'jdbc:sqlite:', 'jdbc:sqlite:\\u0001', 'org.xerial.sqlitejdbc', 'select sqlite_version()'])), [])
+})

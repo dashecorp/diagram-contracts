@@ -1,6 +1,7 @@
 // The Java gates that run before any JDK command (ADR 0009): JAVA-tree, JAVA-pin, JAVA-test-tree, JAVA-module and
 // JAVA-files, bound to the reviewed tools/verify/config/java-build.json. all.ts runs them; this command runs them
-// alone, and with --files prints the javac file list the lead commits and pins. It reads text only: no JDK runs.
+// alone, with --files prints the javac file list the lead commits and pins, and with --tests the pinned test files
+// CI compiles. It reads text only: no JDK runs.
 import path from 'node:path'
 import { configuredJava } from './engine/java-build.ts'
 import { repositoryPolicy } from './repository-config.ts'
@@ -18,8 +19,13 @@ function runJavaGate(args: string[]): number {
     for (const file of javacFiles(tree)) console.log(file)
     return 0
   }
+  // The test sources CI compiles: exactly the pinned tests (JAVA-test-tree holds the tree to them), sorted.
+  if (args.length === 1 && args[0] === '--tests') {
+    for (const file of Object.keys(PINNED_JAVA_TESTS).sort()) console.log(file)
+    return 0
+  }
   if (args.length > 0) {
-    console.log('usage: node ' + library.roots.verifier + '/java-build-files.ts [--files]')
+    console.log('usage: node ' + library.roots.verifier + '/java-build-files.ts [--files | --tests]')
     return 2
   }
   const violations = checkJavaRepository(repo, path.join(repo, library.roots.contracts))
