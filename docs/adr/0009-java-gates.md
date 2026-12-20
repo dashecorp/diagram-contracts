@@ -104,6 +104,15 @@ class names extension loading, a `:resource:` URL or `org.sqlite`, or a JDBC URL
 `jdbc:sqlite:` with one path value at run time (`JAVA-sqlite`, the review's 7.2.4 and 7.2.5 as far as constants show
 them). The fixed URL against fragments and the SQL surface (7.2.6) come with the SQL gates.
 
+**Flow recordings (G5).** As in the other apps (D45, D104), main writes each pilot flow's log as
+`java/<flow>.jsonl` under `/tmp/library-flow-logs`, which in the test run is the namespace's own noexec tmpfs, written
+as `nobody`. Before the namespace ends, root copies out only the pilot flows the diagrams name (read from the checkout
+before any test runs), each read as `nobody` (so a link reaches nothing `nobody` could not read), a regular file and no
+link, with a time limit and at most 1 MiB, into a new root-owned directory under `$RUNNER_TEMP`; a missing, linked,
+non-regular or larger log fails the run. A last `jdk` step, after every JUnit run, checks the checkout is unchanged and
+runs `tools/verify/flows.ts --app java=full` on that directory with workflow commands stopped. The logs are untrusted:
+the comparer reads at most 1 MiB per log without following a link, and refuses a control character in a value.
+
 **Parity and fairness.** Scenario tests (citing S1 to S26) are matched by scenario id across the three apps; tests of
 app-internal behaviour are exempt for Java. Every `CS-*` rule gets a Java twin or a reasoned "n/a". The worker's inputs
 are filtered of Node and C# file and type names, and each request records the model id.

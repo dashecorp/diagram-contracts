@@ -53,8 +53,8 @@ A line that is not exactly that shape, including a `seq` that is not its line, f
 
 ## The command
 
-CI runs G5 once per app, after that app's tests, both in `full` mode: in the check job for Node and in the dotnet job
-for C#. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: flow-recordings.md is a current reference: its commands are the two G5 lines ci.yml runs -->
+CI runs G5 once per app, after that app's tests, each in `full` mode: in the check job for Node, in the dotnet job
+for C# and in the jdk job for Java. <!-- verified-by: tools/verify/docs-standard.test.ts > slice 4a: flow-recordings.md is a current reference: its commands are the three G5 lines ci.yml runs -->
 
 ```sh doc:ci job=check
 node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs> --app node=full
@@ -62,6 +62,10 @@ node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs>
 
 ```sh doc:ci job=dotnet
 node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs> --app dotnet=full
+```
+
+```sh doc:ci job=jdk
+node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs> --app java=full
 ```
 
 - The command line takes `--logs` once, each app once with its mode, and `--report` at most once. <!-- verified-by: tools/verify/flows.test.ts > G5: the command line takes --logs once, each app once with a mode, and the --report switch at most once -->
@@ -77,6 +81,9 @@ node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs>
   `G5 <app> <flow>: <outcome>` line per designed flow (`matches the diagram`, `does not match the diagram` or
   `no log`), then `G5 <app> (<mode>): passed` or `G5 <app> (<mode>): failed`, the same verdict as the exit code. <!-- verified-by: tools/verify/flows.test.ts > G5: every pilot log matching its diagram passes, and a missing non-pilot log is only counted --> <!-- verified-by: tools/verify/flows.test.ts > G5: a pilot flow without a log fails --> <!-- verified-by: tools/verify/configured-flows.test.ts > the standalone G5 command compares emitted files in the requested modes without installing TypeScript -->
 - An empty or malformed log counts as `does not match the diagram`. <!-- verified-by: tools/verify/flows.test.ts > G5: an empty log, an unknown flow, a malformed log, a difference and a stray file each fail -->
+- The logs are written by app code, so they are read as untrusted: a log over 1 MiB is refused unread, a link named
+  like a log is not followed, a value holding a control character fails at its line, and a file name holding one is
+  printed escaped, so no recorded text can start a line of the CI log. <!-- verified-by: tools/verify/configured-flows.test.ts > G5: the standalone command refuses an oversized log, a link and a control character without printing it raw --> <!-- verified-by: tools/verify/flows.test.ts > G5: a log line that is not exactly one record fails at its line -->
 
 ## How the evidence is produced
 

@@ -239,6 +239,8 @@ test('G5: a log line that is not exactly one record fails at its line', () => {
     ['{"flow":"place-on-hold","seq":3,"sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":null}', 'seq must be 2, the record\'s line'],
     ['{"flow":"place-on-hold","seq":"2","sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":null}', 'seq must be 2, the record\'s line'],
     ['{"flow":"place-on-hold","seq":2,"sender":"","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":null}', 'sender, receiver and name must be non-empty strings'],
+    ['{"flow":"place-on-hold","seq":2,"sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold\\n::error::x","publication":null}', 'sender, receiver, name and publication may not hold a control character'],
+    ['{"flow":"place-on-hold","seq":2,"sender":"patron","receiver":"book","kind":"event","name":"BookPlacedOnHold","publication":"P\\u2028"}', 'sender, receiver, name and publication may not hold a control character'],
     ['{"flow":"place-on-hold","seq":2,"sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":"P"}', 'kind must be "call" with publication null, or "event" with the event id as publication'],
     ['{"flow":"place-on-hold","seq":2,"sender":"patron","receiver":"book","kind":"event","name":"BookPlacedOnHold","publication":null}', 'kind must be "call" with publication null, or "event" with the event id as publication'],
     ['{"flow":"place-on-hold","seq":2,"sender":"patron","receiver":"book","kind":"query","name":"FindAvailableBook","publication":null}', 'kind must be "call" with publication null, or "event" with the event id as publication'],
