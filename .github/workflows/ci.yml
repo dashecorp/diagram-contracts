@@ -456,47 +456,40 @@ jobs:
           # to $t/<name>.status, the JVM's library loads (-Xlog:os, os::dll_load in JDK 25) to $t/<name>.os.
           junit() {
             local status=0
-            sudo unshare --net --mount bash -ceu '
+            # The whole namespace script is bounded too (300 s, well under the job limit), so no hang can eat the job.
+            sudo timeout -k 10 300 unshare --net --mount bash -ceu '
               t=$1 name=$2 tests=$3 native=$4 net=$5 lib=/dev/shm/java-lib
               if [ "$net" = lo ]; then ip link set lo up; fi
-              # Nothing nobody can write in this namespace, outside /proc and /sys, is executable (review of dc#380,
-              # P3-A). /dev/shm turns noexec; the run tree and the pinned library keep exec through their own bind mounts,
-              # made first and owned by the runner and root. A file nobody writes to /dev/shm runs before the remount and
-              # not after it.
+              # The places nobody can write by default are noexec in this namespace (review of dc#380, P3-A): /dev/shm,
+              # /tmp, /var/tmp and the directory of the run. /dev/shm is remounted noexec after the run tree and the pinned
+              # library are bind-mounted to themselves, so they keep exec. The control: a copy of /usr/bin/true that nobody
+              # writes to /dev/shm runs before the remount (silently) and fails with EACCES after it. Other world-writable
+              # directories on the runner image are not swept: a whole-disk find as nobody ran past the job limit (round 3).
+              findmnt -T /dev/shm
               mount --bind "$t" "$t"
               mount --bind "$lib" "$lib"
               probe="/dev/shm/exec-probe-$name"
               runuser -u nobody -- cp /usr/bin/true "$probe"
-              runuser -u nobody -- "$probe"
+              stat -c "%A %U %n" "$probe"
+              if ! runuser -u nobody -- "$probe"; then echo "::error::$name: the probe did not run before the remount"; exit 96; fi
               mount -o remount,bind,noexec,nosuid,nodev /dev/shm
-              if runuser -u nobody -- "$probe"; then echo "nobody ran a file it wrote to /dev/shm" >&2; exit 97; fi
+              findmnt -T /dev/shm
+              probed=0
+              runuser -u nobody -- "$probe" 2> "$t/$name.probe" || probed=$?
+              if [ "$probed" != 126 ]; then echo "::error::$name: nobody ran a file it wrote to /dev/shm (exit $probed)"; exit 97; fi
+              grep -qF "failed to execute $probe: Permission denied" "$t/$name.probe"
               runuser -u nobody -- rm -f "$probe"
-              # The home, temp and extraction directory of the run are one noexec tmpfs, on a root-owned
-              # directory; /tmp and /var/tmp get their own.
+              # The home, temp and extraction directory of the run are one noexec tmpfs, on a root-owned directory; /tmp
+              # and /var/tmp get their own.
               run="$t/run-$name"
               install -d -m 700 "$run"
               mount -t tmpfs -o "noexec,nosuid,nodev,size=64m,mode=0700,uid=$(id -u nobody),gid=$(id -g nobody)" tmpfs "$run"
               mount -t tmpfs -o noexec,nosuid,nodev,size=16m,mode=1777 tmpfs /tmp
               mount -t tmpfs -o noexec,nosuid,nodev,size=16m,mode=1777 tmpfs /var/tmp
               install -d -o nobody -g "$(id -g nobody)" -m 700 "$run/tmp" "$run/extract"
-              # Every other directory nobody can write (and executable file it can write) on a mount that allows exec, listed
-              # by nobody before any test code runs: in the first run, saved to $t; in every run, covered by a noexec tmpfs
-              # (a file by /dev/null). The smoke run then lists them again and requires none.
-              writable() {
-                runuser -u nobody -- find / \( -path /proc -o -path /sys \) -prune -o \( -type d -writable -print \) \
-                  -o \( -type f -perm /111 -writable -print \) 2>/dev/null || true
-              }
-              onexec() { while read -r path; do findmnt -n -o OPTIONS --target "$path" | grep -qE "(^|,)noexec(,|$)" || echo "$path"; done; }
-              if [ ! -e "$t/exec-writable.txt" ]; then writable | onexec > "$t/exec-writable.txt"; fi
-              while read -r path; do
-                # A path inside one covered before it is gone: skipped.
-                if [ -d "$path" ]; then mount -t tmpfs -o noexec,nosuid,nodev,size=1m,mode=1777 tmpfs "$path"; fi
-                if [ -f "$path" ]; then mount --bind /dev/null "$path"; fi
-              done < "$t/exec-writable.txt"
-              if [ "$name" = smoke ]; then writable | onexec > "$t/exec-writable-after.txt"; fi
-              if [ -s "$t/exec-writable-after.txt" ]; then cat "$t/exec-writable-after.txt" >&2; exit 98; fi
               status=0
-              runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$run" TMPDIR="$run/tmp" LANG=C.UTF-8 \
+              # The JUnit run is bounded: 180 s, then killed with its process group (exit 124).
+              timeout -k 10 180 runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$run" TMPDIR="$run/tmp" LANG=C.UTF-8 \
                 "$t/jdk/bin/java" -ea -XX:+DisableAttachMechanism -XX:-UsePerfData -Xlog:os=info:file="$run/os.log":none \
                 --illegal-native-access=deny --sun-misc-unsafe-memory-access=deny --finalization=disabled \
                 --limit-modules java.base,java.logging,java.sql,java.sql.rowset,jdk.httpserver \
@@ -523,6 +516,9 @@ jobs:
               exit "$status"
             ' -- "$t" "$1" "$2" "$3" "$4" || status=$?
             echo "$status" > "$t/$1.status"
+            if [ "$status" = 124 ]; then echo "::error::junit $1: the run or its namespace script timed out"; fi
+            if [ "$status" = 96 ]; then echo "::error::junit $1: /dev/shm was not executable before the remount"; fi
+            if [ "$status" = 97 ]; then echo "::error::junit $1: the /dev/shm noexec control failed"; fi
             show "$t/$1.out" "$t/$1.err"
           }
           EOF
