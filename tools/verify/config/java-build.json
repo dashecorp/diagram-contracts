@@ -139,6 +139,50 @@
     {
       "path": "src/test/library/tests/lending/MovableClock.java",
       "sha256": "9cf0f90c8c3dac78c18be7718eefcedcb16f74a421d0f00823e6fb8d1f6ee203"
+    },
+    {
+      "path": "src/test/library/tests/main/CountedPass.java",
+      "sha256": "b02c71a07c007330a17977e6378e8bc4b20b216be19bf61d7e8e8e326175e013"
+    },
+    {
+      "path": "src/test/library/tests/main/FixedDueOutbox.java",
+      "sha256": "bb07996b87b832424f4fd5aeda4bad5224679ff3ff0ce8822e449da9c9c88f60"
+    },
+    {
+      "path": "src/test/library/tests/main/MainDrainTest.java",
+      "sha256": "b61ed99684cc5727888fffea1dcf4c3ea50a92959fa72bfb9eb02d6677e35eba"
+    },
+    {
+      "path": "src/test/library/tests/main/MainExchangeTest.java",
+      "sha256": "2bd9ea89b45077329b1ed6a31ac99795374b1cf67e84c9e381413e3008134494"
+    },
+    {
+      "path": "src/test/library/tests/main/MainFlowTest.java",
+      "sha256": "c1b718c3c8dc84fd1f9fd18585e593b46cb35f46fb3cb2b909bfbe3651ceed55"
+    },
+    {
+      "path": "src/test/library/tests/main/MainHttpTest.java",
+      "sha256": "b70aff4a574b17915a05150bc3d9a15e32532649194f752d1b95bcd7322f389f"
+    },
+    {
+      "path": "src/test/library/tests/main/MainRecordFlowTest.java",
+      "sha256": "2a6ef00543bc6fbfca21a1f701efd1911358fbdd5176cf1ae2fa72988b75e7a0"
+    },
+    {
+      "path": "src/test/library/tests/main/MainRig.java",
+      "sha256": "a008b77e2c49407cfc9e3d50c56ee4883105194e3c11eaa71ab8340a1ba3988e"
+    },
+    {
+      "path": "src/test/library/tests/main/NumberedIds.java",
+      "sha256": "dea0d865e9630e608968dc953fac7eece7af06f17488141121946539e296f3c9"
+    },
+    {
+      "path": "src/test/library/tests/main/RecordedExchange.java",
+      "sha256": "b4dae94f58bb7e3cff1ca76e250ee0436c98f9deaa06104553630dc01ff57909"
+    },
+    {
+      "path": "src/test/library/tests/main/StillClock.java",
+      "sha256": "78a5a07a9750d73989789ba0a718a595f165dd0aa9aa27ca67d1795d3511445a"
     }
   ],
   "jdkModules": [
