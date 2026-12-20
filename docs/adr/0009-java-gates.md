@@ -1,17 +1,18 @@
 ---
 title: "ADR 0009: The Java app's layout and gates"
 kind: decision
-status: draft
+status: current
 owner: lead
 describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts, tools/verify/engine/java-classes.ts, tools/verify/java-classes.ts, tools/verify/config/java-classes.json, tools/verify/config/java-layers.json]
+enforced_by: [JAVA-tree, JAVA-pin, JAVA-test-tree, JAVA-module, JAVA-files, JAVA-reader, JAVA-module-edge, JAVA-javap, JAVA-member, JAVA-type, JAVA-layer-jdk, JAVA-class-root, JAVA-class-name]
 decided: accepted (lead, Claude, 2026-12-18, D96, within the owner's plan D90; design #356 approved by the fourth fresh Opus review, 2026-12-15)
 date: 2026-12-18
 ---
 
 # ADR 0009: The Java app's layout and gates
 
-Draft until its gates exist: it turns current, with their rule ids in `enforced_by`, in the pull request that adds
-them. The design with its four reviews is #356; the experiment is #353 and D90.
+Current since its gates exist (#370, #372, #374, #376; D101). The pre-JDK gates run in `all.ts`; the reader and class
+checks run in CI's `jdk` job. The design with its four reviews is #356; the experiment is #353 and D90.
 
 ## Context
 
@@ -49,7 +50,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: `apps/java/src/test` holds exactly the pinned files. Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (none yet). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):
