@@ -214,6 +214,8 @@ export function configuredJavaExtractor(library: LibraryConfig, policy: JavaPoli
       if (from === undefined) continue
       for (const required of file.module.requires) {
         const to = byName.get(required.name)
+        // D32: a JDK or library module granted to this module in java-build.json is no diagram edge.
+        if (to === undefined && policy.jdkModules.some(grant => grant.module === from.id && grant.requires.includes(required.name))) continue
         if (to === undefined) {
           violations.push({ rule: 'JAVA-module-edge', file: file.path, line: required.line, message: `requires ${required.name}: not a module of the ${diagram} diagram` })
           continue

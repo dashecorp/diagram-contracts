@@ -99,9 +99,10 @@ test('ADR 0009: an edge the code has and the diagram lacks fails at its requires
   assert.deepEqual(lines.slice(-2), ['design vs code: java modules 6/6 edges built (1 not designed)', 'java facts: 1 violation(s)'])
   const outside = edited(facts => {
     const file = facts.files.find(each => each['path'] === 'src/main/library.commons/module-info.java') ?? {}
-    file['module'] = { name: 'library.commons', line: 1, requires: [{ name: 'java.sql', line: 2 }], exports: [] }
+    file['module'] = { name: 'library.commons', line: 1, requires: [{ name: 'java.sql', line: 2 }, { name: 'java.desktop', line: 3 }], exports: [] }
   })
-  assert.deepEqual(judged(outside).violations, ['JAVA-module-edge src/main/library.commons/module-info.java:2: requires java.sql: not a module of the modules diagram'])
+  // D32: commons may require java.sql (granted); java.desktop is no diagram module and no grant.
+  assert.deepEqual(judged(outside).violations, ['JAVA-module-edge src/main/library.commons/module-info.java:3: requires java.desktop: not a module of the modules diagram'])
   assert.deepEqual(judged(goodText).violations, [])
 })
 

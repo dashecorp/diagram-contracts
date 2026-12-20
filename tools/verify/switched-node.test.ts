@@ -57,6 +57,7 @@ test('the shipped Node readers, gates and commands follow a reviewed policy chan
     const javaPolicy = path.join(verifier, 'config/java-build.json')
     const javaBefore = readFileSync(javaPolicy, 'utf8')
     const javaAfter = javaBefore.replaceAll('/library.lending/', '/library.' + lending.id + '/')
+      .replace('"module": "lending"', '"module": "' + lending.id + '"')
     assert.notEqual(javaAfter, javaBefore)
     const snapshotsFile = path.join(verifier, 'repository-config.ts')
     writeFileSync(snapshotsFile, readFileSync(snapshotsFile, 'utf8').replace(digest(javaBefore), digest(javaAfter)))

@@ -9,7 +9,7 @@ import path from 'node:path'
 import { loadContracts } from '../contracts.ts'
 import { SAFE_NAME, dotfileAdvice, walkTree } from './build-tree.ts'
 import type { LibraryConfig } from './config.ts'
-import { listOf, record, relativePath, schemaVersion, spelling, unique } from './config-data.ts'
+import { listOf, record, relativePath, schemaVersion, spelling, stringsOf, unique } from './config-data.ts'
 import { flowchart } from './node-domain.ts'
 import type { RuleKind } from './rule-register.ts'
 import type { RunResult, Without } from './report.ts'
@@ -32,6 +32,8 @@ const readJava = record({
   fileList: spelling(SAFE_NAME),
   pins: listOf(readFilePin),
   tests: listOf(readFilePin),
+  // The JDK and library modules each app module may require besides its diagram edges (D32, ADR 0009).
+  jdkModules: listOf(record({ module: spelling(MODULE_ID), requires: stringsOf(spelling(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/)) })),
 })
 
 export type JavaPolicy = ReturnType<typeof readJava>
@@ -61,6 +63,13 @@ export function validateJavaPolicy(input: unknown, library: LibraryConfig): Java
   for (const pin of policy.tests) {
     if (!within(pin.path, testSource) || pin.path === testSource) throw new Error('java-build: a test pin lies outside the test tree: ' + pin.path)
   }
+  const ids = new Set(javaModules(library, policy.modulePrefix).map(module => module.id))
+  unique(policy.jdkModules.map(grant => grant.module), 'java-build jdkModules')
+  for (const grant of policy.jdkModules) {
+    if (!ids.has(grant.module)) throw new Error('java-build: a JDK module grant names no configured module: ' + grant.module)
+    const own = grant.requires.find(name => name.startsWith(policy.modulePrefix))
+    if (own !== undefined) throw new Error('java-build: an app module is granted as a JDK module: ' + own)
+  }
   const pinned = new Set(policy.pins.map(pin => pin.path))
   if (!pinned.has(policy.fileList)) throw new Error('java-build: the javac file list must have a protected file pin')
   for (const module of javaModules(library, policy.modulePrefix)) {
@@ -87,6 +96,7 @@ export function configuredJava(library: LibraryConfig, policy: JavaPolicy) {
   const { root, mainSource, testSource, fileList } = policy
   const modules = javaModules(library, policy.modulePrefix)
   const byName = new Map(modules.map(module => [module.name, module]))
+  const jdkGrants = new Map(policy.jdkModules.map(grant => [grant.module, grant.requires]))
   const names = modules.map(module => module.name).sort()
   const diagram = library.contracts.modules
   const pins: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(policy.pins.map(pin => [pin.path, pin.sha256])))
@@ -239,8 +249,11 @@ export function configuredJava(library: LibraryConfig, policy: JavaPolicy) {
         const end = next()
         if (end?.text !== ';') return fail(end, FORM)
         const peer = byName.get(target.text)
+        const jdk = own !== undefined && peer === undefined && jdkGrants.get(own.id)?.includes(target.text) === true
         if (required.has(target.text)) findings.push({ line: target.line, message: `requires ${target.text} twice` })
-        else if (own === undefined || peer === undefined || !edges.has(own.id + ' -> ' + peer.id)) {
+        else if (peer === undefined) {
+          if (!jdk) findings.push({ line: target.line, message: `requires ${target.text} is neither an edge of the ${diagram} diagram nor a JDK module granted to ${module} in ${library.roots.verifier}/config/java-build.json (ADR 0009, D32)` })
+        } else if (own === undefined || peer === undefined || !edges.has(own.id + ' -> ' + peer.id)) {
           const edge = own !== undefined && peer !== undefined ? `${own.id} --> ${peer.id}` : `${module} --> ${target.text}`
           findings.push({ line: target.line, message: `requires ${target.text} is not an edge of the ${diagram} diagram (${edge}): requires are the diagram's edges (ADR 0009)` })
         }

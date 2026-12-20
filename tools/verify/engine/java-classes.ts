@@ -17,6 +17,76 @@ const readGrants = record({ schemaVersion, grants: listOf(record({ file: relativ
 export type JavaClassesPolicy = ReturnType<typeof readGrants>
 export const validateJavaClassesPolicy = (input: unknown) => readGrants(input, 'java-classes')
 
+// ADR 0009, "Names": the JDK types each layer may name (class checks 2/2). An entry ending in `/` grants the types
+// directly in that package; any other entry grants one type (its nested types included).
+const GRANT = /^[a-z][a-z0-9_]*(?:\/[A-Za-z0-9_$]+)*\/?$/
+const grantList = stringsOf(spelling(GRANT))
+const readLayers = record({ schemaVersion, base: grantList,
+  // D50: one named class of the composition root, the flow-log writer, may name the file types; no other class.
+  writer: record({ type: spelling(/^[a-z][a-z0-9_]*(?:\/[A-Za-z0-9_]+)+$/), grants: grantList }),
+  layers: record({ domain: grantList, application: grantList, infrastructure: grantList, web: grantList, face: grantList, commons: grantList, main: grantList }) })
+export type JavaLayersPolicy = ReturnType<typeof readLayers>
+export const validateJavaLayersPolicy = (input: unknown) => readLayers(input, 'java-layers')
+const LAYERS = ['domain', 'application', 'infrastructure', 'web'] as const
+
+/** What the app checks need: the package root (`library`), the module ids and the layer grants. */
+export type AppClasses = { root: string; modules: readonly string[]; kernel: string; composition: string; layers: JavaLayersPolicy
+  /** The components of each nested module (lending), whose layers sit one package deeper. */
+  components: Readonly<Record<string, readonly string[]>> }
+
+/** A class file's type name: its path without `.class`, and without the module directory javac's module mode adds. */
+export function typeName(file: string): string {
+  const parts = file.replace(/\.class$/, '').split('/')
+  return (parts[0]?.includes('.') ? parts.slice(1) : parts).join('/')
+}
+
+/** The layer key of an app type (`library/<module>/...`), or null for a type outside the app's module packages. */
+export function layerOf(type: string, app: AppClasses): keyof JavaLayersPolicy['layers'] | null {
+  const [root, module, ...rest] = type.split('/')
+  if (root !== app.root || module === undefined || !app.modules.includes(module) || rest.length === 0) return null
+  if (module === app.composition) return 'main'
+  if (module === app.kernel) return 'commons'
+  // Review of dc#376, P2-2: the layer is at a fixed depth, library/<module>/<layer> or, in a nested module,
+  // library/<module>/<component>/<layer>; an unknown component or a layer word at any other depth is no layer.
+  const packages = rest.slice(0, -1)
+  const nested = app.components[module]
+  if (nested !== undefined && packages.length > 0 && !nested.includes(packages[0] ?? '')) return null
+  const at = nested === undefined ? 0 : 1
+  const layer = LAYERS.find(word => word === packages[at])
+  if (packages.some((word, index) => index !== at && LAYERS.some(each => each === word))) return null
+  if (layer !== undefined) return layer
+  return packages.length <= at ? 'face' : null
+}
+
+function granted(type: string, grants: readonly string[]): boolean {
+  const outer = type.split('$')[0] ?? type
+  const pkg = type.slice(0, type.lastIndexOf('/') + 1)
+  return grants.includes(outer) || grants.includes(pkg)
+}
+
+/** JAVA-class-root and JAVA-layer-jdk for one main class: an app module package, and only its layer's JDK types. */
+export function appRefusals(file: string, facts: ClassFacts, app: AppClasses): Array<{ rule: string; name: string }> {
+  const type = typeName(file)
+  if (type === 'module-info') return []
+  const layer = layerOf(type, app)
+  if (layer === null) return [{ rule: 'JAVA-class-root', name: type }]
+  const grants = [...app.layers.base, ...app.layers.layers[layer], ...type === app.layers.writer.type ? app.layers.writer.grants : []]
+  const found = facts.types.filter(name => !name.startsWith(app.root + '/') && !BOOTSTRAP_TYPES.has(name) && !granted(name, grants))
+  // The twin of CS-builtin's clock rule: java.time's now() reads the wall clock; only commons and the composition
+  // root hold the Clock.
+  if (layer !== 'commons' && layer !== 'main') {
+    found.push(...facts.members.filter(member => /^java\/time\/[A-Za-z]+\.now:/.test(member)).map(member => member.slice(0, member.indexOf(':'))))
+  }
+  return found.map(name => ({ rule: 'JAVA-layer-jdk', name: `${name} (${layer})` }))
+}
+
+/** JAVA-class-name: a type name in both the main and the test output (ADR 0009, "Classes"). */
+export function sharedNames(main: readonly string[], test: readonly string[]): ClassViolation[] {
+  const tests = new Set(test.map(typeName))
+  return main.filter(file => typeName(file) !== 'module-info' && tests.has(typeName(file)))
+    .map(file => ({ rule: 'JAVA-class-name', file, name: typeName(file) }))
+}
+
 // The bootstraps javac emits for lambdas, string concatenation, records and pattern switches; every other member of
 // java.lang.invoke and java.lang.runtime is refused, as are their types but these and MethodHandles(.Lookup).
 const BOOTSTRAPS = new Set(['java/lang/invoke/LambdaMetafactory.metafactory', 'java/lang/invoke/LambdaMetafactory.altMetafactory',
@@ -30,15 +100,23 @@ const REFUSED_TYPES = [/^java\/lang\/Thread($|\$)/, /ClassLoader$/, /^java\/lang
   /^java\/util\/concurrent\/(ForkJoinTask|RecursiveTask|RecursiveAction|CountedCompleter|SubmissionPublisher|ConcurrentHashMap)($|\$)/,
   /^java\/util\/stream\/StreamSupport$/,
   // Re-review of dc#374, P2-A: asynchronous channels run their handlers on JDK pool threads.
-  /^java\/nio\/channels\/Asynchronous/,
+  // Asynchronous channels start threads; AsynchronousCloseException, which ordinary channel I/O throws, is left to the
+  // layer allow-lists (no layer grants java/nio/channels).
+  /^java\/nio\/channels\/Asynchronous(?!CloseException$)/,
+  /^java\/lang\/(ThreadGroup|ProcessHandle)($|\$)/, /^java\/util\/stream\/Gatherers($|\$)/, /^java\/io\/Object(Input|Output)Stream($|\$)/,
   /^java\/lang\/reflect\//, /^java\/lang\/foreign\//, /^sun\/misc\//, /^jdk\/internal\//, /^java\/lang\/(invoke|runtime)\//]
 const REFUSED_MEMBERS: Array<[RegExp, RegExp]> = [
-  [/^java\/lang\/System$/, /^(exit|getenv|getProperties|setProperties|setProperty|clearProperty|setIn|setOut|setErr|load|loadLibrary)$/],
+  [/^java\/lang\/System$/, /^(exit|getenv|getProperty|getProperties|setProperties|setProperty|clearProperty|setIn|setOut|setErr|load|loadLibrary)$/],
   [/^java\/lang\/Runtime$/, /^(exit|halt|addShutdownHook|removeShutdownHook|exec|load|loadLibrary)$/],
   [/^java\/lang\/Class$/, /^(forName|newInstance|get(Declared)?(Method|Field|Constructor)s?)$/],
   [/^java\/lang\/reflect\//, /^(set\w*|invoke|newInstance)$/],
   [/^java\/lang\/(invoke|runtime)\//, /./],
   [/^java\/util\/Arrays$/, /^parallel/],
+  // Review of dc#376, P3-1: randomness and the console without naming a Random or System type (CS-builtin's twin).
+  [/^java\/lang\/(Strict)?Math$/, /^random$/], [/^java\/util\/Collections$/, /^shuffle$/], [/./, /^printStackTrace$/],
+  // dc#374's leftovers: system properties through the boxed types, and resources read through a class or module.
+  [/^java\/lang\/(Integer|Long|Boolean)$/, /^get(Integer|Long|Boolean)$/],
+  [/./, /^(getResource|getResourceAsStream|getResources)$/],
   // Review of dc#374, P1-1: async work on any owner (CompletionStage, a CompletableFuture subclass, ...).
   [/./, /Async$|^(delayedExecutor|defaultExecutor|orTimeout|completeOnTimeout)$/],
   [/./, /^(setAccessible|invokeExact|invokeWithArguments|defineClass|parallel|parallelStream|setExecutor)$/],
@@ -50,6 +128,7 @@ const ARGS: Record<string, RegExp> = {
   NameAndType: /^#(\d+):#(\d+)$/, InvokeDynamic: /^#\d+:#(\d+)$/, Dynamic: /^#\d+:#(\d+)$/, MethodHandle: /^[1-9]:#(\d+)$/,
   Integer: /^-?\d+$/, Long: /^-?\d+l$/, Float: /^\S+f$/, Double: /^\S+d$/,
 }
+const ENUM_VALUEOF = 'java/lang/Enum.valueOf:(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;'
 const MEMBER_KINDS = new Set(['Fieldref', 'Methodref', 'InterfaceMethodref'])
 
 /** Split javap -v -p output into one section per class file and read each one's constant pool. Throws on anything it
@@ -105,6 +184,7 @@ function readSection(section: string[]): ClassFacts {
   const nameAndType = (index: number | undefined) => { const nt = get(index, ['NameAndType']); return { name: utf8(nt.refs[0]), desc: utf8(nt.refs[1]) } }
   const facts: ClassFacts = { path: file, classes: [], members: [], indy: [], types: [], utf8: [] }
   const descriptors: string[] = []
+  let enumValueOf = false
   for (const entry of pool.values()) {
     if (entry.kind === 'Utf8') facts.utf8.push(entry.text)
     else if (entry.kind === 'Class') facts.classes.push(utf8(entry.refs[0]))
@@ -112,7 +192,10 @@ function readSection(section: string[]): ClassFacts {
       const owner = utf8(get(entry.refs[0], ['Class']).refs[0])
       const { name, desc } = nameAndType(entry.refs[1])
       facts.members.push(`${owner}.${name}:${desc}`)
-      if (!BOOTSTRAPS.has(`${owner}.${name}`)) descriptors.push(desc)
+      // javac's enum valueOf(String) calls Enum.valueOf(Class, String): that one descriptor names no type of the
+      // enum's own (review of dc#376, P2-5); it is set aside below for an enum class only.
+      if (`${owner}.${name}:${desc}` === ENUM_VALUEOF) enumValueOf = true
+      else if (!BOOTSTRAPS.has(`${owner}.${name}`)) descriptors.push(desc)
     } else if (entry.kind === 'InvokeDynamic' || entry.kind === 'Dynamic') {
       const { name, desc } = nameAndType(entry.refs[0])
       facts.indy.push(`${name}:${desc}`)
@@ -125,6 +208,8 @@ function readSection(section: string[]): ClassFacts {
       if (entry.text === 'Unknown' && !/^[a-z][a-z0-9_]*(?:[./][a-z][a-z0-9_]*)*$/.test(name)) fail('an Unknown constant that does not name a module: ' + name.slice(0, 200))
     }
   }
+  const enumClass = section.slice(0, start).some(line => /^\s+super_class: #\d+\s+\/\/ java\/lang\/Enum$/.test(line))
+  if (enumValueOf && !enumClass) descriptors.push(ENUM_VALUEOF.slice(ENUM_VALUEOF.indexOf(':') + 1))
   // The members' own descriptors and generic signatures, from the rest of the javap output.
   for (const line of section.slice(at)) {
     const descriptor = /^\s+descriptor: (\S+)$/.exec(line)
@@ -134,6 +219,9 @@ function readSection(section: string[]): ClassFacts {
   }
   const types = new Set<string>()
   for (const name of facts.classes) types.add(name.startsWith('[') ? '' : name)
+  // A Utf8 constant that is a lone field descriptor names a type too: a field's type or an annotation's (ADR 0009,
+  // the annotation-only types an earlier slice did not see).
+  for (const text of facts.utf8) if (/^\[*L[^;<]+;$/.test(text)) descriptors.push(text)
   for (const text of [...descriptors, ...facts.classes.filter(name => name.startsWith('['))]) {
     for (const match of text.matchAll(/L([^;<]+)[;<]/g)) types.add(match[1] ?? '')
   }
@@ -173,7 +261,7 @@ export function classFiles(dir: string, relative = ''): string[] {
 }
 
 /** Judge the javap output of `files` (relative to `dir`, in order). */
-export function judgeClasses(output: string, dir: string, files: readonly string[], policy: JavaClassesPolicy): ClassViolation[] {
+export function judgeClasses(output: string, dir: string, files: readonly string[], policy: JavaClassesPolicy, app: AppClasses | null = null): ClassViolation[] {
   const sections = splitJavap(output)
   const root = realpathSync(dir)
   if (sections.length !== files.length) throw new Error(`javap printed ${sections.length} class file(s) for ${files.length}`)
@@ -191,8 +279,9 @@ export function judgeClasses(output: string, dir: string, files: readonly string
       violations.push({ rule: 'JAVA-javap', file, name: message.replace(`javap ${printed}: `, '') })
       continue
     }
-    const granted = new Set(policy.grants.filter(grant => grant.file === file).flatMap(grant => grant.names))
-    for (const refusal of refusals(facts)) if (!granted.has(refusal.name)) violations.push({ ...refusal, file })
+    const grantedNames = new Set(policy.grants.filter(grant => grant.file === file).flatMap(grant => grant.names))
+    const found = [...refusals(facts), ...app === null ? [] : appRefusals(file, facts, app)]
+    for (const refusal of found) if (!grantedNames.has(refusal.name)) violations.push({ ...refusal, file })
   }
   return violations
 }
@@ -201,7 +290,8 @@ export const JAVAP_TIMEOUT_MS = 120_000
 export const JAVAP_OUTPUT_LIMIT = 32 * 1024 * 1024
 
 /** Run javap on every class under `dir`; the violations, or the reason the classes could not be read. */
-export function checkClasses(javap: string, dir: string, work: string, policy: JavaClassesPolicy): { files: number; violations: ClassViolation[] } {
+export function checkClasses(javap: string, dir: string, work: string, policy: JavaClassesPolicy, app: AppClasses | null = null,
+  testDir: string | null = null): { files: number; violations: ClassViolation[] } {
   let files: string[] = []
   try {
     files = classFiles(dir)
@@ -212,7 +302,8 @@ export function checkClasses(javap: string, dir: string, work: string, policy: J
     if (run.error !== null || run.status !== 0 || run.stderr.trim() !== '') {
       throw new Error(`javap failed (${run.error ?? 'status ' + String(run.status)}): ${run.stderr.trim().slice(0, 500)}`)
     }
-    return { files: files.length, violations: judgeClasses(new TextDecoder('utf-8', { fatal: true }).decode(run.stdout), dir, files, policy) }
+    const shared = testDir === null ? [] : sharedNames(files, classFiles(testDir))
+    return { files: files.length, violations: [...shared, ...judgeClasses(new TextDecoder('utf-8', { fatal: true }).decode(run.stdout), dir, files, policy, app)] }
   } catch (error) {
     return { files: files.length, violations: [{ rule: 'JAVA-javap', file: '.', name: error instanceof Error ? error.message : String(error) }] }
   }

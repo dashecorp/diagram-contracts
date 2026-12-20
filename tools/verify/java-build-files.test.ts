@@ -47,6 +47,7 @@ function gates(f: Fixture) {
     schemaVersion: 1, root: 'apps/java', mainSource: 'src/main', testSource: 'src/test', modulePrefix: 'library.', fileList: LIST,
     pins: Object.entries(f.pins).map(([file, sha256]) => ({ path: file, sha256 })),
     tests: Object.entries(f.tests).map(([file, sha256]) => ({ path: file, sha256 })),
+    jdkModules: [{ module: 'lending', requires: ['java.sql'] }],
   }, library)
   return configuredJava(library, policy)
 }
@@ -246,12 +247,14 @@ test('JAVA-module: only module, plain requires and exports; requires equal the d
     const good = '    requires library.catalogue;\n    requires library.commons;\n'
     // Negative control: the good body passes, and each case below is the good body plus one change.
     assert.deepEqual(check(good), [])
+    assert.deepEqual(check(good + '    requires java.sql;\n'), [])
     assert.deepEqual(check(good + '    exports library.lending;\n    exports library.lending.infrastructure to library.main;\n'), [])
     const FORM = 'the allowed form is module <name> { requires <module>; exports <package> [to <module>, ...]; }'
     const cases: Array<[string, { line: number; message: string }[]]> = [
       ['    requires library.catalogue;\n', [{ line: 3, message: 'missing requires library.commons: the modules diagram has lending --> commons, and requires are its edges (ADR 0009)' }]],
       [good + '    requires library.main;\n', [{ line: 4, message: 'requires library.main is not an edge of the modules diagram (lending --> main): requires are the diagram\'s edges (ADR 0009)' }]],
-      [good + '    requires java.sql;\n', [{ line: 4, message: 'requires java.sql is not an edge of the modules diagram (library.lending --> java.sql): requires are the diagram\'s edges (ADR 0009)' }]],
+      // D32: a granted JDK module passes (lending may require java.sql); any other module outside the diagram fails.
+      [good + '    requires java.desktop;\n', [{ line: 4, message: 'requires java.desktop is neither an edge of the modules diagram nor a JDK module granted to library.lending in tools/verify/config/java-build.json (ADR 0009, D32)' }]],
       [good + '    requires library.commons;\n', [{ line: 4, message: 'requires library.commons twice' }]],
       ['    requires transitive library.catalogue;\n    requires library.commons;\n', [
         { line: 2, message: 'no requires transitive or requires static: a plain requires for each edge of the diagram (ADR 0009)' },

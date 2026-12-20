@@ -3,7 +3,7 @@ title: "ADR 0009: The Java app's layout and gates"
 kind: decision
 status: draft
 owner: lead
-describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts, tools/verify/engine/java-classes.ts, tools/verify/java-classes.ts, tools/verify/config/java-classes.json]
+describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts, tools/verify/engine/java-classes.ts, tools/verify/java-classes.ts, tools/verify/config/java-classes.json, tools/verify/config/java-layers.json]
 decided: accepted (lead, Claude, 2026-12-18, D96, within the owner's plan D90; design #356 approved by the fourth fresh Opus review, 2026-12-15)
 date: 2026-12-18
 ---
@@ -25,7 +25,9 @@ each was adopted, then the fourth approved.
 
 **Layout.** `apps/java` holds one JPMS module per diagram module: `library.commons`, `library.catalogue`,
 `library.lending`, `library.main`. Their `requires` lines are the modules diagram's edges, so `javac` refuses an edge
-the diagram lacks (as the project references do in ADR 0008). Lending's components are packages, each with its face in
+the diagram lacks (as the project references do in ADR 0008); besides them, a module may require only the JDK and
+library modules pinned for it in `tools/verify/config/java-build.json` (`java.sql`, `jdk.httpserver`,
+`org.xerial.sqlitejdbc`, D32). Lending's components are packages, each with its face in
 its root package; layers are sub-packages (`domain`, `application`, `infrastructure`, `web`). `module-info.java` is
 allow-listed: no `requires transitive` or `static`, no `opens`, qualified exports for the database factories. Plain
 `javac`, `jar` and the JUnit console, no build tool (D24).

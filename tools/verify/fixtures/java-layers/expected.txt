@@ -1,0 +1,12 @@
+JAVA library/lending/nocomp/infrastructure/Z.class: JAVA-class-root library/lending/nocomp/infrastructure/Z
+JAVA library/lending/patron/domain/Patron.class: JAVA-class-name library/lending/patron/domain/Patron
+JAVA library/lending/patron/domain/Patron.class: JAVA-layer-jdk java/lang/Deprecated (domain)
+JAVA library/lending/patron/domain/Patron.class: JAVA-layer-jdk java/sql/Connection (domain)
+JAVA library/lending/patron/domain/Patron.class: JAVA-layer-jdk java/time/Instant.now (domain)
+JAVA library/lending/patron/web/PatronRoutes.class: JAVA-layer-jdk java/nio/channels/AsynchronousCloseException (web)
+JAVA library/lending/patron/web/infrastructure/X.class: JAVA-class-root library/lending/patron/web/infrastructure/X
+JAVA library/main/Reader.class: JAVA-layer-jdk java/nio/file/Files (main)
+JAVA library/main/Reader.class: JAVA-layer-jdk java/nio/file/LinkOption (main)
+JAVA library/main/Reader.class: JAVA-layer-jdk java/nio/file/Path (main)
+JAVA outside/Stray.class: JAVA-class-root outside/Stray
+java classes: 11 violation(s) in 7 class file(s)
