@@ -126,6 +126,16 @@ const REFUSED_MEMBERS: Array<[RegExp, RegExp]> = [
 // condition, no assumption or abort, no extension, timeout or launcher API can skip, drop or change a test.
 const JUNIT = /^org\/(junit|opentest4j|apiguardian)\//
 const JUNIT_ALLOWED = /^org\/junit\/jupiter\/api\/(Test|Assertions|DisplayName|function\/[A-Za-z]+)$/
+// Review of dc#380, P3-3: assertTimeoutPreemptively runs the test's code on another thread.
+const JUNIT_REFUSED_MEMBER = /^org\/junit\/jupiter\/api\/Assertions\.assertTimeoutPreemptively$/
+
+// junit-sqlite-jdbc-review.md 7.2.4 and 7.2.5 (review of dc#380, P2-2): no constant names extension loading, a
+// resource URL or sqlite-jdbc's own types and properties, and the only JDBC URLs are the reviewed forms: exactly
+// jdbc:sqlite::memory:, or jdbc:sqlite: followed by one path value at run time (the bare prefix, or javac's string
+// concatenation recipe with one argument, which javap prints as \u0001). A URL built from fragments is left to the
+// SQL gates (7.2.6, a later slice).
+const SQLITE_REFUSED = /load_?extension|:resource:|org[./]sqlite/i
+const JDBC_ALLOWED = new Set(['jdbc:sqlite::memory:', 'jdbc:sqlite:', 'jdbc:sqlite:\\u0001'])
 
 const ARGS: Record<string, RegExp> = {
   Class: /^#(\d+)$/, String: /^#(\d+)$/, MethodType: /^#(\d+)$/, Module: /^#(\d+)$/, Package: /^#(\d+)$/,
@@ -236,8 +246,8 @@ function readSection(section: string[]): ClassFacts {
   return facts
 }
 
-/** The refused names in one class's facts: members by owner and name, types by name, finalize anywhere, and JUnit's
- * types beyond the test API's allow-list. */
+/** The refused names in one class's facts: members by owner and name, types by name, finalize anywhere, JUnit's
+ * types beyond the test API's allow-list, and SQLite strings beyond the reviewed ones. */
 export function refusals(facts: ClassFacts): Array<{ rule: string; name: string }> {
   const found = new Map<string, string>()
   for (const member of facts.members) {
@@ -245,6 +255,10 @@ export function refusals(facts: ClassFacts): Array<{ rule: string; name: string 
     const name = member.slice(owner.length + 1, member.indexOf(':'))
     if (BOOTSTRAPS.has(`${owner}.${name}`) || name === 'finalize') continue
     if (REFUSED_MEMBERS.some(([o, n]) => o.test(owner) && n.test(name))) found.set(`${owner}.${name}`, 'JAVA-member')
+    if (JUNIT_REFUSED_MEMBER.test(`${owner}.${name}`)) found.set(`${owner}.${name}`, 'JAVA-test-api')
+  }
+  for (const text of facts.utf8) {
+    if (SQLITE_REFUSED.test(text) || /jdbc:/i.test(text) && !JDBC_ALLOWED.has(text)) found.set(JSON.stringify(text.slice(0, 100)), 'JAVA-sqlite')
   }
   if (facts.utf8.includes('finalize')) found.set('finalize', 'JAVA-member')
   for (const type of facts.types) {

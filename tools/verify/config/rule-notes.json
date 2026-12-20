@@ -398,13 +398,18 @@
     },
     {
       "id": "JAVA-test-api",
-      "summary": "A compiled Java class names only these of JUnit's types: org.junit.jupiter.api.Test, Assertions, DisplayName and the function interfaces; no @Disabled or condition, Assumptions, extension, timeout, launcher, opentest4j or apiguardian type, so no test can be skipped, aborted, dropped or changed",
+      "summary": "A compiled Java class names only these of JUnit's types: org.junit.jupiter.api.Test, Assertions (but assertTimeoutPreemptively, which runs the test on another thread), DisplayName and the function interfaces; no @Disabled or condition, Assumptions, extension, timeout, launcher, opentest4j or apiguardian type, so no test can be skipped, aborted, dropped or changed",
       "motivatedBy": "ADR 0009 (Test runs); D27; junit-sqlite-jdbc-review.md 7.1.5"
     },
     {
       "id": "JAVA-test-run",
       "summary": "CI's JUnit run of the Java tests (as nobody, with no network, the main output before the test output on the class path, native access for org.xerial.sqlitejdbc only) passes only when the console exits 0 and its last summary shows exactly the Java count in tools/verify/expected-tests.json found, started and successful, with no test or container failed, aborted or skipped",
       "motivatedBy": "ADR 0009 (Test runs); D27; D29; junit-sqlite-jdbc-review.md 7.1.5 and its addendum; runs in CI's jdk job, not in all.ts (D24)"
+    },
+    {
+      "id": "JAVA-sqlite",
+      "summary": "No constant in a compiled Java class (main or test) names extension loading (load_extension, enable_load_extension, enableLoadExtension), a :resource: URL or sqlite-jdbc's own types and properties (org.sqlite), and the only JDBC URLs are jdbc:sqlite::memory: and jdbc:sqlite: followed by one path value at run time; a URL built from fragments is left to the later SQL gates",
+      "motivatedBy": "junit-sqlite-jdbc-review.md 7.2.4 and 7.2.5; ADR 0009 (Test runs); review of dc#380, P2-2"
     },
     {
       "id": "DOCS-frontmatter",

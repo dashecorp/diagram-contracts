@@ -1,4 +1,9 @@
 JAVA library/AssumedTest.class: JAVA-test-api org/junit/jupiter/api/Assumptions
 JAVA library/NativeTest.class: JAVA-member java/lang/System.loadLibrary
 JAVA library/SkippedTest.class: JAVA-test-api org/junit/jupiter/api/Disabled
-java classes: 3 violation(s) in 5 class file(s)
+JAVA library/SqliteStrings.class: JAVA-sqlite "jdbc:h2:mem:"
+JAVA library/SqliteStrings.class: JAVA-sqlite "jdbc:sqlite::memory:?enable_load_extension=true"
+JAVA library/SqliteStrings.class: JAVA-sqlite "jdbc:sqlite::resource:http://example.invalid/db"
+JAVA library/SqliteStrings.class: JAVA-sqlite "org.sqlite.lib.path"
+JAVA library/SqliteStrings.class: JAVA-sqlite "select load_extension(1)"
+java classes: 8 violation(s) in 6 class file(s)
