@@ -82,10 +82,12 @@ jobs:
       - name: Read apps/java and compare its modules with the modules diagram (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-reader
           node --disallow-code-generation-from-strings tools/verify/java-extract.ts \
-            --java "$jdk/bin/java" --reader "$work/reader" --work "$work/cwd" | tee "$work/extract.out"
+            --java "$jdk/bin/java" --reader "$work/reader" --work "$work/cwd" > "$work/extract.out" || { show "$work/extract.out"; exit 1; }
+          show "$work/extract.out"
           # The run passed, not only exited 0: the one design line and a zero count, and nothing else.
           printf '%s\n' 'design vs code: java modules 6/6 edges built' 'java facts: 0 violation(s)' | diff - "$work/extract.out"
 
@@ -94,6 +96,7 @@ jobs:
       - name: The reader prints exactly the expected facts for the good fixture
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-reader
           fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-reader"
@@ -105,7 +108,8 @@ jobs:
           cmp "$fixtures/good-facts.json" "$work/good.json"
           cd "$GITHUB_WORKSPACE"
           node --disallow-code-generation-from-strings tools/verify/java-extract.ts --facts "$work/good.json" \
-            --root tools/verify/fixtures/java-reader/good | tee "$work/good.out"
+            --root tools/verify/fixtures/java-reader/good > "$work/good.out" || { show "$work/good.out"; exit 1; }
+          show "$work/good.out"
           printf '%s\n' 'design vs code: java modules 6/6 edges built' 'java facts: 0 violation(s)' | diff - "$work/good.out"
 
       # Negative controls: each broken fixture fails with its own reason (exit 1, a message, no facts), so a pass above
@@ -113,6 +117,7 @@ jobs:
       - name: The reader and adapter refuse each broken fixture
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-reader
           fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-reader"
@@ -124,7 +129,7 @@ jobs:
               -XX:+DisableAttachMechanism -XX:-UsePerfData --limit-modules jdk.compiler -Djava.io.tmpdir="$work/cwd" \
               -cp "$work/reader" FactReader "$root" "$root/javac-sources.txt" "$@" \
               > "$work/$name.out" 2> "$work/$name.err" || status=$?
-            cat "$work/$name.err"
+            show "$work/$name.err"
             if [ "$status" != 1 ] || [ -s "$work/$name.out" ] || ! grep -qF -- "$want" "$work/$name.err"; then
               echo "::error::$name: expected exit 1, no facts and \"$want\"; got exit $status"
               exit 1
@@ -155,7 +160,7 @@ jobs:
             local status=0
             node --disallow-code-generation-from-strings tools/verify/java-extract.ts --java "$jdk/bin/java" \
               --reader "$work/reader" --work "$work/cwd" --root "tools/verify/fixtures/java-reader/$1" > "$work/$1.out" || status=$?
-            cat "$work/$1.out"
+            show "$work/$1.out"
             if [ "$status" != 1 ] || ! grep -qxF -- "$2" "$work/$1.out" || ! grep -qx 'java facts: 1 violation(s)' "$work/$1.out"; then
               echo "::error::$1: expected exit 1 and \"$2\"; got exit $status"
               exit 1
@@ -171,6 +176,7 @@ jobs:
       - name: A planted annotation processor and javac plugin never run (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-reader
           planted="$GITHUB_WORKSPACE/tools/verify/fixtures/java-reader/planted"
@@ -221,20 +227,22 @@ jobs:
           # 3. The reader on apps/java, run from the plants' directory.
           cd "$GITHUB_WORKSPACE"
           node --disallow-code-generation-from-strings tools/verify/java-extract.ts --java "$jdk/bin/java" \
-            --reader "$work/reader" --work "$plant" | tee "$work/planted.out"
+            --reader "$work/reader" --work "$plant" > "$work/planted.out" || { show "$work/planted.out"; exit 1; }
+          show "$work/planted.out"
           grep -qx 'design vs code: java modules 6/6 edges built' "$work/planted.out"
           # 4. The reader on a copy of apps/java with the plants beside the sources: at its root and in every module.
           copy="$work/copy"
           cp -R apps/java "$copy"
           for dir in "$copy" "$copy"/src/main/*/; do cp -R "$plant/planted" "$plant/META-INF" "$dir"; done
           node --disallow-code-generation-from-strings tools/verify/java-extract.ts --java "$jdk/bin/java" \
-            --reader "$work/reader" --work "$plant" --root "$copy" | tee "$work/copy.out"
+            --reader "$work/reader" --work "$plant" --root "$copy" > "$work/copy.out" || { show "$work/copy.out"; exit 1; }
+          show "$work/copy.out"
           grep -qx 'design vs code: java modules 6/6 edges built' "$work/copy.out"
           # No marker anywhere the JDK ran or read, and the checkout unchanged.
           found=$(find "$work" "$GITHUB_WORKSPACE" -name 'PLANTED-*' -print)
           if [ -n "$found" ]; then echo "::error::a planted processor or plugin ran: $found"; exit 1; fi
           git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$work/status.txt"
-          if [ -s "$work/status.txt" ]; then cat "$work/status.txt"; echo "::error::the checkout changed"; exit 1; fi
+          if [ -s "$work/status.txt" ]; then show "$work/status.txt"; echo "::error::the checkout changed"; exit 1; fi
 
       # ADR 0009, class checks 1/2: apps/java compiled with the reviewed flags, every class's constant pool read by
       # javap, and the members and types the ADR lists refused (tools/verify/java-classes.ts). The source list is the
@@ -242,6 +250,7 @@ jobs:
       - name: Compile apps/java with the reviewed flags and check its classes (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-classes
           java_root="$GITHUB_WORKSPACE/apps/java"
@@ -261,14 +270,15 @@ jobs:
           status=0
           node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
             --classes "$work/app" --test-classes "$work/no-tests" --work "$work/cwd" > "$work/app.out" || status=$?
-          cat "$work/app.out"
+          show "$work/app.out"
           if ! printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$work/app.out"; then
             # Bounded diagnostic: the first 150 lines of real javap output for each class, so the log shows the text.
             cd "$work/cwd"
             find "$work/app" -type f -name '*.class' | sort | while read -r class; do
               echo "::group::javap -v -p $class (first 150 lines)"
               env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javap" \
-                -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData -v -p "$class" | head -n 150 || true
+                -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData -v -p "$class" | head -n 150 > "$work/javap.txt" || true
+              show "$work/javap.txt"
               echo "::endgroup::"
             done
             exit 1
@@ -280,6 +290,7 @@ jobs:
       - name: The class check refuses each listed member and type, and passes a clean class (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-classes
           fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-classes"
@@ -296,14 +307,15 @@ jobs:
             status=0
             node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
               --classes "$work/classes-$name" --work "$work/cwd" > "$work/$name.out" || status=$?
-            cat "$work/$name.out"
+            show "$work/$name.out"
             if ! diff "$fixtures/$name.expected" "$work/$name.out"; then
               # Bounded diagnostic, as above: the real javap text of this fixture's classes.
               cd "$work/cwd"
               find "$work/classes-$name" -type f -name '*.class' | sort | while read -r class; do
                 echo "::group::javap -v -p $class (first 150 lines)"
                 env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javap" \
-                  -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData -v -p "$class" | head -n 150 || true
+                  -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData -v -p "$class" | head -n 150 > "$work/javap.txt" || true
+                show "$work/javap.txt"
                 echo "::endgroup::"
               done
               exit 1
@@ -331,6 +343,7 @@ jobs:
       - name: The layer allow-lists and the main and test names refuse their fixtures (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-classes
           layers="$GITHUB_WORKSPACE/tools/verify/fixtures/java-layers"
@@ -347,7 +360,7 @@ jobs:
           status=0
           node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" --classes "$work/layers-main" \
             --test-classes "$work/layers-test" --work "$work/cwd" > "$work/layers.out" || status=$?
-          cat "$work/layers.out"
+          show "$work/layers.out"
           diff "$layers/expected.txt" "$work/layers.out"
           test "$status" = 1
           test "$(grep -c '^JAVA ' "$work/layers.out")" = 11
@@ -356,7 +369,7 @@ jobs:
           status=0
           node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" --classes "$work/layers-good" \
             --test-classes "$work/no-tests" --work "$work/cwd" > "$work/layers-good.out" || status=$?
-          cat "$work/layers-good.out"
+          show "$work/layers-good.out"
           printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$work/layers-good.out"
           test "$status" = 0
 
@@ -392,6 +405,7 @@ jobs:
       - name: Compile the pinned Java tests with the reviewed flags and check their classes (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           t=/dev/shm/java-tests
           junit=/dev/shm/java-lib/junit-platform-console-standalone-6.1.3.jar
@@ -417,7 +431,7 @@ jobs:
             status=0
             node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
               --classes "$t/out/$tree" "${against[@]}" --work "$t/cwd" > "$t/classes-$tree.out" || status=$?
-            cat "$t/classes-$tree.out"
+            show "$t/classes-$tree.out"
             printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$t/classes-$tree.out"
             test "$status" = 0
           done
@@ -435,27 +449,33 @@ jobs:
       - name: Run the Java tests as nobody with no network (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           t=/dev/shm/java-tests
           cat > "$t/junit.sh" <<'EOF'
           # junit <name> <test classes> <native library directory> <none|lo>: stdout to $t/<name>.out, JUnit's exit status
-          # to $t/<name>.status, what the driver extracted to $t/<name>.extracted.
+          # to $t/<name>.status, the JVM's library loads (-Xlog:os, os::dll_load in JDK 25) to $t/<name>.os.
           junit() {
             local status=0
             sudo unshare --net --mount bash -ceu '
               t=$1 name=$2 tests=$3 native=$4 net=$5 lib=/dev/shm/java-lib
               if [ "$net" = lo ]; then ip link set lo up; fi
+              # Nothing nobody can write here is executable: its home, its temp and the extraction directory of the
+              # driver are one noexec tmpfs, and /tmp and /var/tmp get their own.
               run="$t/run-$name"
-              install -d -o nobody -g "$(id -g nobody)" -m 700 "$run" "$run/tmp" "$run/noexec"
-              mount -t tmpfs -o "noexec,nosuid,nodev,size=64m,mode=0700,uid=$(id -u nobody),gid=$(id -g nobody)" tmpfs "$run/noexec"
+              install -d -m 700 "$run"
+              mount -t tmpfs -o "noexec,nosuid,nodev,size=64m,mode=0700,uid=$(id -u nobody),gid=$(id -g nobody)" tmpfs "$run"
+              mount -t tmpfs -o noexec,nosuid,nodev,size=16m,mode=1777 tmpfs /tmp
+              mount -t tmpfs -o noexec,nosuid,nodev,size=16m,mode=1777 tmpfs /var/tmp
+              install -d -o nobody -g "$(id -g nobody)" -m 700 "$run/tmp" "$run/extract"
               status=0
               runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$run" TMPDIR="$run/tmp" LANG=C.UTF-8 \
-                "$t/jdk/bin/java" -ea -XX:+DisableAttachMechanism -XX:-UsePerfData \
+                "$t/jdk/bin/java" -ea -XX:+DisableAttachMechanism -XX:-UsePerfData -Xlog:os=info:file="$run/os.log":none \
                 --illegal-native-access=deny --sun-misc-unsafe-memory-access=deny --finalization=disabled \
                 --limit-modules java.base,java.logging,java.sql,java.sql.rowset,jdk.httpserver \
                 --module-path "$lib/sqlite-jdbc-3.54.1.0.jar" --add-modules org.xerial.sqlitejdbc \
                 --enable-native-access=org.xerial.sqlitejdbc \
                 -Dorg.sqlite.lib.path="$native" -Dorg.sqlite.lib.name=libsqlitejdbc.so -Djava.library.path="$native" \
-                -Dorg.sqlite.tmpdir="$run/noexec" -Djava.io.tmpdir="$run/tmp" \
+                -Dorg.sqlite.tmpdir="$run/extract" -Djava.io.tmpdir="$run/tmp" \
                 -Djava.util.prefs.userRoot="$run" -Djava.util.prefs.systemRoot="$run" \
                 -jar "$lib/junit-platform-console-standalone-6.1.3.jar" execute \
                 --disable-banner --disable-ansi-colors --details tree --fail-if-no-tests --include-engine junit-jupiter \
@@ -468,40 +488,45 @@ jobs:
                 --config junit.platform.reporting.output.dir="$run/reports" \
                 --class-path "$(cat "$t/main.cp"):$tests" --scan-class-path "$tests" --include-classname ".*" \
                 > "$t/$name.out" 2> "$t/$name.err" || status=$?
-              find "$run/noexec" -mindepth 1 > "$t/$name.extracted"
+              install -m 644 "$run/os.log" "$t/$name.os"
               exit "$status"
             ' -- "$t" "$1" "$2" "$3" "$4" || status=$?
             echo "$status" > "$t/$1.status"
-            cat "$t/$1.out" "$t/$1.err"
+            show "$t/$1.out" "$t/$1.err"
           }
           EOF
           source "$t/junit.sh"
           junit smoke "$t/out/test" /dev/shm/java-lib/native none
           node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/smoke.out" \
-            --status "$(cat "$t/smoke.status")" | tee "$t/smoke.check"
+            --status "$(cat "$t/smoke.status")" > "$t/smoke.check" || { show "$t/smoke.check"; exit 1; }
+          show "$t/smoke.check"
           want=$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("tools/verify/expected-tests.json","utf8")).java))')
           [[ "$want" =~ ^[1-9][0-9]*$ ]]
           printf 'java tests: %s passed\n' "$want" | diff - "$t/smoke.check"
-          # The driver loaded the pinned library: it extracted nothing to its noexec directory.
-          test -f "$t/smoke.extracted"
-          test ! -s "$t/smoke.extracted"
+          # The driver loaded the pinned library by its first path, and no other copy: the JVM's only load attempts of a
+          # libsqlitejdbc are the pinned file, once, successfully (review 7.2.3; the nolib control shows the fallback).
+          grep -F libsqlitejdbc "$t/smoke.os" > "$t/smoke.loads"
+          printf '%s\n' 'attempting shared library load of /dev/shm/java-lib/native/libsqlitejdbc.so' \
+            'shared library load of /dev/shm/java-lib/native/libsqlitejdbc.so was successful' | diff - "$t/smoke.loads"
           # A wrong expected count fails the same run (D29).
           status=0
           node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/smoke.out" --status 0 \
             --expect "$((want + 1))" > "$t/count.check" || status=$?
-          cat "$t/count.check"
+          show "$t/count.check"
           test "$status" = 1
           grep -qxF "JAVA-test-run expected $((want + 1)) test(s) (tools/verify/expected-tests.json, D29), found $want" "$t/count.check"
           git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$t/status.txt"
-          if [ -s "$t/status.txt" ]; then cat "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
+          if [ -s "$t/status.txt" ]; then show "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
 
       # Negative controls (ADR 0009, "Test runs"): each fixture of tools/verify/fixtures/java-tests compiled (no -Werror:
       # NativeTest calls a restricted method by design) and run the same way must fail the run check with its own
-      # message; the class check refuses the skip, the assumption and the native load first. NetworkTest passes with lo
-      # up, so its failure is the missing network; the smoke test without the pinned library fails its driver test.
+      # message; the class check refuses the skip, the assumption, the native load and SqliteStrings' constants first
+      # (SqliteStrings is only checked, never run). NetworkTest passes with lo up, so its failure is the missing network;
+      # the smoke test without the pinned library fails its driver test.
       - name: The Java test run refuses a failing, skipped, aborted, networked or native test (ADR 0009)
         run: |
           set -euo pipefail
+          show() { local k; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; cat -- "$@"; echo "::$k::"; }
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           t=/dev/shm/java-tests
           fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-tests"
@@ -509,7 +534,7 @@ jobs:
           source "$t/junit.sh"
           mkdir -m 755 "$t/fx" "$t/fx-all"
           cd "$t/cwd"
-          for name in FailingTest SkippedTest AssumedTest NetworkTest NativeTest; do
+          for name in FailingTest SkippedTest AssumedTest NetworkTest NativeTest SqliteStrings; do
             mkdir -m 755 "$t/fx/$name"
             env -i PATH=/usr/bin:/bin HOME="$t/home" TMPDIR="$t/home" "$jdk/bin/javac" \
               -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData --release 25 -proc:none -implicit:none \
@@ -522,14 +547,14 @@ jobs:
           status=0
           node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
             --classes "$t/fx-all" --work "$t/cwd" > "$t/fx-classes.out" || status=$?
-          cat "$t/fx-classes.out"
+          show "$t/fx-classes.out"
           diff "$fixtures/expected.txt" "$t/fx-classes.out"
           test "$status" = 1
           refused() { # <name> <expected tests> <the JAVA-test-run line the check must print>
             local status=0
             node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/$1.out" \
               --status "$(cat "$t/$1.status")" --expect "$2" > "$t/$1.check" || status=$?
-            cat "$t/$1.check"
+            show "$t/$1.check"
             if [ "$status" != 1 ] || ! grep -qxF -- "JAVA-test-run $3" "$t/$1.check"; then
               echo "::error::$1: expected the run check to fail with \"$3\"; got exit $status"
               exit 1
@@ -547,19 +572,21 @@ jobs:
           # The positive control: with lo up, the same test connects and the run passes.
           junit loopback "$t/fx/NetworkTest" /dev/shm/java-lib/native lo
           node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/loopback.out" \
-            --status "$(cat "$t/loopback.status")" --expect 1 | tee "$t/loopback.check"
+            --status "$(cat "$t/loopback.status")" --expect 1 > "$t/loopback.check" || { show "$t/loopback.check"; exit 1; }
+          show "$t/loopback.check"
           grep -qxF 'java tests: 1 passed' "$t/loopback.check"
           junit native "$t/fx/NativeTest" /dev/shm/java-lib/native none
           refused native 1 '1 test(s) failed'
           grep -qF '=> java.lang.IllegalCallerException' "$t/native.out"
-          # The smoke test with no library at the pinned path: the driver cannot load one (its extraction directory is
-          # noexec), so exactly its driver test fails.
+          # The smoke test with no library at the pinned path: the driver falls back to extracting its own copy, which the
+          # noexec tmpfs refuses to map, so exactly its driver test fails. The JVM's log shows the extraction was tried.
           junit nolib "$t/out/test" "$t/empty-native" none
           refused nolib 2 '1 test(s) failed'
           sed -n '/^Failures (1):$/,/^Test run finished/p' "$t/nolib.out" > "$t/nolib.failures"
           grep -qF ':thePinnedSqliteJdbcOpensAnInMemoryDatabase()' "$t/nolib.failures"
+          grep -qE '^shared library load of /dev/shm/java-tests/run-nolib/extract/sqlite-3\.54\.1\.0-[0-9a-f-]+-libsqlitejdbc\.so failed, .*failed to map segment' "$t/nolib.os"
           git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$t/status.txt"
-          if [ -s "$t/status.txt" ]; then cat "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
+          if [ -s "$t/status.txt" ]; then show "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
 
   project-brain:
     runs-on: ubuntu-24.04
