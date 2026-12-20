@@ -1,17 +1,23 @@
 ---
 title: "ADR 0009: The Java app's layout and gates"
 kind: decision
-status: draft
+status: current
 owner: lead
 describes: [apps/java/javac-sources.txt, apps/java/src/main/library.commons/module-info.java, apps/java/src/main/library.catalogue/module-info.java, apps/java/src/main/library.lending/module-info.java, apps/java/src/main/library.main/module-info.java, tools/verify/config/java-build.json, tools/verify/engine/java-build.ts, tools/verify/java-build-files.ts, tools/verify/java/FactReader.java, tools/verify/engine/java-extraction.ts, tools/verify/java-extract.ts, tools/verify/engine/java-classes.ts, tools/verify/java-classes.ts, tools/verify/config/java-classes.json, tools/verify/config/java-layers.json]
+enforced_by: [JAVA-tree, JAVA-pin, JAVA-test-tree, JAVA-module, JAVA-files, JAVA-reader, JAVA-module-edge, JAVA-javap, JAVA-member, JAVA-type, JAVA-layer-jdk, JAVA-class-root, JAVA-class-name]
 decided: accepted (lead, Claude, 2026-12-18, D96, within the owner's plan D90; design #356 approved by the fourth fresh Opus review, 2026-12-15)
 date: 2026-12-18
 ---
 
 # ADR 0009: The Java app's layout and gates
 
-Draft until its gates exist: it turns current, with their rule ids in `enforced_by`, in the pull request that adds
-them. The design with its four reviews is #356; the experiment is #353 and D90.
+Current for the parts that are built (D101): the layout, the lead-owned files, the pre-JDK gates (#370, in `all.ts`
+and the required `check` job), the reader's module, import and type facts with the module edges (#372), and the class
+checks with the thread, file, HttpServer and driver rules (#374, #376), in CI's `jdk` job, which is not yet a required
+check. Later slices of #353, not built yet: the reader's event, handler and SQL facts with G3 and G4 shapes and "SQL
+only through the owning module's capability"; component and layer edges between app classes; tests read only; the test
+runs; parity by scenario id with the CS twins; the worker-input filter, model ids and the VM's `repo-tool` and pins.
+The design with its four reviews is #356; the experiment is #353 and D90.
 
 ## Context
 
@@ -49,7 +55,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: `apps/java/src/test` holds exactly the pinned files. Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (none yet). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):
@@ -95,7 +101,7 @@ are filtered of Node and C# file and type names, and each request records the mo
 
 **Where it runs.** Every JDK command runs only in CI and the worker VM (D24), never on the Mac; the VM's `repo-tool`
 runs the same commands. No Java language server runs on the worker's tree on the Mac. The CI job changes `.github/workflows/`, so its pull request stays a draft until the owner says
-yes; `java` becomes a required check (branch protection, changed only through OpenTofu) before the worker jobs.
+yes; `jdk` becomes a required check (branch protection, changed only through OpenTofu) before the worker jobs.
 
 **Order.** This record; the skeleton with the tree, pin and test-tree gates; module and layer extraction; the class
 checks; the CI job (owner's yes); then the tests first and the worker jobs (#353 steps 3 and 4). The original
