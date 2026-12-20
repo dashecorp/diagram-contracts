@@ -91,6 +91,54 @@
     {
       "path": "src/test/library/tests/commons/SilentReceipts.java",
       "sha256": "5780b5750833fc92b7569741d700420e500e886a2b5af18b456d6b6a09a9c297"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingBookTest.java",
+      "sha256": "702625f7eb859783c2578223b633f9c43dfd7beb71a16a7be62907726d3672ce"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingDailySheetTest.java",
+      "sha256": "73360cd74560e01307f146819b16cf7e5dbc02cecc6f5e4e5f4d6fc4830db0aa"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingDuplicateHoldTest.java",
+      "sha256": "b8efcf95192a292b8cd0c8da1b79f993c8e65252db9702c3a6bb06166b3081fb"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingFlowTest.java",
+      "sha256": "d79af897fb7c6cc7ccc0d9d6cb62900192c83200aca6d730fb02d355b85a7858"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingIds.java",
+      "sha256": "58807c7f30862d16523e7f661ba39a592a3b65d9e93cd3110c1a9076825bfbf9"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingPatronTest.java",
+      "sha256": "ff82478ef01136915710e557e7dd4575458dcffd8baa3bdd32ec5b3eb7044d06"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingRecordingOutbox.java",
+      "sha256": "8c73192895560ae303680d20961a86ade98a0232165e398b61503d51f6659e6e"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingRig.java",
+      "sha256": "d3f793545bfb665d91b8b809ceddb6b342c294751adba1f1c39f342015241853"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingTestPump.java",
+      "sha256": "ce015c77ec3cdf72fc9676f9d67f93d0e26005a1a96f857e433a71db5d0b69fd"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingWiringTest.java",
+      "sha256": "302cc50526a13bf5d3d77d4fc59e89eb2f0de02f79c09cfb16677494842c9a84"
+    },
+    {
+      "path": "src/test/library/tests/lending/LibraryRig.java",
+      "sha256": "326f7f39ada52f075bb54626bc0234e200f92de1e383704845e1d311aacef8b7"
+    },
+    {
+      "path": "src/test/library/tests/lending/MovableClock.java",
+      "sha256": "9cf0f90c8c3dac78c18be7718eefcedcb16f74a421d0f00823e6fb8d1f6ee203"
     }
   ],
   "jdkModules": [
