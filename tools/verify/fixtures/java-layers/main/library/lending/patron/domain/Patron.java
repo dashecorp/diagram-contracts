@@ -11,6 +11,10 @@ public final class Patron {
     private Patron() {
     }
 
+    static Instant stamp() {
+        return Instant.now();
+    }
+
     int count(Connection connection) {
         return holds.size() + (connection == null ? 0 : 1);
     }

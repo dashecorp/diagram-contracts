@@ -32,4 +32,11 @@ public final class Host {
         Host.class.getResource("a");
         Thread.currentThread().getThreadGroup();
     }
+
+    static void chance(java.util.List<Integer> values) {
+        java.util.stream.Stream.of(1).gather(java.util.stream.Gatherers.mapConcurrent(2, x -> x));
+        Math.random();
+        java.util.Collections.shuffle(values);
+        new Exception().printStackTrace();
+    }
 }

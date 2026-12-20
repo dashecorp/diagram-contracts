@@ -52,7 +52,8 @@ function runJavaClasses(args: string[]): number {
   // allow-lists and the names it shares with the tests (ADR 0009, "Names" and "Classes").
   const { composition, kernel, domains } = library.modules
   const app = tests === undefined ? null : { root: java.modulePrefix.replace(/\.$/, '').replaceAll('.', '/'),
-    modules: [composition, kernel, ...domains].map(module => module.id), kernel: kernel.id, composition: composition.id, layers }
+    modules: [composition, kernel, ...domains].map(module => module.id), kernel: kernel.id, composition: composition.id, layers,
+    components: Object.fromEntries(domains.flatMap(domain => 'components' in domain.layout ? [[domain.id, domain.layout.components.map(each => each.id)]] : [])) }
   const result = checkClasses(path.resolve(javap), path.resolve(dir), cwd, classes, app, tests === undefined ? null : path.resolve(tests))
   for (const line of classLines(result)) console.log(line)
   return result.violations.length > 0 ? 1 : 0

@@ -183,7 +183,7 @@
     },
     {
       "id": "CS-module-edge",
-      "summary": "A C# reference between modules follows the modules diagram. Only the application entry may name a foreign module\u2019s database factory",
+      "summary": "A C# reference between modules follows the modules diagram. Only the application entry may name a foreign module’s database factory",
       "motivatedBy": "modules.md contract (D39)"
     },
     {
@@ -373,22 +373,22 @@
     },
     {
       "id": "JAVA-member",
-      "summary": "A compiled Java class references none of ADR 0009's refused members: System and Runtime exit, halt, getenv, properties, streams, shutdown hooks, exec and load; reflection lookups, set, setAccessible, invoke and newInstance; java.lang.invoke and java.lang.runtime beyond the lambda, string-concatenation, record and switch bootstraps; parallel streams and Arrays.parallel*; any *Async member and delayedExecutor, defaultExecutor, orTimeout and completeOnTimeout on any owner; defineClass; setExecutor; finalize",
+      "summary": "A compiled Java class references none of ADR 0009's refused members: System and Runtime exit, halt, getenv, properties, streams, shutdown hooks, exec and load; reflection lookups, set, setAccessible, invoke and newInstance; java.lang.invoke and java.lang.runtime beyond the lambda, string-concatenation, record and switch bootstraps; parallel streams and Arrays.parallel*; any *Async member and delayedExecutor, defaultExecutor, orTimeout and completeOnTimeout on any owner; defineClass; setExecutor; Math.random, Collections.shuffle and printStackTrace; finalize",
       "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
     },
     {
       "id": "JAVA-type",
-      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, the java.nio.channels Asynchronous* channels, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
+      "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, Gatherers, the java.nio.channels Asynchronous* channels, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
       "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
     },
     {
       "id": "JAVA-layer-jdk",
-      "summary": "A compiled Java class names only the JDK types its layer is granted in tools/verify/config/java-layers.json (Class entries, descriptors, signatures and annotation types): every layer gets a java.lang list (no System, Thread, Class or Runtime), java.util collections, Optional and Objects, java.util.function and java.util.stream, and java.time values; infrastructure and commons add java.sql (commons also DriverManager and Clock); web adds the HttpExchange, HttpHandler and Headers types; the composition root adds HttpServer, Clock, the flow log's file types and InetSocketAddress",
-      "motivatedBy": "ADR 0009 (Names: the per-layer JDK allow-lists, the twin of CS-builtin)"
+      "summary": "A compiled Java class names only the JDK types its layer is granted in tools/verify/config/java-layers.json (class entries, descriptors, signatures and annotation types), and only commons and the composition root call java.time's now(): every layer gets a java.lang list (no System, Thread, Class or Runtime; NoSuchFieldError for enum switches), java.util collections, Optional and Objects, java.util.function and java.util.stream, and java.time values; infrastructure and commons add java.sql (commons also DriverManager and Clock); web adds the HttpExchange, HttpHandler, Headers, IOException, InputStream, OutputStream, URI and charset types; the composition root adds HttpServer, HttpContext, InetSocketAddress and Clock; only the named flow-log writer (library/main/FlowLog) adds the file types (D50)",
+      "motivatedBy": "ADR 0009 (Names: the per-layer JDK allow-lists, the twin of CS-builtin); D50; review of dc#376"
     },
     {
       "id": "JAVA-class-root",
-      "summary": "Every main class of the Java app sits in a package of one of its modules, library.<module> and below, so no stub of a JDK or library type can be compiled in",
+      "summary": "Every main class of the Java app sits in a package of one of its modules, library.<module> and below, and in a layered module only at a layer's fixed depth (library.<module>.<layer> or, in lending, library.lending.<configured component>.<layer>) or its module or component root package",
       "motivatedBy": "ADR 0009 (Classes)"
     },
     {
