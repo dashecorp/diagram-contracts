@@ -11,8 +11,13 @@ date: 2026-12-18
 
 # ADR 0009: The Java app's layout and gates
 
-Current since its gates exist (#370, #372, #374, #376; D101). The pre-JDK gates run in `all.ts`; the reader and class
-checks run in CI's `jdk` job. The design with its four reviews is #356; the experiment is #353 and D90.
+Current for the parts that are built (D101): the layout, the lead-owned files, the pre-JDK gates (#370, in `all.ts`
+and the required `check` job), the reader's module, import and type facts with the module edges (#372), and the class
+checks with the thread, file, HttpServer and driver rules (#374, #376), in CI's `jdk` job, which is not yet a required
+check. Later slices of #353, not built yet: the reader's event, handler and SQL facts with G3 and G4 shapes and "SQL
+only through the owning module's capability"; component and layer edges between app classes; tests read only; the test
+runs; parity by scenario id with the CS twins; the worker-input filter, model ids and the VM's `repo-tool` and pins.
+The design with its four reviews is #356; the experiment is #353 and D90.
 
 ## Context
 
@@ -96,7 +101,7 @@ are filtered of Node and C# file and type names, and each request records the mo
 
 **Where it runs.** Every JDK command runs only in CI and the worker VM (D24), never on the Mac; the VM's `repo-tool`
 runs the same commands. No Java language server runs on the worker's tree on the Mac. The CI job changes `.github/workflows/`, so its pull request stays a draft until the owner says
-yes; `java` becomes a required check (branch protection, changed only through OpenTofu) before the worker jobs.
+yes; `jdk` becomes a required check (branch protection, changed only through OpenTofu) before the worker jobs.
 
 **Order.** This record; the skeleton with the tree, pin and test-tree gates; module and layer extraction; the class
 checks; the CI job (owner's yes); then the tests first and the worker jobs (#353 steps 3 and 4). The original
