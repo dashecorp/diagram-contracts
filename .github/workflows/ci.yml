@@ -19,7 +19,7 @@ jobs:
   jdk:
     name: Java extractor toolchain
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -359,6 +359,207 @@ jobs:
           cat "$work/layers-good.out"
           printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$work/layers-good.out"
           test "$status" = 0
+
+      # D27 and ADR 0009, "Test runs": the reviewed JUnit console and sqlite-jdbc jars, fetched and hash-checked as the
+      # JDK is (junit-sqlite-jdbc-review.md section 6 and its addendum), and the x86_64 native library written out of
+      # the jar and hash-checked, so the driver never extracts one itself. Read-only, and readable by nobody, who runs
+      # the tests.
+      - name: Fetch the reviewed JUnit 6.1.3 and sqlite-jdbc 3.54.1.0 and its native library by hash (D27)
+        run: |
+          set -euo pipefail
+          lib=/dev/shm/java-lib
+          mkdir -m 755 "$lib"
+          mkdir -m 755 "$lib/native"
+          cd "$lib"
+          for jar in org/junit/platform/junit-platform-console-standalone/6.1.3/junit-platform-console-standalone-6.1.3.jar \
+            org/xerial/sqlite-jdbc/3.54.1.0/sqlite-jdbc-3.54.1.0.jar; do
+            curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 2 --max-time 120 \
+              -o "${jar##*/}" "https://repo1.maven.org/maven2/$jar"
+          done
+          sha256sum --check --strict <<'SUMS'
+          e62b96ac475dbcde8599ea905d088f65d90778f86e259b856a49fa5c4ea256ec  junit-platform-console-standalone-6.1.3.jar
+          f8dce420a6016278497f4f0560f65602b9db858de141b541cf91a4644ebe4639  sqlite-jdbc-3.54.1.0.jar
+          SUMS
+          unzip -p sqlite-jdbc-3.54.1.0.jar org/sqlite/native/Linux/x86_64/libsqlitejdbc.so > native/libsqlitejdbc.so
+          echo '9149f234a03da04caba72ce534dfa0f0e5b999ae8d03d630034be65f24c7b44c  native/libsqlitejdbc.so' | sha256sum --check --strict
+          test "$(find "$lib" -mindepth 1 | wc -l)" = 4
+          chmod -R a-w "$lib"
+
+      # ADR 0009, "Test runs": the pinned tests (java-build-files.ts --tests) compiled on the class path, the main output's
+      # module directories first, then the JUnit jar, with the reviewed flags: -proc:none, an empty processor path and a
+      # working directory outside the tree, a clean environment, --release 25, -Xlint:all -Werror. The class check reads
+      # the test classes (JAVA-member, JAVA-type, JAVA-test-api), then the main classes beside them (JAVA-class-name).
+      - name: Compile the pinned Java tests with the reviewed flags and check their classes (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          t=/dev/shm/java-tests
+          junit=/dev/shm/java-lib/junit-platform-console-standalone-6.1.3.jar
+          mkdir -m 755 "$t"
+          mkdir "$t/out" "$t/out/test" "$t/empty" "$t/empty-native" "$t/cwd" "$t/home"
+          cp -R /dev/shm/java-classes/app "$t/out/main"
+          find "$t/out/main" -mindepth 1 -maxdepth 1 -type d | sort | paste -sd: > "$t/main.cp"
+          test "$(tr : '\n' < "$t/main.cp" | wc -l)" = 4
+          node --disallow-code-generation-from-strings tools/verify/java-build-files.ts --tests \
+            | sed "s#^#$GITHUB_WORKSPACE/apps/java/#" > "$t/tests.args"
+          test -s "$t/tests.args"
+          cd "$t/cwd"
+          env -i PATH=/usr/bin:/bin HOME="$t/home" TMPDIR="$t/home" "$jdk/bin/javac" \
+            -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData --release 25 -proc:none -implicit:none \
+            -classpath "$(cat "$t/main.cp"):$junit" --processor-path "$t/empty" \
+            -encoding UTF-8 -Xlint:all -Werror -d "$t/out/test" "@$t/tests.args"
+          test -f "$t/out/test/library/SkeletonTest.class"
+          test -z "$(find "$t/empty" "$t/cwd" -mindepth 1 -print -quit)"
+          cd "$GITHUB_WORKSPACE"
+          for tree in test main; do
+            if [ "$tree" = test ]; then against=(); else against=(--test-classes "$t/out/test"); fi
+            count=$(find "$t/out/$tree" -type f -name '*.class' | wc -l)
+            status=0
+            node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
+              --classes "$t/out/$tree" "${against[@]}" --work "$t/cwd" > "$t/classes-$tree.out" || status=$?
+            cat "$t/classes-$tree.out"
+            printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$t/classes-$tree.out"
+            test "$status" = 0
+          done
+          # The run's own copy of the JDK, which nobody can read ($RUNNER_TEMP is the runner's).
+          cp -R "$jdk" "$t/jdk"
+          chmod -R a+rX,a-w "$t/jdk" "$t/out"
+
+      # ADR 0009, "Test runs", and D27: the fixed JUnit command. As nobody, in new network and mount namespaces (no
+      # interface up, so no network), from the run's copy of the JDK in a clean environment: the main output before the
+      # test output on the class path, --illegal-native-access=deny with native access and --add-modules for
+      # org.xerial.sqlitejdbc only, --finalization=disabled, the Jupiter engine only, every listener off, the driver
+      # loading the pinned library and its extraction directory a noexec tmpfs. The console's output is the report,
+      # written to scratch outside the checkout; java-tests.ts requires exit 0 and exactly the expected-tests.json count
+      # found, started and successful, with nothing failed, aborted or skipped (JAVA-test-run).
+      - name: Run the Java tests as nobody with no network (ADR 0009)
+        run: |
+          set -euo pipefail
+          t=/dev/shm/java-tests
+          cat > "$t/junit.sh" <<'EOF'
+          # junit <name> <test classes> <native library directory> <none|lo>: stdout to $t/<name>.out, JUnit's exit status
+          # to $t/<name>.status, what the driver extracted to $t/<name>.extracted.
+          junit() {
+            local status=0
+            sudo unshare --net --mount bash -ceu '
+              t=$1 name=$2 tests=$3 native=$4 net=$5 lib=/dev/shm/java-lib
+              if [ "$net" = lo ]; then ip link set lo up; fi
+              run="$t/run-$name"
+              install -d -o nobody -g "$(id -g nobody)" -m 700 "$run" "$run/tmp" "$run/noexec"
+              mount -t tmpfs -o "noexec,nosuid,nodev,size=64m,mode=0700,uid=$(id -u nobody),gid=$(id -g nobody)" tmpfs "$run/noexec"
+              status=0
+              runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$run" TMPDIR="$run/tmp" LANG=C.UTF-8 \
+                "$t/jdk/bin/java" -ea -XX:+DisableAttachMechanism -XX:-UsePerfData \
+                --illegal-native-access=deny --sun-misc-unsafe-memory-access=deny --finalization=disabled \
+                --limit-modules java.base,java.logging,java.sql,java.sql.rowset,jdk.httpserver \
+                --module-path "$lib/sqlite-jdbc-3.54.1.0.jar" --add-modules org.xerial.sqlitejdbc \
+                --enable-native-access=org.xerial.sqlitejdbc \
+                -Dorg.sqlite.lib.path="$native" -Dorg.sqlite.lib.name=libsqlitejdbc.so -Djava.library.path="$native" \
+                -Dorg.sqlite.tmpdir="$run/noexec" -Djava.io.tmpdir="$run/tmp" \
+                -Djava.util.prefs.userRoot="$run" -Djava.util.prefs.systemRoot="$run" \
+                -jar "$lib/junit-platform-console-standalone-6.1.3.jar" execute \
+                --disable-banner --disable-ansi-colors --details tree --fail-if-no-tests --include-engine junit-jupiter \
+                --config junit.platform.reporting.open.xml.enabled=false \
+                --config junit.platform.reporting.open.xml.git.enabled=false \
+                --config junit.platform.listeners.uid.tracking.enabled=false \
+                --config junit.platform.launcher.interceptors.enabled=false \
+                --config junit.jupiter.extensions.autodetection.enabled=false \
+                --config "junit.platform.execution.listeners.deactivate=*" \
+                --config junit.platform.reporting.output.dir="$run/reports" \
+                --class-path "$(cat "$t/main.cp"):$tests" --scan-class-path "$tests" --include-classname ".*" \
+                > "$t/$name.out" 2> "$t/$name.err" || status=$?
+              find "$run/noexec" -mindepth 1 > "$t/$name.extracted"
+              exit "$status"
+            ' -- "$t" "$1" "$2" "$3" "$4" || status=$?
+            echo "$status" > "$t/$1.status"
+            cat "$t/$1.out" "$t/$1.err"
+          }
+          EOF
+          source "$t/junit.sh"
+          junit smoke "$t/out/test" /dev/shm/java-lib/native none
+          node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/smoke.out" \
+            --status "$(cat "$t/smoke.status")" | tee "$t/smoke.check"
+          want=$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("tools/verify/expected-tests.json","utf8")).java))')
+          [[ "$want" =~ ^[1-9][0-9]*$ ]]
+          printf 'java tests: %s passed\n' "$want" | diff - "$t/smoke.check"
+          # The driver loaded the pinned library: it extracted nothing to its noexec directory.
+          test -f "$t/smoke.extracted"
+          test ! -s "$t/smoke.extracted"
+          # A wrong expected count fails the same run (D29).
+          status=0
+          node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/smoke.out" --status 0 \
+            --expect "$((want + 1))" > "$t/count.check" || status=$?
+          cat "$t/count.check"
+          test "$status" = 1
+          grep -qxF "JAVA-test-run expected $((want + 1)) test(s) (tools/verify/expected-tests.json, D29), found $want" "$t/count.check"
+          git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$t/status.txt"
+          if [ -s "$t/status.txt" ]; then cat "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
+
+      # Negative controls (ADR 0009, "Test runs"): each fixture of tools/verify/fixtures/java-tests compiled (no -Werror:
+      # NativeTest calls a restricted method by design) and run the same way must fail the run check with its own
+      # message; the class check refuses the skip, the assumption and the native load first. NetworkTest passes with lo
+      # up, so its failure is the missing network; the smoke test without the pinned library fails its driver test.
+      - name: The Java test run refuses a failing, skipped, aborted, networked or native test (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          t=/dev/shm/java-tests
+          fixtures="$GITHUB_WORKSPACE/tools/verify/fixtures/java-tests"
+          junit=/dev/shm/java-lib/junit-platform-console-standalone-6.1.3.jar
+          source "$t/junit.sh"
+          mkdir -m 755 "$t/fx" "$t/fx-all"
+          cd "$t/cwd"
+          for name in FailingTest SkippedTest AssumedTest NetworkTest NativeTest; do
+            mkdir -m 755 "$t/fx/$name"
+            env -i PATH=/usr/bin:/bin HOME="$t/home" TMPDIR="$t/home" "$jdk/bin/javac" \
+              -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData --release 25 -proc:none -implicit:none \
+              -classpath "$(cat "$t/main.cp"):$junit" --processor-path "$t/empty" -encoding UTF-8 -Xlint:all \
+              -d "$t/fx/$name" "$fixtures/library/$name.java"
+            cp -R "$t/fx/$name/." "$t/fx-all/"
+          done
+          chmod -R a+rX "$t/fx"
+          cd "$GITHUB_WORKSPACE"
+          status=0
+          node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
+            --classes "$t/fx-all" --work "$t/cwd" > "$t/fx-classes.out" || status=$?
+          cat "$t/fx-classes.out"
+          diff "$fixtures/expected.txt" "$t/fx-classes.out"
+          test "$status" = 1
+          refused() { # <name> <expected tests> <the JAVA-test-run line the check must print>
+            local status=0
+            node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/$1.out" \
+              --status "$(cat "$t/$1.status")" --expect "$2" > "$t/$1.check" || status=$?
+            cat "$t/$1.check"
+            if [ "$status" != 1 ] || ! grep -qxF -- "JAVA-test-run $3" "$t/$1.check"; then
+              echo "::error::$1: expected the run check to fail with \"$3\"; got exit $status"
+              exit 1
+            fi
+          }
+          junit failing "$t/fx/FailingTest" /dev/shm/java-lib/native none
+          refused failing 1 '1 test(s) failed'
+          junit skipped "$t/fx/SkippedTest" /dev/shm/java-lib/native none
+          refused skipped 1 '1 test(s) skipped: @Disabled or a condition is refused (D27)'
+          junit assumed "$t/fx/AssumedTest" /dev/shm/java-lib/native none
+          refused assumed 1 '1 test(s) aborted: an assumption or an abort is refused (D27)'
+          junit network "$t/fx/NetworkTest" /dev/shm/java-lib/native none
+          refused network 1 '1 test(s) failed'
+          grep -qE '=> java\.net\.[A-Za-z]+Exception' "$t/network.out"
+          # The positive control: with lo up, the same test connects and the run passes.
+          junit loopback "$t/fx/NetworkTest" /dev/shm/java-lib/native lo
+          node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/loopback.out" \
+            --status "$(cat "$t/loopback.status")" --expect 1 | tee "$t/loopback.check"
+          grep -qxF 'java tests: 1 passed' "$t/loopback.check"
+          junit native "$t/fx/NativeTest" /dev/shm/java-lib/native none
+          refused native 1 '1 test(s) failed'
+          grep -qF '=> java.lang.IllegalCallerException' "$t/native.out"
+          # The smoke test with no library at the pinned path: the driver cannot load one (its extraction directory is
+          # noexec), so exactly its driver test fails.
+          junit nolib "$t/out/test" "$t/empty-native" none
+          refused nolib 2 '1 test(s) failed'
+          sed -n '/^Failures (1):$/,/^Test run finished/p' "$t/nolib.out" > "$t/nolib.failures"
+          grep -qF ':thePinnedSqliteJdbcOpensAnInMemoryDatabase()' "$t/nolib.failures"
+          git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$t/status.txt"
+          if [ -s "$t/status.txt" ]; then cat "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
 
   project-brain:
     runs-on: ubuntu-24.04
