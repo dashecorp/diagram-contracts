@@ -675,11 +675,11 @@ condition stands.
   CI). The run's `HOME`, `TMPDIR`, `java.io.tmpdir` and `org.sqlite.tmpdir` are one `noexec,nosuid,nodev` tmpfs mounted
   in that namespace, and `/tmp` and `/var/tmp` get their own (condition 7.2.3). `/dev/shm` is remounted `noexec` in
   the namespace after the run's tree and the pinned library are bind-mounted to themselves, so they keep exec; a file
-  `nobody` writes there runs before the remount and not after it. Every other directory `nobody` can write, and
-  every executable file it can write, on a mount that allows exec (listed by `nobody` before any test code runs,
-  `/proc` and `/sys` aside) gets a `noexec` tmpfs (a file, `/dev/null`) over it, and the smoke run lists them again
-  and requires none. Files are read out of the namespace as `nobody`, never by root through a path `nobody` controls.
-  `--finalization=disabled` is added (ADR 0009). The JDK, the jars and the library are
+  `nobody` writes there runs before the remount and fails with `EACCES` after it. Other world-writable directories of
+  the runner image are not covered: a whole-disk `find` as `nobody` to list them ran past the job's time limit, so it
+  was dropped (a follow-up). Files are read out of the namespace as `nobody`, never by root through a path `nobody`
+  controls. The namespace script is bounded (`timeout`, 300 s; the JUnit run itself 180 s). `--finalization=disabled`
+  is added (ADR 0009). The JDK, the jars and the library are
   read-only copies outside the checkout that the `nobody` account can read.
 - **The result check.** `tools/verify/java-tests.ts` reads the console's own summary (the last one in its output, with
   `--details tree`; no `--reports-dir`, condition 7.1.2) and requires exit 0 and found = started = successful = the
