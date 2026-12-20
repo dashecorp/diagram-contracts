@@ -452,13 +452,15 @@ jobs:
           show() { local k f; k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "::stop-commands::$k"; for f in "$@"; do cat -- "$f"; if [ -n "$(tail -c 1 -- "$f")" ]; then echo; fi; done; echo "::$k::"; }
           t=/dev/shm/java-tests
           cat > "$t/junit.sh" <<'EOF'
-          # junit <name> <test classes> <native library directory> <none|lo>: stdout to $t/<name>.out, JUnit's exit status
-          # to $t/<name>.status, the JVM's library loads (-Xlog:os, os::dll_load in JDK 25) to $t/<name>.os.
+          # junit <name> <test classes> <native library directory> <none|lo> [<flow log directory>]: stdout to $t/<name>.out,
+          # JUnit's exit status to $t/<name>.status, the JVM's library loads (-Xlog:os, os::dll_load in JDK 25) to
+          # $t/<name>.os. With a flow log directory (G5), each flow named in $t/flows.names is copied out of the namespace's
+          # /tmp into <dir>/java before the namespace ends; a missing, linked, non-regular or oversized log exits 98.
           junit() {
             local status=0
             # The whole namespace script is bounded too (300 s, well under the job limit), so no hang can eat the job.
             sudo timeout -k 10 300 unshare --net --mount bash -ceu '
-              t=$1 name=$2 tests=$3 native=$4 net=$5 lib=/dev/shm/java-lib
+              t=$1 name=$2 tests=$3 native=$4 net=$5 flows=$6 lib=/dev/shm/java-lib
               if [ "$net" = lo ]; then ip link set lo up; fi
               # The places nobody can write by default are noexec in this namespace (review of dc#380, P3-A): /dev/shm,
               # /tmp, /var/tmp and the directory of the run. /dev/shm is remounted noexec after the run tree and the pinned
@@ -516,17 +518,49 @@ jobs:
               runuser -u nobody -- test -f "$run/os.log"
               runuser -u nobody -- test ! -L "$run/os.log"
               runuser -u nobody -- timeout 10 cat "$run/os.log" > "$t/$name.os"
+              # G5 (D104): main writes the pilot flow logs to /tmp/library-flow-logs/java, inside this namespace, as nobody.
+              # Only the expected names are copied, each read as nobody (so a link or a path nobody controls reaches
+              # nothing nobody could not read), checked a regular file that is no link, read with a time limit and at
+              # most one byte over the cap, into a new root-owned directory; one byte over the cap fails, as does a
+              # missing log. The cap is MAX_LOG_BYTES in tools/verify/engine/flows.ts, which bounds its own read too.
+              if [ "$flows" != - ]; then
+                cap=1048576
+                mkdir -m 755 "$flows"
+                mkdir -m 755 "$flows/java"
+                for flow in $(cat "$t/flows.names"); do
+                  src="/tmp/library-flow-logs/java/$flow.jsonl" dst="$flows/java/$flow.jsonl"
+                  if ! runuser -u nobody -- test -f "$src" || runuser -u nobody -- test -L "$src"; then
+                    echo "::error::$name: no regular flow log $flow.jsonl (G5)"; exit 98
+                  fi
+                  runuser -u nobody -- timeout 10 head -c "$((cap + 1))" -- "$src" > "$dst" || {
+                    echo "::error::$name: the flow log $flow.jsonl could not be read (G5)"; exit 98; }
+                  if [ "$(stat -c %s -- "$dst")" -gt "$cap" ]; then
+                    echo "::error::$name: the flow log $flow.jsonl is larger than $cap bytes (G5)"; exit 98
+                  fi
+                done
+              fi
               exit "$status"
-            ' -- "$t" "$1" "$2" "$3" "$4" || status=$?
+            ' -- "$t" "$1" "$2" "$3" "$4" "${5:--}" || status=$?
             echo "$status" > "$t/$1.status"
             if [ "$status" = 124 ]; then echo "::error::junit $1: the run or its namespace script timed out"; fi
             if [ "$status" = 96 ]; then echo "::error::junit $1: /dev/shm was not executable before the remount"; fi
             if [ "$status" = 97 ]; then echo "::error::junit $1: the /dev/shm noexec control failed"; fi
+            if [ "$status" = 98 ]; then echo "::error::junit $1: a pilot flow log could not be copied out (G5)"; fi
             show "$t/$1.out" "$t/$1.err"
           }
           EOF
           source "$t/junit.sh"
-          junit smoke "$t/out/test" /dev/shm/java-lib/native none
+          # G5: the pilot flows the diagrams name (pilot: yes), read from the checkout before any test runs. Each is a
+          # plain flow name, so it is safe in a path.
+          node --disallow-code-generation-from-strings --input-type=module -e '
+            import { loadFlows } from "./tools/verify/flows.ts"
+            import { loadReviewedLibraryConfig } from "./tools/verify/repository-build-target.ts"
+            const { roots } = loadReviewedLibraryConfig(process.cwd())
+            for (const { contract, pilot } of loadFlows(roots.contracts)) if (pilot) console.log(contract.flow)
+          ' > "$t/flows.names"
+          test -s "$t/flows.names"
+          if grep -vxE '[a-z][a-z0-9-]*' "$t/flows.names"; then echo "::error::a pilot flow name is not a plain name"; exit 1; fi
+          junit smoke "$t/out/test" /dev/shm/java-lib/native none "$RUNNER_TEMP/java-flow-logs"
           node --disallow-code-generation-from-strings tools/verify/java-tests.ts --output "$t/smoke.out" \
             --status "$(cat "$t/smoke.status")" > "$t/smoke.check" || { show "$t/smoke.check"; exit 1; }
           show "$t/smoke.check"
@@ -617,6 +651,28 @@ jobs:
           grep -qE '^shared library load of /dev/shm/java-tests/run-nolib/extract/sqlite-3\.54\.1\.0-[0-9a-f-]+-libsqlitejdbc\.so failed, .*failed to map segment' "$t/nolib.os"
           git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain > "$t/status.txt"
           if [ -s "$t/status.txt" ]; then show "$t/status.txt"; echo "::error::the checkout changed"; exit 1; fi
+
+      # G5 (D45, D104) compares the complete Java flow, from the HTTP request on, after every Java test run. The tests ran
+      # worker-written code, so first prove the checkout the comparer runs from is unchanged: git without any user or
+      # system config, HEAD still the commit CI checked out, no change and no untracked file. The logs are the copies the
+      # test run made out of its namespace; their text is app-written, so the comparer bounds each log's size and refuses
+      # control characters, and its output is printed with workflow commands stopped.
+      - name: Flows (G5)
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          git_clean() { /usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+          test "$(git_clean rev-parse HEAD)" = "${{ github.sha }}"
+          git_clean diff --exit-code
+          status="$(git_clean status --porcelain)"
+          test -z "$status"
+          # Workflow commands stay off while the comparer prints; on a failure the step ends with them off.
+          k=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::stop-commands::$k"
+          node --disallow-code-generation-from-strings tools/verify/flows.ts --logs "$RUNNER_TEMP/java-flow-logs" --app java=full
+          echo "::$k::"
 
   project-brain:
     runs-on: ubuntu-24.04
