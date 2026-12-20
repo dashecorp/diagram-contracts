@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "base": ["java/lang/Object", "java/lang/String", "java/lang/StringBuilder", "java/lang/CharSequence", "java/lang/Comparable", "java/lang/Iterable", "java/lang/AutoCloseable", "java/lang/Runnable", "java/lang/Record", "java/lang/Enum", "java/lang/Number", "java/lang/Integer", "java/lang/Long", "java/lang/Short", "java/lang/Byte", "java/lang/Double", "java/lang/Float", "java/lang/Boolean", "java/lang/Character", "java/lang/Math", "java/lang/Void", "java/lang/Throwable", "java/lang/Exception", "java/lang/RuntimeException", "java/lang/IllegalArgumentException", "java/lang/IllegalStateException", "java/lang/NullPointerException", "java/lang/UnsupportedOperationException", "java/lang/IndexOutOfBoundsException", "java/lang/ArithmeticException", "java/lang/ClassCastException", "java/lang/MatchException", "java/util/List", "java/util/ArrayList", "java/util/Map", "java/util/HashMap", "java/util/LinkedHashMap", "java/util/TreeMap", "java/util/Set", "java/util/HashSet", "java/util/LinkedHashSet", "java/util/TreeSet", "java/util/Collection", "java/util/Collections", "java/util/Iterator", "java/util/Optional", "java/util/OptionalInt", "java/util/OptionalLong", "java/util/Objects", "java/util/Comparator", "java/util/Deque", "java/util/ArrayDeque", "java/util/NoSuchElementException", "java/util/function/", "java/util/stream/", "java/time/Instant", "java/time/Duration", "java/time/LocalDate", "java/time/LocalDateTime", "java/time/Period", "java/time/ZoneOffset", "java/time/temporal/ChronoUnit"],
+  "layers": {
+    "domain": [],
+    "application": [],
+    "infrastructure": ["java/sql/Connection", "java/sql/PreparedStatement", "java/sql/ResultSet", "java/sql/SQLException", "java/sql/Statement", "java/sql/Types"],
+    "web": ["com/sun/net/httpserver/HttpExchange", "com/sun/net/httpserver/HttpHandler", "com/sun/net/httpserver/Headers"],
+    "face": [],
+    "commons": ["java/sql/Connection", "java/sql/PreparedStatement", "java/sql/ResultSet", "java/sql/SQLException", "java/sql/Statement", "java/sql/Types", "java/sql/DriverManager", "java/time/Clock"],
+    "main": ["com/sun/net/httpserver/HttpExchange", "com/sun/net/httpserver/HttpHandler", "com/sun/net/httpserver/Headers", "com/sun/net/httpserver/HttpServer", "java/time/Clock", "java/net/InetSocketAddress", "java/io/IOException", "java/io/UncheckedIOException", "java/nio/file/Files", "java/nio/file/Path", "java/nio/charset/StandardCharsets"]
+  }
+}

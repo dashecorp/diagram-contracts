@@ -27,5 +27,11 @@
       "sha256": "d7573f9136ef45e5359d81e99b2da23e8d14323a054b67791df3e91bcc553d3a"
     }
   ],
-  "tests": []
+  "tests": [],
+  "jdkModules": [
+    { "module": "commons", "requires": ["java.sql", "org.xerial.sqlitejdbc"] },
+    { "module": "catalogue", "requires": ["java.sql"] },
+    { "module": "lending", "requires": ["java.sql"] },
+    { "module": "main", "requires": ["jdk.httpserver"] }
+  ]
 }

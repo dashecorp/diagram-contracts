@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { checkClasses, classFiles, judgeClasses, parseJavap, refusals } from './engine/java-classes.ts'
+import { appRefusals, checkClasses, classFiles, judgeClasses, layerOf, parseJavap, refusals, sharedNames, validateJavaLayersPolicy } from './engine/java-classes.ts'
 
 const fixtures = path.join(import.meta.dirname, 'fixtures/java-classes')
 const sample = readFileSync(path.join(fixtures, 'Sample.javap.txt'), 'utf8')
@@ -62,7 +62,10 @@ test('ADR 0009: each refused member fails by owner and name; its neighbours pass
     // Review of dc#374, P1-1: async work through an interface or a subclass, and the timeout and executor members.
     'java/util/concurrent/CompletionStage.thenRunAsync Mine.supplyAsync java/util/concurrent/CompletableFuture.delayedExecutor',
     'java/util/concurrent/CompletableFuture.defaultExecutor java/util/concurrent/CompletableFuture.orTimeout Mine.completeOnTimeout',
-    'com/sun/net/httpserver/HttpServer.setExecutor A$1.defineClass'].join(' ').split(' ')
+    'com/sun/net/httpserver/HttpServer.setExecutor A$1.defineClass',
+    // dc#375: dc#374's leftovers.
+    'java/lang/System.getProperty java/lang/Integer.getInteger java/lang/Long.getLong java/lang/Boolean.getBoolean',
+    'java/lang/Class.getResource java/lang/Class.getResourceAsStream java/lang/Module.getResourceAsStream'].join(' ').split(' ')
   for (const member of refused) {
     // A member of a refused type (reflection, java.lang.invoke) also brings its owner's type finding.
     const owner = member.slice(0, member.indexOf('.'))
@@ -85,7 +88,8 @@ test('ADR 0009: each refused type fails, from a class entry, an array or a descr
     'java/lang/invoke/MethodHandle', 'java/lang/runtime/Carriers', 'java/util/concurrent/ForkJoinTask', 'java/util/concurrent/RecursiveTask',
     'java/util/concurrent/RecursiveAction', 'java/util/concurrent/CountedCompleter', 'java/util/concurrent/SubmissionPublisher',
     'java/util/concurrent/ConcurrentHashMap', 'java/util/stream/StreamSupport', 'java/nio/channels/AsynchronousSocketChannel',
-    'java/nio/channels/AsynchronousFileChannel', 'java/nio/channels/AsynchronousChannelGroup']
+    'java/nio/channels/AsynchronousFileChannel', 'java/nio/channels/AsynchronousChannelGroup', 'java/lang/ThreadGroup', 'java/lang/ProcessHandle',
+    'java/lang/ProcessHandle$Info', 'java/io/ObjectInputStream', 'java/io/ObjectOutputStream']
   for (const type of refused) {
     assert.deepEqual(found(pool([], [type])), ['JAVA-type ' + type], type)
     assert.deepEqual(found(pool([], ['[L' + type + ';'])), ['JAVA-type ' + type], type)
@@ -93,7 +97,7 @@ test('ADR 0009: each refused type fails, from a class entry, an array or a descr
   }
   for (const type of ['java/lang/ThreadLocal', 'java/lang/String', 'java/util/concurrent/CompletionStage', 'java/util/concurrent/CompletableFuture',
     'java/util/HashMap', 'java/util/stream/Stream', 'java/util/concurrent/Executor', 'java/lang/invoke/MethodHandles$Lookup', 'java/lang/Process',
-    'java/nio/channels/SocketChannel', 'java/nio/channels/FileChannel']) {
+    'java/nio/channels/SocketChannel', 'java/nio/channels/FileChannel', 'java/nio/channels/AsynchronousCloseException']) {
     assert.deepEqual(found(pool([], [type])), [], type)
   }
   // A member's own descriptor and generic signature, outside the pool, are read too.
@@ -164,4 +168,25 @@ test('ADR 0009: classes are judged in javap order by their real path; a grant li
     rmSync(path.join(root, 'C.class'))
     assert.deepEqual(checkClasses('/usr/bin/false', root, root, NO_GRANTS).violations.map(v => v.rule), ['JAVA-javap'])
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('ADR 0009: each class may name only its layer\'s JDK types, from its module packages; main and test share no type name', () => {
+  const layers = validateJavaLayersPolicy(JSON.parse(readFileSync(path.join(import.meta.dirname, 'config/java-layers.json'), 'utf8')))
+  const app = { root: 'library', modules: ['main', 'commons', 'catalogue', 'lending'], kernel: 'commons', composition: 'main', layers }
+  assert.deepEqual(['library/lending/patron/domain/P', 'library/catalogue/infrastructure/Rows', 'library/lending/patron/Patrons',
+    'library/main/Main', 'library/commons/Bus', 'library/other/X', 'outside/Y', 'library/Z'].map(type => layerOf(type, app)),
+  ['domain', 'infrastructure', 'face', 'main', 'commons', null, null, null])
+  const names = (file: string, text: string) => parseJavap(text).flatMap(facts => appRefusals(file, facts, app).map(r => `${r.rule} ${r.name}`))
+  const types = pool(['java/util/List.of:()Ljava/util/List;'], ['java/sql/Connection', 'java/util/Map$Entry', 'library/lending/patron/domain/Q'], ['Ljava/lang/Deprecated;'])
+  assert.deepEqual(names('library.lending/library/lending/patron/domain/P.class', types),
+    ['JAVA-layer-jdk java/lang/Deprecated (domain)', 'JAVA-layer-jdk java/sql/Connection (domain)'])
+  // Negative controls: infrastructure is granted java.sql; the annotation is an annotation-only type, seen only through
+  // its descriptor; a module-info and the app's own types are never judged by layer.
+  assert.deepEqual(names('library/lending/patron/infrastructure/R.class', types), ['JAVA-layer-jdk java/lang/Deprecated (infrastructure)'])
+  assert.deepEqual(names('library/lending/patron/infrastructure/R.class', types.replace('Ljava/lang/Deprecated;', 'Ljava/lang/String;')), [])
+  assert.deepEqual(names('library.commons/module-info.class', types), [])
+  assert.deepEqual(names('outside/Y.class', types), ['JAVA-class-root outside/Y'])
+  assert.deepEqual(sharedNames(['library.lending/library/lending/A.class', 'library.lending/library/lending/B.class', 'library.lending/module-info.class'],
+    ['library/lending/A.class', 'module-info.class']).map(v => `${v.file} ${v.name}`), ['library.lending/library/lending/A.class library/lending/A'])
+  assert.deepEqual(sharedNames(['library/lending/B.class'], ['library/lending/A.class']), [])
 })

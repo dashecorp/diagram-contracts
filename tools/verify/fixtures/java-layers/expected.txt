@@ -1,0 +1,6 @@
+JAVA library/lending/patron/domain/Patron.class: JAVA-class-name library/lending/patron/domain/Patron
+JAVA library/lending/patron/domain/Patron.class: JAVA-layer-jdk java/lang/Deprecated (domain)
+JAVA library/lending/patron/domain/Patron.class: JAVA-layer-jdk java/sql/Connection (domain)
+JAVA library/lending/patron/web/PatronRoutes.class: JAVA-layer-jdk java/nio/channels/AsynchronousCloseException (web)
+JAVA outside/Stray.class: JAVA-class-root outside/Stray
+java classes: 5 violation(s) in 4 class file(s)

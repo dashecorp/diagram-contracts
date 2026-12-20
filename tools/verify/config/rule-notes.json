@@ -348,7 +348,7 @@
     },
     {
       "id": "JAVA-module",
-      "summary": "A module-info.java holds only module, plain requires and exports (plain or qualified to a module with an edge to it), in plain ASCII with no comment; its requires are exactly the modules diagram's edges from its module",
+      "summary": "A module-info.java holds only module, plain requires and exports (plain or qualified to a module with an edge to it), in plain ASCII with no comment; its requires are exactly the modules diagram's edges from its module, plus the JDK and library modules granted to it in tools/verify/config/java-build.json (java.sql, jdk.httpserver, org.xerial.sqlitejdbc)",
       "motivatedBy": "ADR 0009; modules.md contract"
     },
     {
@@ -380,6 +380,21 @@
       "id": "JAVA-type",
       "summary": "A compiled Java class names none of ADR 0009's refused types: Thread, class loaders, ProcessBuilder, ServiceLoader, Timer, Cleaner, executors, ForkJoinPool, ForkJoinTask and its subclasses, SubmissionPublisher, ConcurrentHashMap, StreamSupport, the java.nio.channels Asynchronous* channels, java.lang.reflect, java.lang.foreign, sun.misc, jdk.internal, and java.lang.invoke and java.lang.runtime beyond the bootstrap types (MethodHandles and MethodHandles.Lookup are allowed as types; every member of them is still refused)",
       "motivatedBy": "ADR 0009 (Gates on compiled classes, Threads); java-toolchain-review.md 2.5.4"
+    },
+    {
+      "id": "JAVA-layer-jdk",
+      "summary": "A compiled Java class names only the JDK types its layer is granted in tools/verify/config/java-layers.json (Class entries, descriptors, signatures and annotation types): every layer gets a java.lang list (no System, Thread, Class or Runtime), java.util collections, Optional and Objects, java.util.function and java.util.stream, and java.time values; infrastructure and commons add java.sql (commons also DriverManager and Clock); web adds the HttpExchange, HttpHandler and Headers types; the composition root adds HttpServer, Clock, the flow log's file types and InetSocketAddress",
+      "motivatedBy": "ADR 0009 (Names: the per-layer JDK allow-lists, the twin of CS-builtin)"
+    },
+    {
+      "id": "JAVA-class-root",
+      "summary": "Every main class of the Java app sits in a package of one of its modules, library.<module> and below, so no stub of a JDK or library type can be compiled in",
+      "motivatedBy": "ADR 0009 (Classes)"
+    },
+    {
+      "id": "JAVA-class-name",
+      "summary": "No type name is in both the Java main and test outputs, so no test class can stand in for a main class",
+      "motivatedBy": "ADR 0009 (Classes)"
     },
     {
       "id": "DOCS-frontmatter",

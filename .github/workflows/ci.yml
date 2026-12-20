@@ -245,7 +245,7 @@ jobs:
           jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
           work=/dev/shm/java-classes
           java_root="$GITHUB_WORKSPACE/apps/java"
-          mkdir "$work" "$work/empty" "$work/cwd" "$work/home" "$work/app"
+          mkdir "$work" "$work/empty" "$work/cwd" "$work/home" "$work/app" "$work/no-tests"
           sed "s#^#$java_root/#" "$java_root/javac-sources.txt" > "$work/sources.args"
           cd "$work/cwd"
           env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javac" \
@@ -260,7 +260,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           status=0
           node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
-            --classes "$work/app" --work "$work/cwd" > "$work/app.out" || status=$?
+            --classes "$work/app" --test-classes "$work/no-tests" --work "$work/cwd" > "$work/app.out" || status=$?
           cat "$work/app.out"
           if ! printf 'java classes: 0 violation(s) in %s class file(s)\n' "$count" | diff - "$work/app.out"; then
             # Bounded diagnostic: the first 150 lines of real javap output for each class, so the log shows the text.
@@ -276,7 +276,7 @@ jobs:
           test "$status" = 0
 
       # Negative controls: each fixture compiled with the same flags (no -Werror: some warn by design) must give exactly
-      # its expected findings and exit 1; Clean must give none and exit 0; 67 findings in all, so no run passes empty.
+      # its expected findings and exit 1; Clean must give none and exit 0; 78 findings in all, so no run passes empty.
       - name: The class check refuses each listed member and type, and passes a clean class (ADR 0009)
         run: |
           set -euo pipefail
@@ -313,7 +313,7 @@ jobs:
             test "$status" = "$want"
             total=$((total + $(grep -c '^JAVA ' "$work/$name.out" || true)))
           done
-          test "$total" = 67
+          test "$total" = 78
           # The hand-written javap sample the local tests read has the facts of real javap output for its source.
           node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" \
             --classes "$work/classes-Sample" --work "$work/cwd" --facts > "$work/sample-real.facts"
@@ -321,6 +321,33 @@ jobs:
             --javap-text "$fixtures/Sample.javap.txt" --facts > "$work/sample-text.facts"
           test -s "$work/sample-text.facts"
           diff "$work/sample-text.facts" "$work/sample-real.facts"
+
+      # ADR 0009, "Names" and "Classes" (class checks 2/2): a main tree with one class per case and a test tree. Domain
+      # names java.sql and an annotation-only JDK type, web names a type no layer is granted, infrastructure passes,
+      # a class sits outside the app's package root, and a test class shares a main class's name: exactly 5 findings.
+      - name: The layer allow-lists and the main and test names refuse their fixtures (ADR 0009)
+        run: |
+          set -euo pipefail
+          jdk="$RUNNER_TEMP/temurin/distribution/jdk-25.0.5.1+2"
+          work=/dev/shm/java-classes
+          layers="$GITHUB_WORKSPACE/tools/verify/fixtures/java-layers"
+          mkdir "$work/layers-main" "$work/layers-test"
+          cd "$work/cwd"
+          for tree in main test; do
+            find "$layers/$tree" -name '*.java' | sort > "$work/layers-$tree.args"
+            env -i PATH=/usr/bin:/bin HOME="$work/home" TMPDIR="$work/home" "$jdk/bin/javac" \
+              -J-XX:+DisableAttachMechanism -J-XX:-UsePerfData --release 25 -proc:none -implicit:none \
+              -classpath "$work/empty" --processor-path "$work/empty" -encoding UTF-8 -Xlint:all \
+              -d "$work/layers-$tree" "@$work/layers-$tree.args"
+          done
+          cd "$GITHUB_WORKSPACE"
+          status=0
+          node --disallow-code-generation-from-strings tools/verify/java-classes.ts --javap "$jdk/bin/javap" --classes "$work/layers-main" \
+            --test-classes "$work/layers-test" --work "$work/cwd" > "$work/layers.out" || status=$?
+          cat "$work/layers.out"
+          diff "$layers/expected.txt" "$work/layers.out"
+          test "$status" = 1
+          test "$(grep -c '^JAVA ' "$work/layers.out")" = 5
 
   project-brain:
     runs-on: ubuntu-24.04
