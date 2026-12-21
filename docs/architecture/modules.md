@@ -63,3 +63,5 @@ component.** Where it needs something, it declares a port and the other componen
 
 `patronprofile` queries `dailysheet` through its query API; in the original it reads the sheet
 tables directly. The original's structure would fail G1 on all three points.
+
+What each module offers through its `index.ts` (operations, queries, events, ports, and the names the Java app uses) is in [module faces](faces.md).
