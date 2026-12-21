@@ -4,7 +4,7 @@ kind: contract
 status: current
 owner: lead
 describes: [apps/node/src/main.ts, apps/node/src/commons/index.ts, apps/node/src/catalogue/index.ts, apps/node/src/lending/index.ts, apps/node/src/lending/patron/index.ts, apps/node/src/lending/book/index.ts, apps/node/src/lending/dailysheet/index.ts, apps/node/src/lending/patronprofile/index.ts, apps/dotnet/src/Library/Library.csproj, apps/dotnet/src/Library.Commons/Library.Commons.csproj, apps/dotnet/src/Library.Catalogue/Library.Catalogue.csproj, apps/dotnet/src/Library.Lending/Library.Lending.csproj]
-updated: reviewed 2026-11-26
+updated: reviewed 2026-12-21
 ---
 
 # Modules and components

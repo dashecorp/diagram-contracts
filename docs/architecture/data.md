@@ -4,7 +4,7 @@ kind: contract
 status: current
 owner: lead
 describes: [apps/node/src/commons/tables.ts, apps/node/src/catalogue/database.ts, apps/node/src/lending/database.ts, apps/node/src/catalogue/infrastructure, apps/node/src/lending/patron/infrastructure, apps/node/src/lending/book/infrastructure, apps/node/src/lending/dailysheet/infrastructure, apps/dotnet/src/Library.Commons/Tables.cs, apps/dotnet/src/Library.Catalogue/CatalogueDatabase.cs, apps/dotnet/src/Library.Lending/LendingDatabase.cs, apps/dotnet/src/Library.Catalogue/Infrastructure, apps/dotnet/src/Library.Lending/Patron/Infrastructure, apps/dotnet/src/Library.Lending/Book/Infrastructure, apps/dotnet/src/Library.Lending/DailySheet/Infrastructure]
-updated: reviewed 2026-11-26
+updated: reviewed 2026-12-21
 ---
 
 # Data ownership

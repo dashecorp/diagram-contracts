@@ -4,7 +4,7 @@ kind: contract
 status: current
 owner: lead
 describes: [apps/node/src/catalogue/module.ts, apps/node/src/lending/module.ts, apps/dotnet/src/Library.Catalogue/CatalogueModule.cs, apps/dotnet/src/Library.Lending/LendingModule.cs, tools/verify/config/library.json]
-updated: reviewed 2026-11-26
+updated: reviewed 2026-12-21
 ---
 
 # Event flow
