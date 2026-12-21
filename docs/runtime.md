@@ -117,6 +117,15 @@ order, with the members of each object type; it is generated from the face and i
   module whose ports are incomplete (`missing port: <port> (<module>)`). <!-- verified-by: apps/node/test/commons/bus.test.ts > seal rejects the same registration twice --> <!-- verified-by: apps/node/test/commons/bus.test.ts > seal rejects a handler for an unknown module --> <!-- verified-by: apps/node/test/commons/bus.test.ts > seal reports every missing port -->
 - `subscribe` after `seal()` throws. Nothing dispatches before `seal()` has passed: `handlersFor`, `moduleNames` and
   `ports` throw until then, and `createDispatcher` refuses an unsealed bus and marks nothing sent. <!-- verified-by: apps/node/test/commons/bus.test.ts > subscribe after seal throws --> <!-- verified-by: apps/node/test/commons/bus.test.ts > handlersFor, moduleNames and ports throw before seal --> <!-- verified-by: apps/node/test/commons/bus.test.ts > createDispatcher refuses an unsealed bus and marks nothing sent -->
+- A `seal()` that throws leaves the bus unsealed, so a later `subscribe` and a second `seal()` can still succeed. The
+  bus copies the module map it is given, so a module added to the caller's map afterwards is not part of the bus. <!-- verified-by: apps/node/test/commons/bus.test.ts > a seal() that throws leaves the bus unsealed --> <!-- verified-by: apps/node/test/commons/bus.test.ts > a module added to the caller map after createBus is not seen -->
+- **Reading event fields.** `eventField` reads a payload field that must be text and runs the given parser on that
+  text. A field that is missing, is not text, or is text the parser refuses is a `MalformedEvent` that names the
+  field; it is never read as empty or skipped. <!-- verified-by: apps/node/test/commons/event.test.ts > eventField returns the parsed value of a good field --> <!-- verified-by: apps/node/test/commons/event.test.ts > eventField throws MalformedEvent naming a missing field --> <!-- verified-by: apps/node/test/commons/event.test.ts > eventField throws MalformedEvent naming a non-string field --> <!-- verified-by: apps/node/test/commons/event.test.ts > eventField throws MalformedEvent naming a field whose parse fails -->
+- `nullableIntegerField` returns null for a null field and the number for a whole number. A field that is missing, is
+  text, or is a fractional number is a `MalformedEvent` naming the field: a missing field is malformed, not null. <!-- verified-by: apps/node/test/commons/event.test.ts > nullableIntegerField accepts null and safe integers, rejects anything else -->
+- `trimmedNonEmpty` trims the surrounding whitespace of a text and refuses a text that is empty after trimming, so the
+  ids built with it (`bookId`, `libraryBranchId`) are stored trimmed and a whitespace-only id is refused. <!-- verified-by: apps/node/test/lending/book.test.ts > Q7: libraryBranchIdOf and bookIdOf trim and reject whitespace-only input -->
 - **Publisher identity.** `publisherFor(module, component)` returns `publish(event)`, which throws `PublisherError`
   unless the module's manifest lists `event.type` under that component's `publishes`. Otherwise it appends the event
   and its publisher to that module's outbox, inside the caller's transaction. Module and component names are looked
@@ -136,7 +145,8 @@ order, with the members of each object type; it is generated from the face and i
   `aggregateId`) for the rest of the pass, so no event overtakes an earlier one from the same aggregate; other
   aggregates carry on. A dead letter keeps the aggregate held in later passes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a row waiting for a retry holds later rows of its aggregate only --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 - **A failing store ends the pass.** An error from the outbox's own bookkeeping (`failed`, `markSent`) ends the pass,
-  as a crash would, and the next pass starts again from the receipts. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt -->
+  as a crash would, and reaches the caller of `dispatchOnce()` as it was thrown. The next pass starts again from the
+  receipts. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a crash in failed() between handlers reruns only the handler without a receipt -->
 
 ### The stores, held to one contract
 
@@ -146,10 +156,22 @@ cites the SQLite lending store's run of it and a memory store's. <!-- verified-b
 - `due()` returns the unsent rows in append order. It skips a sent row, a dead-lettered row, every row of a held
   aggregate, and a row waiting for its next attempt together with the later rows of its aggregate. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: append order is due() order --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a sent row --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a dead-lettered row --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips every row of a held aggregate --> <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a backoff row and the later rows of its aggregate --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: due() skips a backoff row and the later rows of its aggregate -->
 - An unknown `eventId` throws in `markSent`, `failed` and `deadLetter`. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: unknown eventIds throw in markSent, failed and deadLetter --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: unknown eventIds throw in markSent, failed and deadLetter -->
+- A row is due again at exactly the next attempt time that `failed()` was given, not after it. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: a row is due again at exactly nextAttemptAt --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: a row is due again at exactly nextAttemptAt -->
+- A row's `attempts` has one entry for each handler that has failed, holding that handler's latest attempt number, and
+  none for a handler that never failed. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: failed() attempts appear in the due row's attempts --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryOutbox: failed() attempts appear in the due row's attempts --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt -->
+- `deadLetter` records the attempt number it is given for that handler, as `failed` does. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 - A second `record` of the same `(eventId, handlerId)` throws `DuplicateReceiptError` and keeps the receipt; the
   SQLite store maps its primary-key error to it. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending receipts: a second record of the same pair throws DuplicateReceiptError --> <!-- verified-by: apps/node/test/support/port-contracts.ts > MemoryReceiptStore: a second record of the same pair throws DuplicateReceiptError -->
 - A transaction is not reentrant: calling it while it runs throws `NestedTransactionError`, and the outer
   transaction still commits. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending transaction: a nested call throws NestedTransactionError and the outer commits --> <!-- verified-by: apps/node/test/support/port-contracts.ts > memory transaction: a nested call throws NestedTransactionError and the outer commits -->
+
+### Draining the outbox
+
+An app's `drain` repeats dispatch passes until a pass runs no handler. It gives up with an error when the last of its
+allowed passes (100 in both apps) still ran a handler, because a delivery loop that never settles is a bug to report.
+When the passes have settled it reads every outbox's due rows at the largest time, and a row still due fails the
+drain, naming its event type and id. A dead-lettered row is not reported, because it holds its aggregate and is
+therefore not due. <!-- verified-by: apps/node/test/support/port-contracts.ts > SQLite lending outbox: due() skips a dead-lettered row --> <!-- verified-by: apps/node/test/main.test.ts > S-2: drain throws when deliveries never settle --> <!-- verified-by: apps/node/test/main.test.ts > S-2: drain throws naming an event that is still due --> <!-- verified-by: apps/node/test/main.test.ts > S-2: drain returns when nothing is due -->
 
 ### Who opens the transaction
 

@@ -113,6 +113,25 @@ The four policies run in this order, and the first rejection wins:
 The original README says "more than two" overdue checkouts. The code and its tests reject at two.
 We follow the code.
 
+Before the four policies, one more check runs: a patron who already holds the copy is rejected with "patron
+already holds this book" (step 0), so that reason wins over every policy. The patron's type is written `Regular` or
+`Researcher` exactly; anything else is refused. A copy's type is written `Circulating` or `Restricted` exactly. The
+[place-on-hold flow](../architecture/flows/place-on-hold.md#checks-and-reasons) lists every check in order.
+
+How a lending copy (Book) reacts to an event, in both apps. "Holder" is the patron the copy is on hold or checked out
+by; an event for another patron, or for a copy that is not in the state shown, changes nothing:
+
+| Event | Copy state now | Event's patron | Copy state after |
+|---|---|---|---|
+| Book placed on hold | Available | any | On hold by that patron |
+| Book placed on hold | On hold by another patron | not the holder | unchanged, and a duplicate hold is found |
+| Book placed on hold | On hold by the same patron, or checked out | any | unchanged |
+| Book hold canceled, Book hold expired | On hold | the holder | Available |
+| Book hold canceled, Book hold expired | any other state | any | unchanged |
+| Book checked out | On hold | the holder | Checked out by the holder |
+| Book returned | Checked out | the holder | Available |
+| Book returned | On hold, or checked out by another | any | unchanged (a return of an on-hold copy is ignored) |
+
 ## Process: duplicate hold
 
 ```mermaid

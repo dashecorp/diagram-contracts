@@ -49,3 +49,26 @@ role per module, and the database enforces it.
 Schemas today: each factory creates its tables with `CREATE TABLE IF NOT EXISTS`, and every test and
 demo session starts from an empty database, so there are no migrations yet. Plan step M1 adds them
 before P7 (D47, ADR 0006).
+
+## Daily sheet rows
+
+A sheet row is keyed by book and patron, in `dailysheet_holds` and in `dailysheet_checkouts`. Saving a hold or a
+checkout for a key that already has a row overwrites that row's branch and status (and a hold's end), so a new
+placement of the same copy by the same patron starts the row again. A query for the sheet's holds or checkouts lists
+rows ordered by book id, then patron id.
+
+A row's status changes in one direction only, and a change that does not match the row's current status leaves the
+row as it is:
+
+| Table | Event | Row status before | Row status after |
+|---|---|---|---|
+| holds | placed on hold | none, or any | Active |
+| holds | hold canceled | Active | Canceled |
+| holds | hold expired | Active | Expired |
+| holds | checked out | Active | CheckedOut |
+| checkouts | checked out | none, or any | CheckedOut |
+| checkouts | returned | CheckedOut or Overdue | Returned |
+| checkouts | overdue registered | CheckedOut | Overdue |
+
+So a canceled, expired or checked-out hold never becomes Active again except through a new placement, a returned
+checkout never becomes overdue, and registering a checkout overdue a second time leaves it Overdue.
