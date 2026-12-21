@@ -35,7 +35,8 @@ Both apps give a handler up to 5 attempts at an event: `MAXIMUM_DELIVERY_ATTEMPT
 `MaximumDeliveryAttempts` in `apps/dotnet/src/Library/Main.cs`, each passed to its dispatcher. After a handler's
 first, second, third and fourth failures its own next attempt is due 100, 200, 400 and 800 ms later, and a failure at
 attempt 5 dead-letters the event. These numbers are the only part of this page held for the C# port; every other
-statement is asserted by a Node test. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+statement is asserted by a Node test. The Java app gives the same 5 attempts with the same delays (D104, its tests
+written first); no Java constant exists yet. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 
 ## Commons: bus, outbox, dispatcher
 
