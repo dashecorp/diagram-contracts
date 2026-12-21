@@ -21,7 +21,10 @@ Conventions, the same in every module:
   input*, which names the field that failed (see [runtime](../runtime.md#rules-the-tests-pin-down)), or a *reason* in
   the words a caller sees. The words that are part of the contract are in the flow pages linked below; an internal
   error's text is not.
-- An id is text, trimmed, and not blank after trimming; a value type that holds one refuses a blank.
+- An id is text, trimmed, and not blank after trimming; a value type that holds one refuses a blank. Two values of
+  the same type with the same text are the same value, so results that hold them compare by their contents.
+- Patron type and copy type are written exactly (`Regular` or `Researcher`; `Circulating` or `Restricted`); any
+  other text is invalid input naming `patronType` or `bookType`.
 - Every command runs in one transaction of the owning module's database, together with the events it publishes
   ([event delivery](../runtime.md#event-delivery)).
 - A **test seam** is a face that exists so a test can read or arrange state without a socket or a file. It is marked
@@ -121,7 +124,8 @@ without a socket, and the flow recordings check the message sequence (D104 and D
 ## Java names
 
 The names the lead-written Java tests call (one JPMS module per row group, [ADR 0009](../adr/0009-java-gates.md)). A
-row here is only a name for a neutral row above; it adds no behaviour. Java types are `final` classes or records, and
+row here is only a name for a neutral row above; it adds no behaviour. Java types are `final` classes or records, a value type equals another with the same text, a payload's whole number
+is a `Long` (any other Java number type is an other value, refused as [events](events.md#envelope-rules) says), and
 a result is `Result<T, E>`.
 
 ### library.commons (package `library.commons`)
