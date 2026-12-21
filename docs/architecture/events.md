@@ -81,6 +81,10 @@ These rules hold in every app: the same event has the same envelope in Node and 
 - A payload value is text, a whole number within plus or minus 9007199254740991 (2^53 - 1), or null. Every payload
   field below has one of these types, and a field that is read must be present: a missing field is as malformed as
   a wrong one (see [reading event fields](../runtime.md#rules-the-tests-pin-down)).
+- Any other payload value (a fraction, a number beyond that range, a boolean, a list or an object) is refused when an
+  event is made or published, and an event keeps its own copy of its payload, so changing the map that was passed in
+  afterwards does not change the event. This is what keeps the events stored by every app identical. The C# and Java
+  apps enforce it; Node does not yet (#387).
 - A handler's id is its receipt key: a receipt is recorded per `(eventId, handlerId)` in the handler's own
   module (see [Event delivery](../runtime.md#event-delivery)).
 
