@@ -2,7 +2,7 @@ package library.tests.main;
 
 import java.util.function.IntSupplier;
 
-// Lead-owned test double for one dispatch pass (Node and C# CountingDispatcher): every pass reports the same number
+// Lead-owned test double for one dispatch pass: every pass reports the same number
 // of deliveries, and the passes are counted.
 final class CountedPass implements IntSupplier {
 

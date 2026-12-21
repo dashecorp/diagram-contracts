@@ -2,7 +2,7 @@ package library.tests.main;
 
 import java.util.function.LongSupplier;
 
-// Lead-owned test double: a clock that never moves (Node and C# FakeClock, which the flow tests use unmoved). The main
+// Lead-owned test double: a clock that never moves. The main
 // rig starts it at 1_000_000, as the catalogue-and-lending rig does.
 final class StillClock implements LongSupplier {
 

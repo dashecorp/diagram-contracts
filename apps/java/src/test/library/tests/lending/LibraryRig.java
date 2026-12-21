@@ -33,7 +33,7 @@ import library.lending.patron.PlaceOnHoldRejection;
 import org.junit.jupiter.api.Assertions;
 
 // Lead-owned test helper: catalogue and lending on ONE bus, each over its own in-memory database, sharing one clock
-// (starting at 1_000_000) and one ids supplier, as Node's openTestLibrary does. Both outboxes are wrapped in recording
+// (starting at 1_000_000) and one ids supplier. Both outboxes are wrapped in recording
 // outboxes over the real ones that write one shared log, and the pump delivers that log, so an event the catalogue
 // appends reaches lending's handlers. Lending is created before the bus is sealed (its handlers are checked by seal());
 // the catalogue is created after, as the catalogue tests do. Each test closes its rig with try-with-resources.

@@ -20,8 +20,7 @@ import library.main.LibraryDependencies;
 import library.main.LibraryMain;
 import org.junit.jupiter.api.Assertions;
 
-// Lead-owned test helper: the whole application as main wires it (Node openTestLibrary, C# LibraryFlowTest.
-// OpenTestLibrary): both modules in memory, a clock that stands still at 1_000_000, ids "id-1", "id-2", ... and a flow
+// Lead-owned test helper: the whole application as main wires it: both modules in memory, a clock that stands still at 1_000_000, ids "id-1", "id-2", ... and a flow
 // log directory the test chooses. The three pilot flow tests pass SHARED_FLOW_LOGS, the one directory CI compares with
 // the diagrams (J07-5, D45); every other test passes null (no directory) or a directory of its own, so no stray
 // recording reaches the compare step. Main writes the logs; no test reads, writes or deletes a file. Each test closes

@@ -5,8 +5,7 @@ import library.commons.OutboxEntry;
 import library.commons.OutboxRow;
 import library.commons.OutboxStore;
 
-// Lead-owned test double: an outbox whose due rows are fixed, whatever the time asked (Node fakeOutbox, C#
-// FixedOutbox). Drain only reads due(); the other calls must not matter.
+// Lead-owned test double: an outbox whose due rows are fixed, whatever the time asked. Drain only reads due(); the other calls must not matter.
 final class FixedDueOutbox implements OutboxStore {
 
     private final List<OutboxRow> rows;

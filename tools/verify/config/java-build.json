@@ -178,7 +178,7 @@
     },
     {
       "path": "src/test/library/tests/lending/LibraryRig.java",
-      "sha256": "326f7f39ada52f075bb54626bc0234e200f92de1e383704845e1d311aacef8b7"
+      "sha256": "61d592a90f22eee4303d68178f7bdd58c818f66425436014baf8f4d94b9bf5fc"
     },
     {
       "path": "src/test/library/tests/lending/MovableClock.java",
@@ -186,11 +186,11 @@
     },
     {
       "path": "src/test/library/tests/main/CountedPass.java",
-      "sha256": "b02c71a07c007330a17977e6378e8bc4b20b216be19bf61d7e8e8e326175e013"
+      "sha256": "3a68687a5cffb3037a37bc5b0151ba1e2c36b024d91c531647bdd3cecba60d19"
     },
     {
       "path": "src/test/library/tests/main/FixedDueOutbox.java",
-      "sha256": "bb07996b87b832424f4fd5aeda4bad5224679ff3ff0ce8822e449da9c9c88f60"
+      "sha256": "91e6049061d2bc1fe54c84d6c72b1167486bcb52ee98a5a40d63e4a2aee5445b"
     },
     {
       "path": "src/test/library/tests/main/MainDrainTest.java",
@@ -214,11 +214,11 @@
     },
     {
       "path": "src/test/library/tests/main/MainRig.java",
-      "sha256": "a008b77e2c49407cfc9e3d50c56ee4883105194e3c11eaa71ab8340a1ba3988e"
+      "sha256": "236fefedde18289c6655e871ce50d2ba6c2f7e7335db9cc084cfb779708ff56c"
     },
     {
       "path": "src/test/library/tests/main/NumberedIds.java",
-      "sha256": "dea0d865e9630e608968dc953fac7eece7af06f17488141121946539e296f3c9"
+      "sha256": "85e66162f38381603675dde2701f44bfd70383eb6c5ce51d9ee64cf9c429b9bd"
     },
     {
       "path": "src/test/library/tests/main/RecordedExchange.java",
@@ -226,7 +226,7 @@
     },
     {
       "path": "src/test/library/tests/main/StillClock.java",
-      "sha256": "78a5a07a9750d73989789ba0a718a595f165dd0aa9aa27ca67d1795d3511445a"
+      "sha256": "bac1871da5e3abb9c860a756712079997e7fd9a8eca3b1b763150210a9226f20"
     }
   ],
   "jdkModules": [
