@@ -37,7 +37,7 @@ How it is enforced, in two places:
 1. **One factory per module** opens its database and hands each owner a capability. Owners can run
    SQL only through a tagged template (`` sql`...` ``); the capability tokenises every statement at
    runtime and rejects `ATTACH`, unknown tables and tables of another owner.
-2. **G4, statically:** no `node:sqlite` import outside the factories, no `.exec(` or `.prepare(`
+2. **G4, statically:** no import of the platform's SQLite binding outside the factories, no `.exec(` or `.prepare(`
    outside them, and every tagged template is checked against this diagram. SQL G4 cannot analyse
    fails the gate.
 

@@ -25,9 +25,9 @@ flowchart LR
 |---|---|---|
 | `domain/` | Aggregates, value objects, events, policies; pure functions | none |
 | `application/` | Use cases, commands, the ports they need | none |
-| `infrastructure/` | Repositories, port implementations, handler wiring | `node:sqlite` via the module's database factory only |
-| `web/` | HTTP adapter (`patronprofile` only) | `node:http` |
-| `main.ts` (the composition root, no layer) | Wiring both modules; the G5 flow log writer | `node:fs` only (D46) |
+| `infrastructure/` | Repositories, port implementations, handler wiring | the platform's SQLite binding via the module's database factory only |
+| `web/` | HTTP adapter (`patronprofile` only) | the platform's HTTP server |
+| the application's composition root (no layer) | Wiring both modules; the G5 flow log writer | the platform's file API only (D46) |
 
 The original's equivalent ArchUnit test has three rules for a `ui` package that does not exist (its
 web package is `web`), so they check nothing (F9). G2 names the real folders.

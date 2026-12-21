@@ -15,8 +15,8 @@ round 3). The original does not change, so this page is not updated. The port's 
 Paths are relative to `src/main/java/io/pillopl/library/` (main), `src/test/groovy/io/pillopl/library/` (unit specs)
 and `src/integration-test/groovy/io/pillopl/library/` (integration tests, marked IT); the scenario table of the
 [Java reference](README.md) uses the same roots. Java packages map to port folders one to one
-(`lending/patron/model` → `apps/node/src/lending/patron/domain`); Vavr's `Either`/`Try` become `Result` unions;
-H2 becomes `node:sqlite`; Spock becomes `node:test`; ArchUnit becomes gates G1 and G2.
+(`lending/patron/model` → the patron's `domain` folder); Vavr's `Either`/`Try` become `Result` unions;
+H2 becomes the platform's SQLite binding; Spock becomes the platform's test runner; ArchUnit becomes gates G1 and G2.
 
 ## Findings
 

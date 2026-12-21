@@ -9,8 +9,8 @@ updated: reviewed 2026-11-26
 
 # Modules and components
 
-G1 compares these two diagrams with the resolved import graph of each app's `src/` (today `apps/node/src/`, ADR 0007). It fails on an import that
-is not an edge, on any import past a module's or component's `index.ts`, and on any cycle.
+G1 compares these two diagrams with the resolved import graph of each app's `src/` (ADR 0007). It fails on an import that
+is not an edge, on any import past a module's or component's entry point (the one file that publishes its face), and on any cycle.
 
 ## Level 1: modules
 
@@ -27,7 +27,7 @@ flowchart LR
 
 - `commons` is the shared kernel: event bus, outbox, `Version`, `AggregateRootIsStale`, `Result`,
   and the `LibraryBranchId` value type that both contexts use. It imports nothing.
-- `lending --> catalogue` reaches only Catalogue's published language in `catalogue/index.ts`:
+- `lending --> catalogue` reaches only Catalogue's published language at its entry point:
   `BookInstanceAddedToCatalogue`, `BookId` and `BookType`. Catalogue never imports Lending.
 
 ## Level 2: components inside lending
@@ -53,7 +53,7 @@ flowchart TB
   patronprofile --> commons
 ```
 
-`root` is `lending/index.ts`, the module's composition root. **`patron` depends on no other lending
+`root` is the lending module's entry point, the module's composition root. **`patron` depends on no other lending
 component.** Where it needs something, it declares a port and the other component implements it:
 
 | Port (declared in `patron`) | Implemented by | Replaces in the original |
@@ -64,4 +64,4 @@ component.** Where it needs something, it declares a port and the other componen
 `patronprofile` queries `dailysheet` through its query API; in the original it reads the sheet
 tables directly. The original's structure would fail G1 on all three points.
 
-What each module offers through its `index.ts` (operations, queries, events, ports, and the names the Java app uses) is in [module faces](faces.md).
+What each module offers through its entry point (operations, queries, events, ports, and the names the Java app uses) is in [module faces](faces.md).
