@@ -4,7 +4,7 @@ kind: contract
 status: draft
 owner: lead
 describes: [apps/node/src/commons/index.ts, apps/node/src/catalogue/index.ts, apps/node/src/lending/index.ts, apps/node/src/main.ts, apps/dotnet/src/Library.Catalogue/CatalogueModule.cs, apps/dotnet/src/Library.Lending/LendingModule.cs, apps/dotnet/src/Library/Main.cs]
-updated: by hand 2026-12-21 by Claude (the neutral faces and the Java names, #385)
+updated: reviewed 2026-12-21
 ---
 
 # Module faces
@@ -13,7 +13,7 @@ A module's **face** is the small set of operations, queries, events and ports th
 module uses it; [modules](modules.md) says who may import whom, and this page says what each module offers. The rows
 are **language-neutral**: the Node, C# and Java apps each map them to their own names, and the tests of every app
 check the same rows. Only the [Java names](#java-names) are listed here, because the Java tests are written before the
-Java code (D104, #353 step 3); the Node and C# names are in their `index.ts` and module files.
+Java code (D104, #353 step 3); the Node and C# names of the rows that are not test seams are in their `index.ts` and module files.
 
 Conventions, the same in every module:
 
@@ -26,6 +26,9 @@ Conventions, the same in every module:
   ([event delivery](../runtime.md#event-delivery)).
 - A **test seam** is a face that exists so a test can read or arrange state without a socket or a file. It is marked
   below, is not part of a use case, and no other module may use it.
+  The test seams are new with the Java tests (D107, D109): Node and C# do not have them on their faces today, and
+  their tests read the same state through the module's database or its internal repositories instead (`findBook`
+  and `instancesOf` by SQL, a copy's state through the book repository, overdue checkouts by inserting rows).
 - Every event a module publishes or handles, with its payload and handler ids, is in [events](events.md); this page
   does not repeat them.
 
