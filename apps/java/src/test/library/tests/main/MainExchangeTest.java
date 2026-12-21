@@ -9,14 +9,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// S23 (J07-3), the part Node tests on a real socket: LibraryApp.httpHandler() is the HttpHandler an HttpServer context
-// would use. It reads the request body, calls http(...), sends the status with sendResponseHeaders, sets Content-Type
-// to application/json when the body is not empty, and writes the body. Here it is called with a RecordedExchange over
-// in-memory streams, because the sandbox has no loopback; the listener itself is not tested.
+// S23 (docs/architecture/flows/place-on-hold.md#the-http-route), the part that needs an exchange: LibraryApp.httpHandler()
+// adapts the HTTP face to the JDK's HttpHandler (docs/architecture/faces.md#java-names). Here it is called with a
+// RecordedExchange over in-memory streams, because the sandbox has no loopback (D116); the listener itself is not tested.
 final class MainExchangeTest {
 
-    // Node lending/patronprofile.test.ts J07-3 (socket test, first request): the valid hold is answered 200 with an
-    // empty body.
+    // Doc: docs/architecture/flows/place-on-hold.md#the-http-route: 200 when the hold was placed, with an empty body
+    // (S23).
     @Test
     @DisplayName("S23/J07-3: the holds route is served through an exchange, 200 with an empty body")
     void s23J073TheHoldsRouteIsServedThroughAnExchange200WithAnEmptyBody() throws IOException {
@@ -37,8 +36,8 @@ final class MainExchangeTest {
         }
     }
 
-    // Node lending/patronprofile.test.ts J07-3 (socket test, second request): the same hold again is answered 422 with
-    // Content-Type application/json and the reason as the body.
+    // Doc: docs/architecture/flows/place-on-hold.md#the-http-route: 422 with the reason of check 4, "patron already
+    // holds this book", as a body sent with content type application/json (S23).
     @Test
     @DisplayName("S23/J07-3: a rejected hold is served through an exchange as 422 with a JSON content type and the reason")
     void s23J073ARejectedHoldIsServedThroughAnExchangeAs422WithAJsonContentTypeAndTheReason() throws IOException {

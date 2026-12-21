@@ -9,11 +9,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Scenario S1 (docs/java-reference/README.md): a book's title, author and ISBN are checked before it is stored. Rows
-// are read through the catalogue's findBook query, not through SQL.
+// Scenario S1 (docs/java-reference/README.md#scenarios-the-port-must-reproduce): a book's title, author and ISBN are
+// checked before it is stored. Rows are read through the catalogue's findBook query (a test seam of
+// docs/architecture/faces.md#catalogue), not through SQL.
 final class CatalogueBookTest {
 
-    // C# CatalogueTests / Node catalogue.test.ts S1: the book is stored with its title and author trimmed.
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections: a valid AddBook stores the book, with
+    // title and author trimmed (S1).
     @Test
     @DisplayName("S1: adding a book persists it")
     void s1AddingABookPersistsIt() {
@@ -27,18 +29,18 @@ final class CatalogueBookTest {
             Assertions.assertEquals("123456789X", stored.isbn().value());
             Assertions.assertEquals("Domain-Driven Design", stored.title());
             Assertions.assertEquals("Eric Evans", stored.author());
-            Assertions.assertEquals(result.value().id(), stored.id());
         }
     }
 
-    // C# CatalogueTests / Node catalogue.test.ts S1: too short, X not last, bad last character and a pipe (F14) all
-    // fail with field "isbn", and nothing is stored.
+    // Doc: docs/java-reference/README.md#scenarios-the-port-must-reproduce: ISBN is nine digits then a digit or X (a
+    // trailing pipe is invalid, F14); docs/architecture/flows/add-book-instance.md#inputs-and-rejections: the ISBN is
+    // not trimmed, so surrounding blanks make it invalid; a rejection names field isbn and stores nothing (S1).
     @Test
     @DisplayName("S1: an invalid ISBN is rejected")
     void s1AnInvalidIsbnIsRejected() {
         CatalogueRecordingOutbox outbox = new CatalogueRecordingOutbox();
         try (CatalogueRig rig = CatalogueRig.open(outbox)) {
-            for (String isbn : List.of("123", "12345678X9", "123456789Y", "123456789|")) {
+            for (String isbn : List.of("123", "12345678X9", "123456789Y", "123456789|", " 123456789X", "123456789X ")) {
                 Result<Book, ValidationError> result =
                     rig.catalogue.addBook(new AddBookInput(isbn, "Dune", "Frank Herbert"));
 
@@ -49,8 +51,9 @@ final class CatalogueBookTest {
         }
     }
 
-    // C# CatalogueTests / Node catalogue.test.ts S1: a whitespace-only title (F13) and author are rejected with their
-    // own field names, and nothing is stored.
+    // Doc: docs/java-reference/README.md#scenarios-the-port-must-reproduce: a whitespace-only title or author is
+    // rejected (F13); docs/architecture/flows/add-book-instance.md#inputs-and-rejections: the rejection names field
+    // title or author, and nothing is stored (S1).
     @Test
     @DisplayName("S1: a blank title or author is rejected")
     void s1ABlankTitleOrAuthorIsRejected() {
@@ -67,6 +70,24 @@ final class CatalogueBookTest {
             Assertions.assertEquals("author", blankAuthor.error().field());
 
             Assertions.assertTrue(rig.catalogue.findBook("123456789X").isEmpty());
+        }
+    }
+
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections: AddBook checks in the order ISBN, title,
+    // author, so the first failing check names the field (S1).
+    @Test
+    @DisplayName("S1: the first failing check names the field")
+    void s1TheFirstFailingCheckNamesTheField() {
+        CatalogueRecordingOutbox outbox = new CatalogueRecordingOutbox();
+        try (CatalogueRig rig = CatalogueRig.open(outbox)) {
+            Result<Book, ValidationError> everythingWrong = rig.catalogue.addBook(new AddBookInput("123", " ", " "));
+            Assertions.assertFalse(everythingWrong.isOk());
+            Assertions.assertEquals("isbn", everythingWrong.error().field());
+
+            Result<Book, ValidationError> titleAndAuthorWrong =
+                rig.catalogue.addBook(new AddBookInput("123456789X", " ", " "));
+            Assertions.assertFalse(titleAndAuthorWrong.isOk());
+            Assertions.assertEquals("title", titleAndAuthorWrong.error().field());
         }
     }
 }

@@ -7,7 +7,7 @@ import library.commons.OutboxStore;
 
 // Lead-owned test double: wraps a module's real outbox, passes every call on to it, and records each entry that was
 // appended (after the real append succeeded) in a log the rig shares between its modules. The log keeps an event after
-// it is marked sent, which the real outbox's due() no longer lists (C# RecordingOutbox).
+// it is marked sent, which the real outbox's due() no longer lists.
 final class LendingRecordingOutbox implements OutboxStore {
 
     private final OutboxStore inner;

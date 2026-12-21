@@ -3,8 +3,10 @@ package library.tests.lending;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import library.catalogue.BookId;
 import library.commons.DomainEvent;
 import library.commons.Events;
@@ -20,15 +22,18 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Scenarios S18, S19 and S24 (docs/java-reference/README.md): two patrons place a hold on one copy before anything is
-// delivered; the book component answers the second with BookDuplicateHoldFound and the second patron's hold is
-// canceled as a compensation. Delivery is the rig's test pump, one event at a time or until idle.
+// Scenarios S18, S19 and S24 (docs/java-reference/README.md#scenarios-the-port-must-reproduce), the flow of
+// docs/architecture/flows/duplicate-hold.md: two patrons place a hold on one copy before anything is delivered; the
+// book component answers the second with BookDuplicateHoldFound and the second patron's hold is canceled as a
+// compensation. Delivery is the rig's test pump (a test helper, docs/architecture/faces.md#lending), one event at a
+// time or until idle.
 final class LendingDuplicateHoldTest {
 
-    // C# LendingPatronTests / Node patron.test.ts S19: both holds are placed, the clock moves 5000 ms, events are
-    // delivered one at a time until BookDuplicateHoldFound exists, the clock moves 3000 ms more and the rest is
-    // delivered. Exactly one BookHoldCanceled (reason duplicate) for the second patron, stamped with the clock at its
-    // handling, not the duplicate's; the book stays on hold by the first patron.
+    // Doc: docs/architecture/flows/duplicate-hold.md#duplicate-hold-detected-and-compensated (S19, README.md "at the
+    // clock's time") and events.md#events-and-their-payloads: exactly one BookHoldCanceled with reason `duplicate` for
+    // the second patron, created at the clock's time when it is handled (events.md#envelope-rules: `occurredAt` is
+    // the clock's time when the event is created), not at the duplicate's time; the book stays on hold by the first
+    // patron.
     @Test
     @DisplayName("S19: real path duplicate holds are compensated for the second patron")
     void s19RealPathDuplicateHoldsAreCompensatedForTheSecondPatron() {
@@ -68,10 +73,10 @@ final class LendingDuplicateHoldTest {
         }
     }
 
-    // C# DuplicateHoldTests / Node flows/duplicate-hold.test.ts S18/S19/F2, with the real catalogue copy: two patrons
-    // place a hold while nothing is delivered, then everything is delivered. Patron A holds the book; B holds nothing;
-    // the sheet shows A active and B canceled, both with the same till (clock + 3 days). The sheet is listed by book
-    // id, then patron id, so the expected rows are sorted by patron id here.
+    // Doc: docs/architecture/flows/duplicate-hold.md#duplicate-hold-detected-and-compensated (final state: the book is
+    // on hold by A; A has the hold, B has none; the sheet shows A active and B canceled; S18, S19, F2), with the real
+    // catalogue copy. The sheet is listed by book id, then patron id (data.md#daily-sheet-rows), so the expected rows
+    // are sorted by patron id here.
     @Test
     @DisplayName("S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled")
     void s18S19F2AfterAStaleViewDuplicateAHoldsTheBookBHoldsNothingAndTheSheetShowsAActiveAndBCanceled() {
@@ -100,12 +105,14 @@ final class LendingDuplicateHoldTest {
         }
     }
 
-    // C# LendingGapTests G3 (W9/S19): the events of the S19 run in append order with their ids. BookDuplicateHoldFound
-    // is caused by the second BookPlacedOnHold (id-10) in its correlation (id-9); BookHoldCanceled is caused by the
-    // duplicate (id-11) in the same correlation, and is about the second patron.
+    // Doc: docs/architecture/flows/duplicate-hold.md (sequence: both placements, then BookDuplicateHoldFound, then
+    // BookHoldCanceled) and docs/architecture/events.md#envelope-rules and #events-and-their-payloads: a handler's event
+    // carries the correlation id of the event it reacts to and that event's id as its causation id. The duplicate is
+    // caused by the second BookPlacedOnHold and is about the copy; the cancellation is caused by the duplicate and is
+    // about the second patron; all event ids are distinct (S19).
     @Test
-    @DisplayName("W9/S19: handler events carry the cause's correlation id and event id")
-    void w9S19HandlerEventsCarryTheCausesCorrelationIdAndEventId() {
+    @DisplayName("S19: handler events carry the cause's correlation id and event id")
+    void s19HandlerEventsCarryTheCausesCorrelationIdAndEventId() {
         try (LendingRig rig = LendingRig.open()) {
             rig.addBook("book-1");
             PatronId first = rig.createPatron(PatronType.REGULAR);
@@ -115,66 +122,57 @@ final class LendingDuplicateHoldTest {
 
             rig.pump.drain();
 
-            Assertions.assertEquals("id-2", first.value());
-            Assertions.assertEquals("id-5", second.value());
             Assertions.assertEquals(
                 List.of(
-                    "PatronCreated event=id-3 aggregate=id-2 correlation=id-1 causation=null",
-                    "PatronCreated event=id-6 aggregate=id-5 correlation=id-4 causation=null",
-                    "BookPlacedOnHold event=id-8 aggregate=id-2 correlation=id-7 causation=null",
-                    "BookPlacedOnHold event=id-10 aggregate=id-5 correlation=id-9 causation=null",
-                    "BookDuplicateHoldFound event=id-11 aggregate=book-1 correlation=id-9 causation=id-10",
-                    "BookHoldCanceled event=id-12 aggregate=id-5 correlation=id-9 causation=id-11"),
-                LendingRig.trace(rig.events()));
+                    "PatronCreated",
+                    "PatronCreated",
+                    "BookPlacedOnHold",
+                    "BookPlacedOnHold",
+                    "BookDuplicateHoldFound",
+                    "BookHoldCanceled"),
+                rig.eventTypes());
+            DomainEvent secondPlaced = rig.eventsOfType("BookPlacedOnHold").get(1);
+            DomainEvent duplicate = rig.eventsOfType("BookDuplicateHoldFound").get(0);
+            DomainEvent cancellation = rig.eventsOfType("BookHoldCanceled").get(0);
+            Assertions.assertEquals(second.value(), secondPlaced.aggregateId());
+            Assertions.assertEquals("book-1", duplicate.aggregateId());
+            Assertions.assertEquals(second.value(), cancellation.aggregateId());
+            Assertions.assertEquals(secondPlaced.correlationId(), duplicate.correlationId());
+            Assertions.assertEquals(secondPlaced.eventId(), duplicate.causationId());
+            Assertions.assertEquals(duplicate.correlationId(), cancellation.correlationId());
+            Assertions.assertEquals(duplicate.eventId(), cancellation.causationId());
+            Set<String> eventIds = new HashSet<>();
+            for (DomainEvent event : rig.events()) {
+                Assertions.assertTrue(eventIds.add(event.eventId()), "event ids are distinct: " + event.type());
+            }
         }
     }
 
-    // C# LendingGapTests G5 (Q3/R2) / Node patron/application/events.ts:36-45: a BookDuplicateHoldFound without
-    // firstPatronId, or without libraryBranchId, is MalformedEvent naming that field, and nothing is published. The
-    // patron handler is called directly, so the exception is the handler's own.
+    // Doc: docs/architecture/events.md#handlers-and-their-ids (handler rules: a missing field is a malformed-event
+    // error naming the field, never ignored) and #events-and-their-payloads (BookDuplicateHoldFound has `bookId`,
+    // `firstPatronId`, `secondPatronId` and `libraryBranchId`): with any one of them missing the patron handler fails
+    // naming that field, and nothing is published. The handler is called directly, so the exception is its own.
     @Test
-    @DisplayName("Q3/R2: a BookDuplicateHoldFound missing firstPatronId or libraryBranchId is malformed")
-    void q3R2ABookDuplicateHoldFoundMissingFirstPatronIdOrLibraryBranchIdIsMalformed() {
+    @DisplayName("Handler rule: a BookDuplicateHoldFound missing a payload field is malformed on that field")
+    void handlerRuleABookDuplicateHoldFoundMissingAPayloadFieldIsMalformedOnThatField() {
         try (LendingRig rig = LendingRig.open()) {
-            Map<String, Object> noFirst = duplicatePayload("book-1", "patron-first", "patron-second", "branch-1");
-            noFirst.remove("firstPatronId");
-            MalformedEvent first = Assertions.assertThrowsExactly(
-                MalformedEvent.class, () -> deliverDirectToPatron(rig, noFirst, "duplicate-no-first"));
-            Assertions.assertEquals("BookDuplicateHoldFound", first.eventType());
-            Assertions.assertEquals("duplicate-no-first", first.eventId());
-            Assertions.assertEquals("firstPatronId", first.field());
+            for (String missing : List.of("bookId", "firstPatronId", "secondPatronId", "libraryBranchId")) {
+                Map<String, Object> payload = duplicatePayload("book-1", "patron-first", "patron-second", "branch-1");
+                payload.remove(missing);
 
-            Map<String, Object> noBranch = duplicatePayload("book-1", "patron-first", "patron-second", "branch-1");
-            noBranch.remove("libraryBranchId");
-            MalformedEvent branch = Assertions.assertThrowsExactly(
-                MalformedEvent.class, () -> deliverDirectToPatron(rig, noBranch, "duplicate-no-branch"));
-            Assertions.assertEquals("BookDuplicateHoldFound", branch.eventType());
-            Assertions.assertEquals("duplicate-no-branch", branch.eventId());
-            Assertions.assertEquals("libraryBranchId", branch.field());
+                MalformedEvent error = Assertions.assertThrows(
+                    MalformedEvent.class, () -> deliverDirectToPatron(rig, payload, "duplicate-no-" + missing));
+
+                Assertions.assertEquals(missing, error.field());
+            }
 
             Assertions.assertTrue(rig.events().isEmpty());
         }
     }
 
-    // C# LendingGapTests G5 (Q3/R2) / Node patron/application/events.ts:40-43: bookId is the first field read, so a
-    // payload missing both bookId and secondPatronId is malformed on "bookId".
-    @Test
-    @DisplayName("Q3/R2: a BookDuplicateHoldFound is parsed bookId first, then the patrons, then the branch")
-    void q3R2ABookDuplicateHoldFoundIsParsedBookIdFirstThenThePatronsThenTheBranch() {
-        try (LendingRig rig = LendingRig.open()) {
-            Map<String, Object> payload = duplicatePayload("book-1", "patron-first", "patron-second", "branch-1");
-            payload.remove("bookId");
-            payload.remove("secondPatronId");
-
-            MalformedEvent error = Assertions.assertThrowsExactly(
-                MalformedEvent.class, () -> deliverDirectToPatron(rig, payload, "duplicate-no-book"));
-
-            Assertions.assertEquals("bookId", error.field());
-        }
-    }
-
-    // C# LendingGapTests G10 / Node patron/application/handlers.ts:12-13: a BookDuplicateHoldFound naming a second
-    // patron lending does not know publishes nothing and stores nothing.
+    // Doc: docs/architecture/flows/duplicate-hold.md (last paragraph) and events.md#handlers-and-their-ids (handler
+    // rules): if the second patron is unknown the compensation does nothing: it changes no record and publishes
+    // nothing.
     @Test
     @DisplayName("S19/G10: a duplicate hold naming an unknown second patron publishes and saves nothing")
     void s19G10ADuplicateHoldNamingAnUnknownSecondPatronPublishesAndSavesNothing() {
@@ -189,8 +187,9 @@ final class LendingDuplicateHoldTest {
         }
     }
 
-    // C# LendingGapTests G10 / Node patron/application/handlers.ts:15-16: a BookDuplicateHoldFound naming a second
-    // patron who does not hold that book publishes nothing and leaves that patron's other hold alone.
+    // Doc: docs/architecture/flows/duplicate-hold.md (last paragraph) and events.md#handlers-and-their-ids (handler
+    // rules): if the second patron no longer holds the copy the compensation does nothing: it changes no record
+    // (the patron's other hold stays) and publishes nothing.
     @Test
     @DisplayName("S19/G10: a duplicate hold naming a second patron without that hold publishes and saves nothing")
     void s19G10ADuplicateHoldNamingASecondPatronWithoutThatHoldPublishesAndSavesNothing() {

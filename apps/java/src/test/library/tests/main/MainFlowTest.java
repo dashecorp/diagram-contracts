@@ -1,7 +1,5 @@
 package library.tests.main;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import library.catalogue.BookId;
@@ -18,15 +16,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 // The flows of docs/architecture/flows through the whole application as main wires it, with the real dispatcher:
-// LibraryApp.drain() delivers what the modules appended. The three pilot flows (add-book-instance, place-on-hold,
-// duplicate-hold) record their log to /tmp/library-flow-logs through recordFlow (G5): CI compares it with the diagram
-// (flows.ts --app java=full); the tests assert the final state only and never read the log. The place-on-hold flow
-// enters through the HTTP request, as its diagram does. Every title carries G5 in its id list so it does not collide
-// with the same scenario's title in the lending tests.
+// LibraryApp.drain() delivers what the modules appended (docs/runtime.md#draining-the-outbox). The three pilot flows
+// (add-book-instance, place-on-hold, duplicate-hold) record their log to /tmp/library-flow-logs through recordFlow
+// (docs/verification/flow-recordings.md): CI compares it with the diagram; the tests assert the final state each flow
+// page states and never read the log. The place-on-hold flow enters through the HTTP request, as its diagram does.
+// Every title carries G5 in its id list so it does not collide with the same scenario's title in the lending tests.
 final class MainFlowTest {
 
-    // C# AddBookInstanceTests / Node flows/add-book-instance.test.ts S3/F6: AddBook is setup (the diagram starts at
-    // AddBookInstance); the copy added at branch-7 is available in lending at that branch, as its type, after delivery.
+    // Doc: docs/architecture/flows/add-book-instance.md: final state, the copy is available in lending at the branch
+    // given in AddBookInstance (S3, F6). AddBook is setup: the diagram starts at AddBookInstance.
     @Test
     @DisplayName("S3/F6/G5: a copy added to the catalogue becomes available in lending at the branch it was added to")
     void s3F6G5ACopyAddedToTheCatalogueBecomesAvailableInLendingAtTheBranchItWasAddedTo() {
@@ -43,11 +41,11 @@ final class MainFlowTest {
         }
     }
 
-    // C# AddBookInstanceTests / Node flows/add-book-instance.test.ts Event delivery: before drain() lending does not
-    // know the copy.
+    // Doc: docs/architecture/faces.md#lending: events reach lending from the catalogue only after they are delivered,
+    // so a copy added in the catalogue is available in lending only after a drain.
     @Test
-    @DisplayName("Event delivery/G5: a copy is not available in lending before its event is delivered")
-    void eventDeliveryG5ACopyIsNotAvailableInLendingBeforeItsEventIsDelivered() {
+    @DisplayName("Event delivery: a copy is not available in lending before its event is delivered")
+    void eventDeliveryACopyIsNotAvailableInLendingBeforeItsEventIsDelivered() {
         try (MainRig rig = MainRig.open(null)) {
             BookId copy = rig.addCopy("0321125215", "Circulating", "branch-1");
 
@@ -55,9 +53,9 @@ final class MainFlowTest {
         }
     }
 
-    // C# PlaceOnHoldTests / Node flows/place-on-hold.test.ts S5/S16: the hold arrives as POST /profiles/{patronId}/holds
-    // (200, empty body); after drain() the patron holds the copy until clock + 3 days, the book is on hold by that
-    // patron and no longer available, and the sheet shows the hold active.
+    // Doc: docs/architecture/flows/place-on-hold.md: final state, the patron has the hold, the book is on hold by that
+    // patron until the hold's end (clock + days), the sheet shows it active; the route answers 200 with an empty body
+    // (S5, S16).
     @Test
     @DisplayName("S5/S16/G5: a hold leaves the patron holding it, the book on hold by that patron, and the sheet showing it active")
     void s5S16G5AHoldLeavesThePatronHoldingItTheBookOnHoldByThatPatronAndTheSheetShowingItActive() {
@@ -82,8 +80,8 @@ final class MainFlowTest {
         }
     }
 
-    // C# PlaceOnHoldTests / Node flows/place-on-hold.test.ts S4/F1: a Regular patron's hold on a restricted copy,
-    // placed at the use case, is rejected; after drain() nothing changed anywhere.
+    // Doc: docs/architecture/flows/place-on-hold.md#checks-and-reasons: a rejected hold (check 5, a Regular patron on
+    // a restricted copy) changes no patron, copy or sheet (S4, F1).
     @Test
     @DisplayName("S4/F1/G5: a rejected hold changes no state anywhere")
     void s4F1G5ARejectedHoldChangesNoStateAnywhere() {
@@ -101,11 +99,12 @@ final class MainFlowTest {
         }
     }
 
-    // C# DuplicateHoldTests / Node flows/duplicate-hold.test.ts S18/S19/F2: two patrons place a hold while nothing is
-    // delivered, so both decisions see the copy as available; after drain() A holds the book, B holds nothing, and the
-    // sheet shows A active and B canceled, both with the same till. The sheet is listed by book id, then patron id, so
-    // the expected rows are sorted by patron id here. The recorded log cannot tell A's publication from B's; the
-    // assertion that A holds the book is what catches a swap.
+    // Doc: docs/architecture/flows/duplicate-hold.md: final state, the book is on hold by A, A has the hold, B has
+    // none, the sheet shows A active and B canceled (S18, S19, F2). Both holds are placed before anything is delivered,
+    // so both decisions saw the copy as available. Both rows keep the hold's end, because a status change touches only
+    // the status (data.md#daily-sheet-rows); the sheet lists
+    // rows by book id, then patron id (docs/architecture/data.md#daily-sheet-rows). The recorded log cannot tell A's
+    // publication from B's; the assertion that A holds the book is what catches a swap.
     @Test
     @DisplayName("S18/S19/F2/G5: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled")
     void s18S19F2G5AfterAStaleViewDuplicateAHoldsTheBookBHoldsNothingAndTheSheetShowsAActiveAndBCanceled() {
@@ -127,11 +126,14 @@ final class MainFlowTest {
             Assertions.assertEquals(
                 List.of(new Hold(copy, MainRig.branch("branch-1"), till)), rig.app.lending().patronHolds(first));
             Assertions.assertTrue(rig.app.lending().patronHolds(second).isEmpty());
-            List<SheetHold> expected = new ArrayList<>(List.of(
-                new SheetHold(copy, first, MainRig.branch("branch-1"), till, HoldStatus.ACTIVE),
-                new SheetHold(copy, second, MainRig.branch("branch-1"), till, HoldStatus.CANCELED)));
-            expected.sort(Comparator.comparing((SheetHold hold) -> hold.patronId().value()));
-            Assertions.assertEquals(expected, rig.app.lending().sheetHolds());
+            List<SheetHold> sheet = rig.app.lending().sheetHolds();
+            Assertions.assertEquals(2, sheet.size());
+            Assertions.assertTrue(
+                sheet.contains(new SheetHold(copy, first, MainRig.branch("branch-1"), till, HoldStatus.ACTIVE)));
+            Assertions.assertTrue(
+                sheet.contains(new SheetHold(copy, second, MainRig.branch("branch-1"), till, HoldStatus.CANCELED)));
+            boolean firstListedFirst = sheet.get(0).patronId().equals(first);
+            Assertions.assertEquals(first.value().compareTo(second.value()) < 0, firstListedFirst);
         }
     }
 }

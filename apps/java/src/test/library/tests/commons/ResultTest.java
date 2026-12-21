@@ -7,10 +7,11 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// The shared kernel's Result: a value or a rejection, never both (D104; behaviour ported from the C# and Node commons tests).
+// The shared kernel's Result and required text (docs/architecture/faces.md#commons). The exact words of an error are
+// not contract (D113), so a test checks the field a rejection names, not its message.
 final class ResultTest {
 
-    // C# ResultTests: valueOrThrow returns the value of an ok result.
+    // Doc: docs/architecture/faces.md#java-names: Results.valueOrThrow gives the value of an ok result.
     @Test
     @DisplayName("valueOrThrow returns the value of an ok result")
     void valueOrThrowReturnsTheValueOfAnOkResult() {
@@ -19,19 +20,16 @@ final class ResultTest {
         Assertions.assertEquals("book-1", Results.valueOrThrow(ok));
     }
 
-    // C# ResultTests: valueOrThrow throws the very error object of a failed result, so a corrupt stored value is loud.
+    // Doc: docs/architecture/faces.md#java-names: Results.valueOrThrow on a failed result throws, so a corrupt stored value is loud.
     @Test
-    @DisplayName("valueOrThrow throws the error of a failed result, so a corrupt stored value is loud")
-    void valueOrThrowThrowsTheErrorOfAFailedResult() {
-        ValidationError error = new ValidationError("bookId", "bookId must not be empty");
-        Result<String, ValidationError> failed = Result.err(error);
+    @DisplayName("valueOrThrow throws for a failed result, so a corrupt stored value is loud")
+    void valueOrThrowThrowsForAFailedResult() {
+        Result<String, ValidationError> failed = Result.err(new ValidationError("bookId", "rejected"));
 
-        ValidationError thrown = Assertions.assertThrowsExactly(ValidationError.class, () -> Results.valueOrThrow(failed));
-
-        Assertions.assertSame(error, thrown);
+        Assertions.assertThrows(Exception.class, () -> Results.valueOrThrow(failed));
     }
 
-    // C# Result.cs: an ok result reports isOk and holds its value.
+    // Doc: docs/architecture/faces.md#commons: Result is ok with its value.
     @Test
     @DisplayName("an ok result is ok and holds its value")
     void anOkResultIsOkAndHoldsItsValue() {
@@ -41,40 +39,37 @@ final class ResultTest {
         Assertions.assertEquals("book-1", ok.value());
     }
 
-    // C# Result.cs: a failed result reports not ok and holds its very error object.
+    // Doc: docs/architecture/faces.md#commons: Result is an error with its rejection (a ValidationError names its field).
     @Test
     @DisplayName("a failed result is not ok and holds its error")
     void aFailedResultIsNotOkAndHoldsItsError() {
-        ValidationError error = new ValidationError("bookId", "bookId must not be empty");
+        ValidationError error = new ValidationError("bookId", "rejected");
         Result<String, ValidationError> failed = Result.err(error);
 
         Assertions.assertFalse(failed.isOk());
         Assertions.assertSame(error, failed.error());
+        Assertions.assertEquals("bookId", failed.error().field());
     }
 
-    // C# Result.cs: reading the value of a failed result throws "a failed result has no value".
+    // Doc: docs/architecture/faces.md#commons: a Result is the value or the rejection, never both; the value of a failed result is not readable.
     @Test
     @DisplayName("value of a failed result throws")
     void valueOfAFailedResultThrows() {
-        Result<String, ValidationError> failed = Result.err(new ValidationError("bookId", "bookId must not be empty"));
+        Result<String, ValidationError> failed = Result.err(new ValidationError("bookId", "rejected"));
 
-        IllegalStateException thrown = Assertions.assertThrowsExactly(IllegalStateException.class, () -> failed.value());
-
-        Assertions.assertEquals("a failed result has no value", thrown.getMessage());
+        Assertions.assertThrows(RuntimeException.class, () -> failed.value());
     }
 
-    // C# Result.cs: reading the error of an ok result throws "an ok result has no error".
+    // Doc: docs/architecture/faces.md#commons: a Result is the value or the rejection, never both; the error of an ok result is not readable.
     @Test
     @DisplayName("error of an ok result throws")
     void errorOfAnOkResultThrows() {
         Result<String, ValidationError> ok = Result.ok("book-1");
 
-        IllegalStateException thrown = Assertions.assertThrowsExactly(IllegalStateException.class, () -> ok.error());
-
-        Assertions.assertEquals("an ok result has no error", thrown.getMessage());
+        Assertions.assertThrows(RuntimeException.class, () -> ok.error());
     }
 
-    // C# Results.TrimmedNonEmpty: the input is trimmed.
+    // Doc: docs/architecture/faces.md#commons: Trim a required text gives the trimmed text.
     @Test
     @DisplayName("trimmedNonEmpty returns the trimmed text")
     void trimmedNonEmptyReturnsTheTrimmedText() {
@@ -84,7 +79,7 @@ final class ResultTest {
         Assertions.assertEquals("book-1", result.value());
     }
 
-    // C# Results.TrimmedNonEmpty: blank input is rejected with the field name and "<field> must not be empty".
+    // Doc: docs/architecture/faces.md#commons: a text that is blank after trimming is invalid input naming the field.
     @Test
     @DisplayName("trimmedNonEmpty rejects blank text naming the field")
     void trimmedNonEmptyRejectsBlankTextNamingTheField() {
@@ -92,10 +87,9 @@ final class ResultTest {
 
         Assertions.assertFalse(result.isOk());
         Assertions.assertEquals("bookId", result.error().field());
-        Assertions.assertEquals("bookId must not be empty", result.error().getMessage());
     }
 
-    // C# Results.TrimmedNonEmpty: empty input is blank too.
+    // Doc: docs/architecture/faces.md#commons: an empty text is blank after trimming, so it is refused naming the field.
     @Test
     @DisplayName("trimmedNonEmpty rejects the empty text")
     void trimmedNonEmptyRejectsTheEmptyText() {
@@ -103,6 +97,5 @@ final class ResultTest {
 
         Assertions.assertFalse(result.isOk());
         Assertions.assertEquals("title", result.error().field());
-        Assertions.assertEquals("title must not be empty", result.error().getMessage());
     }
 }

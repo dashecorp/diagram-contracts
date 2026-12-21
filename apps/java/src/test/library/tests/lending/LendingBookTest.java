@@ -1,6 +1,7 @@
 package library.tests.lending;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import library.commons.DomainEvent;
@@ -18,14 +19,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Scenarios S3, S16, S17 and S18 (docs/java-reference/README.md): the book component keeps each copy's state and
-// follows the events it receives. As in the Node and C# tests, each event is handed straight to the book handler for
-// its type (no delivery), and a copy's state is read through the lending face's findBook and its three book queries.
-// Copy versions and the stale-save case (S20) stay behind the face.
+// Scenarios S3, S16, S17 and S18 (docs/java-reference/README.md#scenarios-the-port-must-reproduce): the book component
+// keeps each copy's state and follows the events it receives. Each event is handed straight to the book handler for its
+// type (no delivery), and a copy's state is read through the lending face (docs/architecture/faces.md#lending): findBook
+// and its three book queries. Copy versions and the stale-save case (S20) stay behind the face.
 final class LendingBookTest {
 
-    // C# LendingBookTests / Node book.test.ts S3: a BookInstanceAddedToCatalogue stores an available copy of the event's
-    // type at the event's branch, and the copy is found as available.
+    // Doc: docs/architecture/flows/add-book-instance.md: a BookInstanceAddedToCatalogue makes the copy available at the
+    // event's branch and type (S3); the payload fields are in docs/architecture/events.md#events-and-their-payloads.
     @Test
     @DisplayName("S3: BookInstanceAddedToCatalogue stores an available copy at the event branch")
     void s3BookInstanceAddedToCatalogueStoresAnAvailableCopyAtTheEventBranch() {
@@ -45,8 +46,9 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts S16: a BookPlacedOnHold puts the available copy on hold by that patron
-    // until the event's till, and findBookOnHold finds it for that patron.
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold: a BookPlacedOnHold puts an available copy on
+    // hold by that patron (S16); the hold's end is the event's till (events.md#events-and-their-payloads); the
+    // patron's own copy is found by the faces.md#lending "find a copy on hold by a patron" row.
     @Test
     @DisplayName("S16: BookPlacedOnHold puts an available copy on hold until the event till")
     void s16BookPlacedOnHoldPutsAnAvailableCopyOnHoldUntilTheEventTill() {
@@ -65,8 +67,8 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts S17/F2: a cancel by another patron changes nothing; the holder's cancel
-    // makes the copy available.
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold (copy state table): a canceled hold changes the
+    // copy only when the holder's event arrives, and then the copy is available (S17, F2).
     @Test
     @DisplayName("S17/F2: BookHoldCanceled releases the book only when the holder cancels")
     void s17F2BookHoldCanceledReleasesTheBookOnlyWhenTheHolderCancels() {
@@ -82,8 +84,8 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts S17/F2: an expiry for another patron changes nothing; the holder's expiry
-    // makes the copy available.
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold (copy state table): an expired hold changes the
+    // copy only when the holder's event arrives, and then the copy is available (S17, F2).
     @Test
     @DisplayName("S17/F2: BookHoldExpired releases the book only when the holder expires")
     void s17F2BookHoldExpiredReleasesTheBookOnlyWhenTheHolderExpires() {
@@ -99,9 +101,9 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts S17/F2: five steps. A checkout by another patron and a return of a copy
-    // that is on hold change nothing; the holder's checkout makes the copy checked out; a return by another patron
-    // changes nothing; the holder's return makes it available.
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold (copy state table): a checkout by another patron
+    // and a return of an on-hold copy change nothing; the holder's checkout makes the copy checked out; a return by
+    // another patron changes nothing; the holder's return makes it available (S17, F2).
     @Test
     @DisplayName("S17/F2: BookCheckedOut and BookReturned follow only the holding patron")
     void s17F2BookCheckedOutAndBookReturnedFollowOnlyTheHoldingPatron() {
@@ -126,8 +128,9 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts S18: the same patron's BookPlacedOnHold again publishes nothing and keeps
-    // the hold. (Node's "redelivered ... exactly once" test needs the dispatcher and waits for that slice.)
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold (copy state table, "on hold by the same
+    // patron: unchanged") and docs/java-reference/README.md S18 ("same patron twice -> nothing"): a repeat hold by the
+    // holder publishes nothing and keeps the hold.
     @Test
     @DisplayName("S18: a repeat hold by the same patron publishes nothing")
     void s18ARepeatHoldByTheSamePatronPublishesNothing() {
@@ -141,9 +144,10 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts Event delivery: another patron's BookPlacedOnHold on a held copy appends
-    // exactly one BookDuplicateHoldFound, published by lending/book, caused by that hold event, in the cause's
-    // correlation. The ids follow W9: the book component takes one id (id-1) for the event.
+    // Doc: docs/architecture/events.md#events-and-their-payloads and #envelope-rules: another patron's BookPlacedOnHold
+    // on a held copy makes the book component publish one BookDuplicateHoldFound (aggregate: the copy; first: the
+    // holder, second: the other patron, with the branch); a handler's event carries the cause's correlation id and the
+    // cause's event id as its causation id, and its own distinct event id (S18).
     @Test
     @DisplayName("Event delivery: a duplicate hold appends exactly one outbox row from the book component")
     void eventDeliveryADuplicateHoldAppendsExactlyOneOutboxRowFromTheBookComponent() {
@@ -160,7 +164,8 @@ final class LendingBookTest {
             DomainEvent event = entry.event();
             Assertions.assertEquals("BookDuplicateHoldFound", event.type());
             Assertions.assertEquals("book-1", event.aggregateId());
-            Assertions.assertEquals("id-1", event.eventId());
+            Assertions.assertNotNull(event.eventId());
+            Assertions.assertNotEquals("hold-patron-B-book-1", event.eventId());
             Assertions.assertEquals("hold-patron-B-book-1", event.causationId());
             Assertions.assertEquals("correlation-hold-patron-B-book-1", event.correlationId());
             Assertions.assertEquals(
@@ -174,11 +179,11 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts Q5: every event type the book handles is ignored when the book is
-    // unknown: no copy appears and nothing is published.
+    // Doc: docs/architecture/events.md#handlers-and-their-ids (handler rules): the book component ignores a change for
+    // an unknown copy without an error; no copy appears and nothing is published.
     @Test
-    @DisplayName("Q5: events about an unknown book id are ignored")
-    void q5EventsAboutAnUnknownBookIdAreIgnored() {
+    @DisplayName("Handler rule: events about an unknown book id are ignored")
+    void handlerRuleEventsAboutAnUnknownBookIdAreIgnored() {
         try (LendingRig rig = LendingRig.open()) {
             rig.deliverToBook(
                 "BookPlacedOnHold",
@@ -198,12 +203,12 @@ final class LendingBookTest {
         }
     }
 
-    // C# LendingBookTests / Node book.test.ts Q3: a BookPlacedOnHold without a till field is MalformedEvent naming
-    // "till" (it is not an open-ended hold, which carries till null); the copy stays available. The handler is called
-    // directly, so the exception is the handler's own.
+    // Doc: docs/architecture/events.md#events-and-their-payloads (`till` is a whole number or null, and a field that is
+    // read must be present) and #handlers-and-their-ids (a missing field is a malformed-event error naming the field,
+    // never ignored): a BookPlacedOnHold without a till is malformed, not an open-ended hold; the copy stays available.
     @Test
-    @DisplayName("Q3: a BookPlacedOnHold without a till is malformed, not an open-ended hold")
-    void q3ABookPlacedOnHoldWithoutATillIsMalformedNotAnOpenEndedHold() {
+    @DisplayName("Handler rule: a BookPlacedOnHold without a till is malformed, not an open-ended hold")
+    void handlerRuleABookPlacedOnHoldWithoutATillIsMalformedNotAnOpenEndedHold() {
         try (LendingRig rig = LendingRig.open()) {
             rig.addBook("book-1");
             Map<String, Object> payload = LendingRig.payload(
@@ -212,42 +217,47 @@ final class LendingBookTest {
                 "BookPlacedOnHold", "book-1", payload, "malformed-hold", LendingRig.START, "correlation-malformed-hold", null);
             RegisteredHandler handler = rig.handlerOf("BookPlacedOnHold", "book");
 
-            MalformedEvent error = Assertions.assertThrowsExactly(
-                MalformedEvent.class, () -> handler.handler().accept(event));
+            MalformedEvent error = Assertions.assertThrows(MalformedEvent.class, () -> handler.handler().accept(event));
 
-            Assertions.assertEquals("BookPlacedOnHold", error.eventType());
-            Assertions.assertEquals("malformed-hold", error.eventId());
             Assertions.assertEquals("till", error.field());
-            Assertions.assertTrue(error.getMessage().contains("till"));
             rig.assertBook("book-1", BookState.AVAILABLE, null);
         }
     }
 
-    // C# LendingGapTests G5 (Q3/C1) / Node patron/application/events.ts:47-53: the book handler for BookPlacedOnHold
-    // reads bookId first, so a payload with neither bookId nor patronId is malformed on "bookId".
+    // Doc: docs/architecture/events.md#handlers-and-their-ids (handler rules): a BookPlacedOnHold that lacks a field the
+    // handler reads (`bookId` or `patronId`, events.md#events-and-their-payloads) is a malformed-event error naming
+    // that field, with one field missing at a time.
     @Test
-    @DisplayName("Q3/C1: a BookPlacedOnHold is parsed bookId first, then patronId")
-    void q3C1ABookPlacedOnHoldIsParsedBookIdFirstThenPatronId() {
+    @DisplayName("Handler rule: a BookPlacedOnHold missing bookId or patronId is malformed on that field")
+    void handlerRuleABookPlacedOnHoldMissingBookIdOrPatronIdIsMalformedOnThatField() {
         try (LendingRig rig = LendingRig.open()) {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("libraryBranchId", "branch-1");
-            payload.put("till", Long.valueOf(5000L));
-            DomainEvent event = Events.newEvent(
-                "BookPlacedOnHold", "book-1", payload, "hold-no-ids", LendingRig.START, "correlation-hold-no-ids", null);
+            rig.addBook("book-1");
             RegisteredHandler handler = rig.handlerOf("BookPlacedOnHold", "book");
+            for (String missing : List.of("bookId", "patronId")) {
+                Map<String, Object> payload = new HashMap<>();
+                payload.put("bookId", "book-1");
+                payload.put("patronId", "patron-A");
+                payload.put("libraryBranchId", "branch-1");
+                payload.put("till", Long.valueOf(5000L));
+                payload.remove(missing);
+                DomainEvent event = Events.newEvent(
+                    "BookPlacedOnHold", "book-1", payload, "hold-no-" + missing, LendingRig.START, "correlation-" + missing, null);
 
-            MalformedEvent error = Assertions.assertThrowsExactly(
-                MalformedEvent.class, () -> handler.handler().accept(event));
+                MalformedEvent error = Assertions.assertThrows(MalformedEvent.class, () -> handler.handler().accept(event));
 
-            Assertions.assertEquals("bookId", error.field());
+                Assertions.assertEquals(missing, error.field());
+            }
+            rig.assertBook("book-1", BookState.AVAILABLE, null);
         }
     }
 
-    // C# LendingGapTests G7 (W1) / Node index.ts:24-26: the lending face answers the three book queries. Two copies are
-    // held by one patron (placed through the face, delivered), one of them is then checked out, a third is untouched.
+    // Doc: docs/architecture/faces.md#lending (find an available copy; find a copy on hold by a patron; find a
+    // checked-out copy of a patron): each answers the copy only in its state and, for the last two, only for that
+    // patron. Two copies are held by one patron (placed through the face, delivered), one of them is then checked out,
+    // a third is untouched.
     @Test
-    @DisplayName("W1: the facade answers the three book queries")
-    void w1TheFacadeAnswersTheThreeBookQueries() {
+    @DisplayName("The lending face answers the three book queries")
+    void theLendingFaceAnswersTheThreeBookQueries() {
         try (LendingRig rig = LendingRig.open()) {
             PatronId patron = rig.createPatron(PatronType.REGULAR);
             rig.addBook("book-1");

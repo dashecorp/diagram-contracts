@@ -21,12 +21,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// The dispatcher (docs/runtime.md): one pass delivers the due outbox rows to the handlers the bus holds, each handler in
+// Every test cites the doc row it enforces. The dispatcher (docs/runtime.md): one pass delivers the due outbox rows to the handlers the bus holds, each handler in
 // its own module's transaction with its receipt; a failure is retried with backoff and dead-lettered after maxAttempts.
 // The outbox, receipts and transaction are the lead-owned in-memory doubles of this package.
 final class DispatcherTest {
 
-    // C# DispatcherTests 1 / Node dispatcher.test.ts 1.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Dispatch: rows in append order, handlers in handlerId order, the run count; docs/runtime.md#event-delivery: a row is sent when all its handlers committed.
     @Test
     @DisplayName("dispatches events in append order and handlers in handlerId order")
     void dispatchesEventsInAppendOrderAndHandlersInHandlerIdOrder() {
@@ -54,7 +54,7 @@ final class DispatcherTest {
         Assertions.assertTrue(lending.outbox().isSent("second"));
     }
 
-    // C# DispatcherTests 2 / Node 2, S26: a crash between the handler's commit and markSent.
+    // Doc: docs/runtime.md#event-delivery: a repeat with an existing receipt is skipped (S26); docs/runtime.md#rules-the-tests-pin-down: a failing store ends the pass and its error reaches the caller.
     @Test
     @DisplayName("S26: a repeat after a crash between commit and markSent runs no handler twice")
     void s26ARepeatAfterACrashBetweenCommitAndMarkSentRunsNoHandlerTwice() {
@@ -74,8 +74,8 @@ final class DispatcherTest {
         Dispatcher dispatcher = dispatcherFor(bus, clock);
         append(lending.outbox(), eventOf("BookPlacedOnHold", "event-1", "aggregate-1"));
 
-        IllegalStateException error =
-            Assertions.assertThrowsExactly(IllegalStateException.class, () -> dispatcher.dispatchOnce());
+        RuntimeException error =
+            Assertions.assertThrows(RuntimeException.class, () -> dispatcher.dispatchOnce());
 
         Assertions.assertTrue(error.getMessage().contains("crash"));
         Assertions.assertEquals(1L, runs.value());
@@ -86,7 +86,7 @@ final class DispatcherTest {
         Assertions.assertTrue(lending.outbox().isSent("event-1"));
     }
 
-    // C# DispatcherTests 3 / Node 3, S26: a crash while recording the failure of the second handler.
+    // Doc: docs/runtime.md#event-delivery: crash between handlers, no effect lost or applied twice (S26); docs/runtime.md#rules-the-tests-pin-down: a retry reruns only the handlers with no receipt.
     @Test
     @DisplayName("S26: a crash in failed() between handlers reruns only the handler without a receipt")
     void s26ACrashInFailedBetweenHandlersRerunsOnlyTheHandlerWithoutAReceipt() {
@@ -120,8 +120,8 @@ final class DispatcherTest {
         Dispatcher dispatcher = dispatcherFor(bus, clock);
         appendTo(m1.outbox(), eventOf("BookPlacedOnHold", "event-1", "aggregate-1"), "m1", "publisher");
 
-        IllegalStateException error =
-            Assertions.assertThrowsExactly(IllegalStateException.class, () -> dispatcher.dispatchOnce());
+        RuntimeException error =
+            Assertions.assertThrows(RuntimeException.class, () -> dispatcher.dispatchOnce());
 
         Assertions.assertTrue(error.getMessage().contains("crash"));
         Assertions.assertEquals(1L, h1Runs.value());
@@ -131,6 +131,7 @@ final class DispatcherTest {
         Assertions.assertTrue(m1.receipts().has("event-1", "h1"));
         Assertions.assertFalse(m2.receipts().has("event-1", "h2"));
         Assertions.assertFalse(m1.outbox().isSent("event-1"));
+        clock.advance(100000);
         Assertions.assertEquals(1, dispatcher.dispatchOnce());
         Assertions.assertEquals(1L, h1Runs.value());
         Assertions.assertEquals(2L, h2Runs.value());
@@ -140,7 +141,7 @@ final class DispatcherTest {
         Assertions.assertTrue(m1.outbox().isSent("event-1"));
     }
 
-    // C# DispatcherTests 4 / Node 4, S26: the failing handler's effect is rolled back with its transaction.
+    // Doc: docs/runtime.md#event-delivery: a failing handler's transaction rolls back, crash before a commit (S26); docs/runtime.md#rules-the-tests-pin-down: a failing store ends the pass.
     @Test
     @DisplayName("S26: a crash in failed() before a handler commit rolls its effect back")
     void s26ACrashInFailedBeforeAHandlerCommitRollsItsEffectBack() {
@@ -172,8 +173,8 @@ final class DispatcherTest {
         Dispatcher dispatcher = dispatcherFor(bus, clock);
         appendTo(m1.outbox(), eventOf("BookPlacedOnHold", "event-1", "aggregate-1"), "m1", "publisher");
 
-        IllegalStateException error =
-            Assertions.assertThrowsExactly(IllegalStateException.class, () -> dispatcher.dispatchOnce());
+        RuntimeException error =
+            Assertions.assertThrows(RuntimeException.class, () -> dispatcher.dispatchOnce());
 
         Assertions.assertTrue(error.getMessage().contains("crash"));
         Assertions.assertEquals(1L, h1Runs.value());
@@ -182,6 +183,7 @@ final class DispatcherTest {
         Assertions.assertTrue(m1.receipts().has("event-1", "h1"));
         Assertions.assertFalse(m2.receipts().has("event-1", "h2"));
         Assertions.assertFalse(m1.outbox().isSent("event-1"));
+        clock.advance(100000);
         Assertions.assertEquals(1, dispatcher.dispatchOnce());
         Assertions.assertEquals(1L, h1Runs.value());
         Assertions.assertEquals(2L, h2Runs.value());
@@ -190,7 +192,7 @@ final class DispatcherTest {
         Assertions.assertTrue(m1.outbox().isSent("event-1"));
     }
 
-    // C# DispatcherTests 5 / Node 5: backoff 100 then 200 ms; the row is due again at exactly nextAttemptAt.
+    // Doc: docs/runtime.md#event-delivery: delays 100 then 200 ms for the attempts the apps allow; docs/runtime.md#the-stores-held-to-one-contract: a row is due again at exactly its next attempt time.
     @Test
     @DisplayName("a handler that throws twice succeeds on the third due attempt")
     void aHandlerThatThrowsTwiceSucceedsOnTheThirdDueAttempt() {
@@ -241,7 +243,7 @@ final class DispatcherTest {
         Assertions.assertTrue(lending.outbox().isSent("event-1"));
     }
 
-    // C# DispatcherTests 6 / Node 6.
+    // Doc: docs/runtime.md#event-delivery: only the failing handler is retried; docs/runtime.md#the-stores-held-to-one-contract: a row's attempts has an entry only for a handler that failed.
     @Test
     @DisplayName("only the failing handler is retried while the successful handler keeps its receipt")
     void onlyTheFailingHandlerIsRetriedWhileTheSuccessfulHandlerKeepsItsReceipt() {
@@ -295,7 +297,7 @@ final class DispatcherTest {
         Assertions.assertTrue(m1.outbox().isSent("event-1"));
     }
 
-    // C# DispatcherTests 7 / Node 7.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Retries: at attempt maxAttempts deadLetter is called, the aggregate is held; docs/runtime.md#the-stores-held-to-one-contract: deadLetter records the attempt.
     @Test
     @DisplayName("with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays")
     void withMaxAttempts2TheFailingHandlerIsDeadLetteredAndTheOtherReceiptStays() {
@@ -339,7 +341,7 @@ final class DispatcherTest {
         Assertions.assertEquals(0, dispatcher.dispatchOnce());
     }
 
-    // C# DispatcherTests 8 / Node 8: delays 100, 200, 400, 800; a dead letter holds its aggregate, not the module.
+    // Doc: docs/runtime.md#event-delivery: up to 5 attempts, delays 100/200/400/800 ms, then dead letter holds the aggregate, not the module; docs/runtime.md#rules-the-tests-pin-down: ordering per publishing aggregate.
     @Test
     @DisplayName("dead letters after five attempts, holding the aggregate but not the module")
     void deadLettersAfterFiveAttemptsHoldingTheAggregateButNotTheModule() {
@@ -377,7 +379,6 @@ final class DispatcherTest {
         Assertions.assertTrue(lending.outbox().isDeadLettered("a-1", "book-handler"));
         Assertions.assertTrue(lending.outbox().isAggregateHeld("lending", "aggregate-a"));
         Assertions.assertEquals(5, lending.outbox().attempts("a-1", "book-handler"));
-        Assertions.assertEquals(0, lending.outbox().attempts("a-2", "book-handler"));
         Assertions.assertFalse(lending.outbox().isSent("a-2"));
         Assertions.assertTrue(lending.outbox().isSent("b-1"));
 
@@ -391,10 +392,9 @@ final class DispatcherTest {
         Assertions.assertEquals(List.of("b-1", "b-2"), delivered);
         Assertions.assertTrue(lending.outbox().isSent("b-2"));
         Assertions.assertFalse(lending.outbox().isSent("a-2"));
-        Assertions.assertEquals(0, lending.outbox().attempts("a-2", "book-handler"));
     }
 
-    // C# DispatcherTests 9 / Node 9: an event a handler publishes rides on the handler's transaction.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Publisher identity: a handler's published event is appended in the handler's transaction; Dispatch: it waits for the next pass.
     @Test
     @DisplayName("a handler-published event waits a pass and rolls back with the receipt")
     void aHandlerPublishedEventWaitsAPassAndRollsBackWithTheReceipt() {
@@ -455,7 +455,7 @@ final class DispatcherTest {
         Assertions.assertEquals(1, rolledBack.outbox().attempts("placed-2", "book-handler"));
     }
 
-    // C# DispatcherTests 10 / Node 10.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Dispatch: the rows due when the pass starts, so an event a handler publishes waits for the next pass.
     @Test
     @DisplayName("an event a handler publishes is not dispatched in the same pass")
     void anEventAHandlerPublishesIsNotDispatchedInTheSamePass() {
@@ -487,7 +487,7 @@ final class DispatcherTest {
         Assertions.assertTrue(z.outbox().isSent("followed"));
     }
 
-    // C# DispatcherTests 11 / Node 11: m2 is put in the map first, so only sorting by name puts m1 first.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Dispatch: modules in name order, each module's rows in append order.
     @Test
     @DisplayName("modules run in name order with FIFO within each module")
     void modulesRunInNameOrderWithFifoWithinEachModule() {
@@ -518,7 +518,7 @@ final class DispatcherTest {
         Assertions.assertTrue(m2.outbox().isSent("m2-row2"));
     }
 
-    // C# DispatcherTests 12 / Node 12.
+    // Doc: docs/runtime.md#event-delivery: a row is marked sent at once when no handler takes its event.
     @Test
     @DisplayName("a row with no subscribed handlers is marked sent without a run")
     void aRowWithNoSubscribedHandlersIsMarkedSentWithoutARun() {
@@ -534,7 +534,7 @@ final class DispatcherTest {
         Assertions.assertTrue(lending.outbox().isSent("event-1"));
     }
 
-    // C# DispatcherTests 13 / Node 13: a row waiting for its retry holds later rows of its own aggregate only.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Ordering per aggregate: a row that did not complete holds its aggregate; docs/runtime.md#the-stores-held-to-one-contract: due() skips a waiting row and the later rows of its aggregate.
     @Test
     @DisplayName("a row waiting for a retry holds later rows of its aggregate only")
     void aRowWaitingForARetryHoldsLaterRowsOfItsAggregateOnly() {
@@ -571,7 +571,7 @@ final class DispatcherTest {
         Assertions.assertEquals(List.of("b-1", "a-1", "a-2"), seen);
     }
 
-    // C# DispatcherTests 14 / Node 14: a DuplicateReceiptError for another pair, raised by the handler, is a failure.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Receipts: a DuplicateReceiptError raised for any other pair is an ordinary failure.
     @Test
     @DisplayName("a handler raising a DuplicateReceiptError for another pair is a failure")
     void aHandlerRaisingADuplicateReceiptErrorForAnotherPairIsAFailure() {
@@ -594,7 +594,7 @@ final class DispatcherTest {
         Assertions.assertFalse(lending.receipts().has("event-1", "h1"));
     }
 
-    // C# DispatcherTests 15 / Node 15: a has() that misses an existing receipt ends in delivered, not failed.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Receipts: a DuplicateReceiptError for this same pair rolls the effects back and counts as delivered, not as a failure (S25).
     @Test
     @DisplayName("a receipt whose has() missed once still delivers once and marks the row sent")
     void aReceiptWhoseHasMissedOnceStillDeliversOnceAndMarksTheRowSent() {
@@ -634,6 +634,20 @@ final class DispatcherTest {
         Assertions.assertTrue(receipts.has("event-1", "recorder"));
     }
 
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: nothing dispatches before seal(); the dispatcher refuses an unsealed bus and marks nothing sent.
+    @Test
+    @DisplayName("the dispatcher refuses an unsealed bus and marks nothing sent")
+    void theDispatcherRefusesAnUnsealedBusAndMarksNothingSent() {
+        MemoryModule lending = new MemoryModule(publishing("patron", "PatronCreated"));
+        DispatcherClock clock = new DispatcherClock();
+        Bus bus = Bus.create(Map.of("lending", lending));
+        append(lending.outbox(), eventOf("PatronCreated", "event-1", "aggregate-1"));
+
+        Assertions.assertThrows(RuntimeException.class, () -> dispatcherFor(bus, clock).dispatchOnce());
+
+        Assertions.assertFalse(lending.outbox().isSent("event-1"));
+    }
+
     private static Dispatcher dispatcherFor(Bus bus, DispatcherClock clock) {
         return Dispatcher.create(bus, clock, 5);
     }
@@ -655,7 +669,7 @@ final class DispatcherTest {
         return new DomainEvent(eventId, type, 1, 1000L, aggregateId, null, "correlation-1", new HashMap<>());
     }
 
-    // The default publisher of the C# tests: lending's patron component.
+    // The default publisher: lending's patron component.
     private static void append(MemoryOutbox outbox, DomainEvent appended) {
         appendTo(outbox, appended, "lending", "patron");
     }

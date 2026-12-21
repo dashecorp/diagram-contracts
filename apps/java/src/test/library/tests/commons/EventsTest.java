@@ -1,10 +1,10 @@
 package library.tests.commons;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import library.commons.DomainEvent;
 import library.commons.Events;
-import library.commons.LibraryBranchId;
 import library.commons.MalformedEvent;
 import library.commons.Result;
 import library.commons.Results;
@@ -13,11 +13,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// The event envelope and its payload rule: a payload value is a String, a Long or null, and a Long stays within
-// +-(2^53 - 1), the one range the three apps carry exactly (docs/architecture/events.md, ADR 0006).
+// The event envelope, reading event fields and the payload rule: a payload value is text, a whole number within
+// plus or minus 2^53 - 1, or null (docs/architecture/events.md#envelope-rules, docs/runtime.md#rules-the-tests-pin-down,
+// D117). The exact words of an error are not contract (D113), so a test checks the kind of error and the field it names.
 final class EventsTest {
 
-    // C# EventTests: eventField returns the parsed value of a good field; the parse runs on the raw text.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: eventField reads a payload field that must be text and runs the given parser on that text.
     @Test
     @DisplayName("eventField returns the parsed value of a good field")
     void eventFieldReturnsTheParsedValueOfAGoodField() {
@@ -28,43 +29,56 @@ final class EventsTest {
         Assertions.assertEquals("book-1", value);
     }
 
-    // C# EventTests: eventField throws MalformedEvent naming a missing field.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: a missing field is a MalformedEvent that names the field.
     @Test
     @DisplayName("eventField throws MalformedEvent naming a missing field")
     void eventFieldThrowsMalformedEventNamingAMissingField() {
         DomainEvent event = EventSamples.handBuilt(new HashMap<>());
 
-        MalformedEvent error = Assertions.assertThrowsExactly(
+        MalformedEvent error = Assertions.assertThrows(
             MalformedEvent.class, () -> Events.eventField(event, "bookId", EventsTest::bookIdField));
 
-        assertMalformed("bookId", "bookId must be a string", error);
+        Assertions.assertEquals("bookId", error.field());
     }
 
-    // C# EventTests: eventField throws MalformedEvent naming a non-string field.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: a field that is not text is a MalformedEvent that names the field.
     @Test
     @DisplayName("eventField throws MalformedEvent naming a non-string field")
     void eventFieldThrowsMalformedEventNamingANonStringField() {
         DomainEvent event = EventSamples.handBuilt(EventSamples.payloadOf("bookId", 7L));
 
-        MalformedEvent error = Assertions.assertThrowsExactly(
+        MalformedEvent error = Assertions.assertThrows(
             MalformedEvent.class, () -> Events.eventField(event, "bookId", EventsTest::bookIdField));
 
-        assertMalformed("bookId", "bookId must be a string", error);
+        Assertions.assertEquals("bookId", error.field());
     }
 
-    // C# EventTests: eventField throws MalformedEvent naming a field whose parse fails; the reason is the parse error's message.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: text the parser refuses is a MalformedEvent that names the field.
     @Test
     @DisplayName("eventField throws MalformedEvent naming a field whose parse fails")
     void eventFieldThrowsMalformedEventNamingAFieldWhoseParseFails() {
         DomainEvent event = EventSamples.handBuilt(EventSamples.payloadOf("bookId", "   "));
 
-        MalformedEvent error = Assertions.assertThrowsExactly(
+        MalformedEvent error = Assertions.assertThrows(
             MalformedEvent.class, () -> Events.eventField(event, "bookId", EventsTest::bookIdField));
 
-        assertMalformed("bookId", "bookId must not be empty", error);
+        Assertions.assertEquals("bookId", error.field());
     }
 
-    // C# EventTests: nullableIntegerField returns null for a null value.
+    // Doc: docs/architecture/faces.md#java-names: the Java MalformedEvent has eventType() and eventId() beside field().
+    @Test
+    @DisplayName("MalformedEvent carries the event type and id")
+    void malformedEventCarriesTheEventTypeAndId() {
+        DomainEvent event = EventSamples.handBuilt(new HashMap<>());
+
+        MalformedEvent error = Assertions.assertThrows(
+            MalformedEvent.class, () -> Events.eventField(event, "bookId", EventsTest::bookIdField));
+
+        Assertions.assertEquals("BookPlacedOnHold", error.eventType());
+        Assertions.assertEquals("event-1", error.eventId());
+    }
+
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: nullableIntegerField returns null for a null field.
     @Test
     @DisplayName("nullableIntegerField returns null for null")
     void nullableIntegerFieldReturnsNullForNull() {
@@ -73,7 +87,7 @@ final class EventsTest {
         Assertions.assertNull(Events.nullableIntegerField(event, "till"));
     }
 
-    // C# EventTests: nullableIntegerField returns a safe integer.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: nullableIntegerField returns the number for a whole number.
     @Test
     @DisplayName("nullableIntegerField returns a safe integer")
     void nullableIntegerFieldReturnsASafeInteger() {
@@ -82,7 +96,7 @@ final class EventsTest {
         Assertions.assertEquals(Long.valueOf(5000L), Events.nullableIntegerField(event, "till"));
     }
 
-    // C# EventTests: nullableIntegerField accepts both safe bounds, +-9007199254740991.
+    // Doc: docs/architecture/events.md#envelope-rules: a whole number within plus or minus 9007199254740991 is a payload value, both bounds included.
     @Test
     @DisplayName("nullableIntegerField accepts both safe bounds")
     void nullableIntegerFieldAcceptsBothSafeBounds() {
@@ -93,127 +107,85 @@ final class EventsTest {
         Assertions.assertEquals(Long.valueOf(-9007199254740991L), Events.nullableIntegerField(low, "till"));
     }
 
-    // C# EventTests: nullableIntegerField refuses 9007199254740992, just above the safe range.
-    @Test
-    @DisplayName("nullableIntegerField refuses a long just above the safe range")
-    void nullableIntegerFieldRefusesALongJustAboveTheSafeRange() {
-        DomainEvent event = EventSamples.handBuilt(EventSamples.payloadOf("till", 9007199254740992L));
-
-        MalformedEvent error = Assertions.assertThrowsExactly(
-            MalformedEvent.class, () -> Events.nullableIntegerField(event, "till"));
-
-        assertMalformed("till", "till must be a number or null", error);
-    }
-
-    // C# EventTests: nullableIntegerField refuses -9007199254740992, just below the safe range.
-    @Test
-    @DisplayName("nullableIntegerField refuses a long just below the safe range")
-    void nullableIntegerFieldRefusesALongJustBelowTheSafeRange() {
-        DomainEvent event = EventSamples.handBuilt(EventSamples.payloadOf("till", -9007199254740992L));
-
-        MalformedEvent error = Assertions.assertThrowsExactly(
-            MalformedEvent.class, () -> Events.nullableIntegerField(event, "till"));
-
-        assertMalformed("till", "till must be a number or null", error);
-    }
-
-    // C# EventTests: nullableIntegerField refuses a missing field (malformed, not absent).
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: a missing field is malformed, not null.
     @Test
     @DisplayName("nullableIntegerField refuses a missing field")
     void nullableIntegerFieldRefusesAMissingField() {
         DomainEvent event = EventSamples.handBuilt(new HashMap<>());
 
-        MalformedEvent error = Assertions.assertThrowsExactly(
+        MalformedEvent error = Assertions.assertThrows(
             MalformedEvent.class, () -> Events.nullableIntegerField(event, "till"));
 
-        assertMalformed("till", "till must be a number or null", error);
+        Assertions.assertEquals("till", error.field());
     }
 
-    // C# EventTests: nullableIntegerField refuses text, "5000".
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: a field that is text is a MalformedEvent naming the field.
     @Test
     @DisplayName("nullableIntegerField refuses text")
     void nullableIntegerFieldRefusesText() {
         DomainEvent event = EventSamples.handBuilt(EventSamples.payloadOf("till", "5000"));
 
-        MalformedEvent error = Assertions.assertThrowsExactly(
+        MalformedEvent error = Assertions.assertThrows(
             MalformedEvent.class, () -> Events.nullableIntegerField(event, "till"));
 
-        assertMalformed("till", "till must be a number or null", error);
+        Assertions.assertEquals("till", error.field());
     }
 
-    // C# EventTests: nullableIntegerField refuses a fractional number, 1.5.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: a fractional number is a MalformedEvent naming the field.
     @Test
     @DisplayName("nullableIntegerField refuses a fractional number")
     void nullableIntegerFieldRefusesAFractionalNumber() {
         DomainEvent event = EventSamples.handBuilt(EventSamples.payloadOf("till", 1.5));
 
-        MalformedEvent error = Assertions.assertThrowsExactly(
+        MalformedEvent error = Assertions.assertThrows(
             MalformedEvent.class, () -> Events.nullableIntegerField(event, "till"));
 
-        assertMalformed("till", "till must be a number or null", error);
+        Assertions.assertEquals("till", error.field());
     }
 
-    // C# EventTests: newEvent refuses an Integer (only a Long is a number); the message names the field.
+    // Doc: docs/architecture/faces.md#java-names: a Java payload whole number is a Long; an Integer is another value, refused (D117).
     @Test
     @DisplayName("newEvent refuses an Integer payload value")
     void newEventRefusesAnIntegerPayloadValue() {
-        Map<String, Object> payload = EventSamples.payloadOf("till", 7);
+        Map<String, Object> payload = EventSamples.payloadOf("till", Integer.valueOf(7));
 
-        IllegalArgumentException error = Assertions.assertThrowsExactly(
-            IllegalArgumentException.class, () -> EventSamples.newEventWith(payload));
-
-        Assertions.assertTrue(error.getMessage().contains("till"));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(payload));
     }
 
-    // C# EventTests: newEvent refuses a Double.
+    // Doc: docs/architecture/events.md#envelope-rules: a fraction is refused when an event is made (D117).
     @Test
     @DisplayName("newEvent refuses a Double payload value")
     void newEventRefusesADoublePayloadValue() {
         Map<String, Object> payload = EventSamples.payloadOf("till", 1.5);
 
-        IllegalArgumentException error = Assertions.assertThrowsExactly(
-            IllegalArgumentException.class, () -> EventSamples.newEventWith(payload));
-
-        Assertions.assertTrue(error.getMessage().contains("till"));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(payload));
     }
 
-    // C# EventTests: newEvent refuses another object, such as a LibraryBranchId.
+    // Doc: docs/architecture/events.md#envelope-rules: a boolean, a list or an object is refused when an event is made (D117).
     @Test
-    @DisplayName("newEvent refuses an object payload value")
-    void newEventRefusesAnObjectPayloadValue() {
-        Map<String, Object> payload = EventSamples.payloadOf("branch", LibraryBranchId.of("branch-1").value());
+    @DisplayName("newEvent refuses a boolean, a list and an object payload value")
+    void newEventRefusesABooleanAListAndAnObjectPayloadValue() {
+        Map<String, Object> flag = EventSamples.payloadOf("flag", Boolean.TRUE);
+        Map<String, Object> items = EventSamples.payloadOf("items", List.of("a"));
+        Map<String, Object> thing = EventSamples.payloadOf("thing", new Object());
 
-        IllegalArgumentException error = Assertions.assertThrowsExactly(
-            IllegalArgumentException.class, () -> EventSamples.newEventWith(payload));
-
-        Assertions.assertTrue(error.getMessage().contains("branch"));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(flag));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(items));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(thing));
     }
 
-    // C# EventTests: newEvent refuses a long above the safe range.
+    // Doc: docs/architecture/events.md#envelope-rules: a number beyond plus or minus 9007199254740991 is refused when an event is made (D117).
     @Test
-    @DisplayName("newEvent refuses a long above the safe range")
-    void newEventRefusesALongAboveTheSafeRange() {
-        Map<String, Object> payload = EventSamples.payloadOf("till", 9007199254740992L);
+    @DisplayName("newEvent refuses a long outside the safe range")
+    void newEventRefusesALongOutsideTheSafeRange() {
+        Map<String, Object> above = EventSamples.payloadOf("till", 9007199254740992L);
+        Map<String, Object> below = EventSamples.payloadOf("till", -9007199254740992L);
 
-        IllegalArgumentException error = Assertions.assertThrowsExactly(
-            IllegalArgumentException.class, () -> EventSamples.newEventWith(payload));
-
-        Assertions.assertTrue(error.getMessage().contains("till"));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(above));
+        Assertions.assertThrows(RuntimeException.class, () -> EventSamples.newEventWith(below));
     }
 
-    // C# EventTests: newEvent refuses a long below the safe range.
-    @Test
-    @DisplayName("newEvent refuses a long below the safe range")
-    void newEventRefusesALongBelowTheSafeRange() {
-        Map<String, Object> payload = EventSamples.payloadOf("till", -9007199254740992L);
-
-        IllegalArgumentException error = Assertions.assertThrowsExactly(
-            IllegalArgumentException.class, () -> EventSamples.newEventWith(payload));
-
-        Assertions.assertTrue(error.getMessage().contains("till"));
-    }
-
-    // C# EventTests: newEvent accepts both safe bounds and keeps the values.
+    // Doc: docs/architecture/events.md#envelope-rules: a whole number within plus or minus 9007199254740991 is a payload value, both bounds included, and the event keeps it.
     @Test
     @DisplayName("newEvent accepts both safe bounds")
     void newEventAcceptsBothSafeBounds() {
@@ -224,7 +196,7 @@ final class EventsTest {
         Assertions.assertEquals(Long.valueOf(-9007199254740991L), low.payload().get("till"));
     }
 
-    // C# Events.CheckPayload: a String and null are payload values; a null value stays in the payload.
+    // Doc: docs/architecture/events.md#envelope-rules: text and null are payload values; a null value stays in the payload.
     @Test
     @DisplayName("newEvent accepts a string and a null")
     void newEventAcceptsAStringAndANull() {
@@ -239,7 +211,7 @@ final class EventsTest {
         Assertions.assertNull(event.payload().get("till"));
     }
 
-    // C# Events.NewEvent: the envelope carries every argument, with schemaVersion 1.
+    // Doc: docs/architecture/events.md#envelope-rules: the envelope has the given ids, the type, the aggregate id, the time and the payload; schemaVersion is 1.
     @Test
     @DisplayName("newEvent fills the envelope")
     void newEventFillsTheEnvelope() {
@@ -256,7 +228,7 @@ final class EventsTest {
         Assertions.assertEquals(Long.valueOf(5000L), event.payload().get("till"));
     }
 
-    // C# Events.NewEvent: a null causationId stays null.
+    // Doc: docs/architecture/events.md#envelope-rules: an event a command publishes has causationId null.
     @Test
     @DisplayName("newEvent keeps a null causationId")
     void newEventKeepsANullCausationId() {
@@ -265,7 +237,7 @@ final class EventsTest {
         Assertions.assertNull(event.causationId());
     }
 
-    // C# Events.NewEvent: the payload is a copy, so a later change to the caller's map cannot change the event.
+    // Doc: docs/architecture/events.md#envelope-rules: an event keeps its own copy of its payload, so changing the map that was passed in does not change the event.
     @Test
     @DisplayName("newEvent copies the payload")
     void newEventCopiesThePayload() {
@@ -279,33 +251,14 @@ final class EventsTest {
         Assertions.assertEquals("book-1", event.payload().get("bookId"));
     }
 
-    // C# Events.MaxSafeInteger: 2^53 - 1, JavaScript's Number.MAX_SAFE_INTEGER.
+    // Doc: docs/architecture/faces.md#java-names: Events.MAX_SAFE_INTEGER, the range bound of events.md#envelope-rules (9007199254740991).
     @Test
     @DisplayName("MAX_SAFE_INTEGER is 2^53 - 1")
     void maxSafeIntegerIs2To53Minus1() {
         Assertions.assertEquals(9007199254740991L, Events.MAX_SAFE_INTEGER);
     }
 
-    // C# MalformedEvent: the message reads "malformed <type> <eventId>: <reason>".
-    @Test
-    @DisplayName("MalformedEvent message names the event type and id")
-    void malformedEventMessageNamesTheEventTypeAndId() {
-        DomainEvent event = EventSamples.handBuilt(new HashMap<>());
-
-        MalformedEvent error = Assertions.assertThrowsExactly(
-            MalformedEvent.class, () -> Events.eventField(event, "bookId", EventsTest::bookIdField));
-
-        Assertions.assertEquals("malformed BookPlacedOnHold event-1: bookId must be a string", error.getMessage());
-    }
-
     private static Result<String, ValidationError> bookIdField(String text) {
         return Results.trimmedNonEmpty("bookId", text);
-    }
-
-    private static void assertMalformed(String field, String reason, MalformedEvent error) {
-        Assertions.assertEquals("BookPlacedOnHold", error.eventType());
-        Assertions.assertEquals("event-1", error.eventId());
-        Assertions.assertEquals(field, error.field());
-        Assertions.assertTrue(error.getMessage().endsWith(": " + reason));
     }
 }

@@ -15,8 +15,9 @@ import library.commons.Result;
 import library.commons.ValidationError;
 import org.junit.jupiter.api.Assertions;
 
-// Lead-owned test helper: one catalogue over its own in-memory database, wired as the Node and C# tests wire it (a
-// sealed bus holding only the catalogue module, a clock fixed at 1000, ids "id-1", "id-2", ...). The caller passes
+// Lead-owned test helper: one catalogue over its own in-memory database, wired as docs/architecture/faces.md#main
+// wires the modules (a sealed bus holding only the catalogue module, a clock fixed at 1000, ids "id-1", "id-2", ...;
+// tests must not depend on the numerals). The caller passes
 // the outbox the bus uses, so a test can record what is published or make the append fail. Each test closes its rig
 // with try-with-resources, because the tests may not use lifecycle hooks.
 final class CatalogueRig implements AutoCloseable {

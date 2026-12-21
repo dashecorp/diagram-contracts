@@ -1,5 +1,6 @@
 package library.tests.main;
 
+import java.util.List;
 import library.main.LibraryApp;
 import library.main.LibraryDependencies;
 import library.main.LibraryMain;
@@ -7,49 +8,72 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// G5 (docs/verification/flow-recordings.md, D21, D50): LibraryApp.recordFlow(flow) starts the log of one flow; main's
-// own FlowLog writer is the only code that touches a file. The tests see the log through LibraryApp.flowLogText(flow),
-// which reads back <flowLogDirectory>/java/<flow>.jsonl and throws when that file does not exist. They use directories
-// of their own under /tmp, never the shared one CI compares.
+// docs/verification/flow-recordings.md: LibraryApp.recordFlow(flow) starts the log of one flow; main's own FlowLog
+// writer is the only code that touches a file. The tests see the log through LibraryApp.flowLogText(flow), a test seam
+// (docs/architecture/faces.md#main) that reads the flow's log and fails when that flow was not recorded. They use
+// directories of their own under /tmp, never the shared one CI compares. The texts of recordFlow's errors are not
+// contract (D113); the tests check that it fails.
 final class MainRecordFlowTest {
 
-    // C# MainTests / Node main.test.ts G5/F5: the log exists and is empty as soon as the flow is recorded (flowLogText
-    // would throw if it did not exist), one command is then one exact line in the format flows.ts reads, and
-    // recording the flow again empties the log.
+    // Doc: docs/verification/flow-recordings.md#reading-a-flow-recording: a recording writes one record per message,
+    // with the keys of the table (flow, seq from 1, sender actor, receiver, kind call, name as the diagram writes it,
+    // publication null for a call); docs/verification/flow-recordings.md#how-the-evidence-is-produced: starting a
+    // recording creates the log empty, and starting it again empties it. AddBook is setup and its line is not pinned:
+    // the add-book-instance diagram starts at AddBookInstance.
     @Test
-    @DisplayName("G5/F5: recordFlow creates its flow's log empty at once, and empties it again when the flow is recorded again")
-    void g5F5RecordFlowCreatesItsFlowsLogEmptyAtOnceAndEmptiesItAgainWhenTheFlowIsRecordedAgain() {
+    @DisplayName("G5: recordFlow creates its flow's log empty at once, records AddBookInstance as one call, and empties the log when the flow is recorded again")
+    void g5RecordFlowCreatesItsFlowsLogEmptyAtOnceRecordsAddBookInstanceAsOneCallAndEmptiesTheLogWhenTheFlowIsRecordedAgain() {
         try (MainRig rig = MainRig.open("/tmp/flow-log-main-record-flow")) {
             rig.app.recordFlow("add-book-instance");
             Assertions.assertEquals("", rig.app.flowLogText("add-book-instance"));
 
-            rig.addBook("0321125215");
-            Assertions.assertEquals(
-                "{\"flow\":\"add-book-instance\",\"seq\":1,\"sender\":\"actor\",\"receiver\":\"catalogue\","
-                    + "\"kind\":\"call\",\"name\":\"AddBook\",\"publication\":null}\n",
-                rig.app.flowLogText("add-book-instance"));
+            rig.addCopy("0321125215", "Circulating", "branch-1");
+            String log = rig.app.flowLogText("add-book-instance");
+            Assertions.assertFalse(log.isEmpty());
+            String addInstance = lineNamed(log, "AddBookInstance");
+            for (String field : List.of(
+                "\"flow\":\"add-book-instance\"",
+                "\"sender\":\"actor\"",
+                "\"receiver\":\"catalogue\"",
+                "\"kind\":\"call\"",
+                "\"publication\":null")) {
+                Assertions.assertTrue(addInstance.contains(field), field + " in " + addInstance);
+            }
 
             rig.app.recordFlow("add-book-instance");
             Assertions.assertEquals("", rig.app.flowLogText("add-book-instance"));
         }
     }
 
-    // C# MainTests / Node main.test.ts G5: without a flow log directory recordFlow throws; with one, a name that is
-    // not a flow name (here one that would leave the directory) is refused with its own message.
+    // Doc: docs/architecture/faces.md#main: recordFlow without a log directory fails.
     @Test
-    @DisplayName("G5: recordFlow throws without a flowLog, and for a name that is not a flow name")
-    void g5RecordFlowThrowsWithoutAFlowLogAndForANameThatIsNotAFlowName() {
+    @DisplayName("G5: recordFlow fails without a flow log directory")
+    void g5RecordFlowFailsWithoutAFlowLogDirectory() {
         try (LibraryApp unlogged = LibraryMain.create(
             new LibraryDependencies(":memory:", ":memory:", new StillClock(0L), new NumberedIds(), null))) {
-            IllegalStateException missing =
-                Assertions.assertThrowsExactly(IllegalStateException.class, () -> unlogged.recordFlow("add-book-instance"));
-            Assertions.assertEquals("recordFlow needs a flow log directory", missing.getMessage());
+            Assertions.assertThrows(RuntimeException.class, () -> unlogged.recordFlow("add-book-instance"));
         }
+    }
 
+    // Doc: docs/architecture/faces.md#main: a flow name matches ^[a-z][a-z0-9-]*$, and any other fails.
+    @Test
+    @DisplayName("G5: recordFlow fails for a name that is not a flow name")
+    void g5RecordFlowFailsForANameThatIsNotAFlowName() {
         try (MainRig rig = MainRig.open("/tmp/flow-log-main-flow-name")) {
-            IllegalArgumentException invalid = Assertions.assertThrowsExactly(
-                IllegalArgumentException.class, () -> rig.app.recordFlow("../add-book-instance"));
-            Assertions.assertEquals("not a flow name: ../add-book-instance", invalid.getMessage());
+            for (String name : List.of("../add-book-instance", "Add-Book-Instance", "1-add-book", "add_book", "")) {
+                Assertions.assertThrows(RuntimeException.class, () -> rig.app.recordFlow(name), name);
+            }
+            rig.app.recordFlow("a1-b2");
+            Assertions.assertEquals("", rig.app.flowLogText("a1-b2"));
         }
+    }
+
+    private static String lineNamed(String log, String name) {
+        for (String line : log.split("\n")) {
+            if (line.contains("\"name\":\"" + name + "\"")) {
+                return line;
+            }
+        }
+        throw new AssertionError("no record named " + name + " in " + log);
     }
 }

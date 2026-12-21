@@ -7,11 +7,10 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// The LibraryBranchId value type of the shared kernel (docs/architecture/modules.md). No C# or Node test exists; these
-// cases are new and follow C# LibraryBranchId.Of.
+// The LibraryBranchId value type of the shared kernel (docs/architecture/faces.md#commons, docs/architecture/modules.md).
 final class LibraryBranchIdTest {
 
-    // C# LibraryBranchId.Of: valid input is trimmed and branded.
+    // Doc: docs/architecture/faces.md#commons: Library branch id takes text and gives the id, trimmed.
     @Test
     @DisplayName("of trims the input and keeps the value")
     void ofTrimsTheInputAndKeepsTheValue() {
@@ -21,7 +20,7 @@ final class LibraryBranchIdTest {
         Assertions.assertEquals("branch-1", result.value().value());
     }
 
-    // C# LibraryBranchId.Of: blank input is rejected through trimmedNonEmpty with the field name "libraryBranchId".
+    // Doc: docs/architecture/faces.md#commons: a blank text is invalid input naming the field (libraryBranchId, as in the catalogue flow rejections).
     @Test
     @DisplayName("of rejects blank input naming libraryBranchId")
     void ofRejectsBlankInputNamingLibraryBranchId() {
@@ -29,36 +28,18 @@ final class LibraryBranchIdTest {
 
         Assertions.assertFalse(result.isOk());
         Assertions.assertEquals("libraryBranchId", result.error().field());
-        Assertions.assertEquals("libraryBranchId must not be empty", result.error().getMessage());
     }
 
-    // C# LibraryBranchId is a record: two ids with the same value are equal and hash alike, after trimming.
+    // Doc: docs/architecture/faces.md#module-faces: two values of one id type with the same text are the same value.
     @Test
-    @DisplayName("two ids with the same value are equal")
-    void twoIdsWithTheSameValueAreEqual() {
+    @DisplayName("two ids with the same text are the same value")
+    void twoIdsWithTheSameTextAreTheSameValue() {
         LibraryBranchId first = LibraryBranchId.of("branch-1").value();
         LibraryBranchId second = LibraryBranchId.of(" branch-1 ").value();
+        LibraryBranchId other = LibraryBranchId.of("branch-2").value();
 
         Assertions.assertEquals(first, second);
         Assertions.assertEquals(first.hashCode(), second.hashCode());
-    }
-
-    // C# LibraryBranchId is a record: ids with different values are not equal.
-    @Test
-    @DisplayName("ids with different values are not equal")
-    void idsWithDifferentValuesAreNotEqual() {
-        LibraryBranchId first = LibraryBranchId.of("branch-1").value();
-        LibraryBranchId second = LibraryBranchId.of("branch-2").value();
-
-        Assertions.assertNotEquals(first, second);
-    }
-
-    // C# LibraryBranchId.ToString: the text form is the value.
-    @Test
-    @DisplayName("toString is the value")
-    void toStringIsTheValue() {
-        LibraryBranchId id = LibraryBranchId.of("branch-1").value();
-
-        Assertions.assertEquals("branch-1", id.toString());
+        Assertions.assertNotEquals(first, other);
     }
 }

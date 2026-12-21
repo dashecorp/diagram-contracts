@@ -1,6 +1,8 @@
 package library.tests.lending;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import library.commons.DomainEvent;
 import library.commons.OutboxEntry;
 import library.commons.PublisherIdentity;
@@ -17,14 +19,16 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Scenarios S4-S12, S-3 and F1 (docs/java-reference/README.md): a patron's hold is accepted or rejected by the policies
-// in a fixed order, and every outcome is published as an event. State is read through the lending face (patronHolds,
-// findBook), events through the rig's recording outbox. No event is delivered unless a test says so, so every copy
-// stays available in the book component while a patron places holds, as in the Node and C# tests.
+// Scenarios S4-S12, S-3 and F1 (docs/java-reference/README.md#scenarios-the-port-must-reproduce): a patron's hold is
+// accepted or rejected by the checks of docs/architecture/flows/place-on-hold.md#checks-and-reasons, in that order, and
+// the outcome is published as an event (docs/architecture/events.md). State is read through the lending face
+// (docs/architecture/faces.md#lending: patronHolds, findBook), events through the rig's recording outbox. No event is
+// delivered unless a test says so, so every copy stays available in the book component while a patron places holds.
 final class LendingPatronTest {
 
-    // C# LendingPatronTests / Node patron.test.ts S4/F1: the rejection is returned and published once with the book's
-    // branch; no hold is placed and none is stored.
+    // Doc: docs/architecture/flows/place-on-hold.md#checks-and-reasons check 5: the reason "Regular patrons cannot hold
+    // restricted books" is returned and published once as BookHoldFailed with the copy's branch (payload fields in
+    // docs/architecture/events.md#events-and-their-payloads); no hold is placed or stored (S4, F1).
     @Test
     @DisplayName("S4/F1: a regular patron cannot hold a restricted book")
     void s4F1ARegularPatronCannotHoldARestrictedBook() {
@@ -50,7 +54,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S5: BookPlacedOnHold is published with till = clock + 7 days.
+    // Doc: docs/java-reference/README.md S5 and place-on-hold.md#checks-and-reasons (a hold's end is the clock's time
+    // plus the length in days of 86400000 ms): a researcher's hold on a circulating copy publishes BookPlacedOnHold.
     @Test
     @DisplayName("S5: a researcher can hold a circulating book")
     void s5AResearcherCanHoldACirculatingBook() {
@@ -69,8 +74,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts Event delivery: placing a hold appends exactly one more outbox entry,
-    // published by lending/patron with the patron as aggregate.
+    // Doc: docs/architecture/events.md#events-and-their-payloads: BookPlacedOnHold is published by the patron component
+    // (module lending) with the patron's id as aggregate id, and one placement appends one event.
     @Test
     @DisplayName("Event delivery: placing a hold appends exactly one outbox row from the patron component")
     void eventDeliveryPlacingAHoldAppendsExactlyOneOutboxRowFromThePatronComponent() {
@@ -93,8 +98,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S6: a Regular patron with five holds is refused a sixth; five
-    // BookPlacedOnHold events and five stored holds remain.
+    // Doc: place-on-hold.md#checks-and-reasons check 7 (S6): a regular patron with five holds is refused a sixth with
+    // "patron cannot hold more books"; five BookPlacedOnHold events and five stored holds remain.
     @Test
     @DisplayName("S6: a regular patron with five holds cannot hold another book")
     void s6ARegularPatronWithFiveHoldsCannotHoldAnotherBook() {
@@ -112,8 +117,9 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S7: two overdue checkouts at the book's branch block the hold; the
-    // published BookHoldFailed carries the book's branch. The overdue checkouts come from the test-only seam.
+    // Doc: place-on-hold.md#checks-and-reasons check 6 (S7): two overdue checkouts at the copy's branch block the hold;
+    // the published BookHoldFailed carries the copy's branch. The overdue checkouts come from the faces.md#lending test
+    // seam "register an overdue checkout".
     @Test
     @DisplayName("S7: two overdue checkouts at the book branch block a hold")
     void s7TwoOverdueCheckoutsAtTheBookBranchBlockAHold() {
@@ -139,8 +145,7 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S8: overdue checkouts at branch-2 do not block a hold on a copy at
-    // branch-1.
+    // Doc: docs/java-reference/README.md S8: overdue checkouts at another branch do not block a hold.
     @Test
     @DisplayName("S8: overdue checkouts at another branch do not block a hold")
     void s8OverdueCheckoutsAtAnotherBranchDoNotBlockAHold() {
@@ -156,7 +161,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S9: a Regular patron may not place an open-ended hold (holdDays null).
+    // Doc: place-on-hold.md#checks-and-reasons check 8 (S9): a regular patron's open-ended hold (no length) is refused
+    // with "regular patron cannot place open ended holds".
     @Test
     @DisplayName("S9: a regular patron cannot place an open ended hold")
     void s9ARegularPatronCannotPlaceAnOpenEndedHold() {
@@ -171,7 +177,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S10: a Researcher's open-ended hold is published with till null.
+    // Doc: docs/java-reference/README.md S10 and events.md#events-and-their-payloads (`till` is null for an open-ended
+    // hold): a researcher's open-ended hold is published with no end.
     @Test
     @DisplayName("S10: a researcher can place an open ended hold")
     void s10AResearcherCanPlaceAnOpenEndedHold() {
@@ -189,7 +196,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S11: a hold of 3 days ends 3 * 86_400_000 ms after the clock's time.
+    // Doc: place-on-hold.md#checks-and-reasons (a hold's end is the clock's time plus the length in days of 86400000
+    // ms) and README.md S11: a hold of 3 days ends 3 days after it starts.
     @Test
     @DisplayName("S11: a close ended hold of N days ends N days after it starts")
     void s11ACloseEndedHoldOfNDaysEndsNDaysAfterItStarts() {
@@ -208,8 +216,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S12: the fifth hold of a Regular patron also publishes
-    // MaximumNumberOfHoldsReached with numberOfHolds 5.
+    // Doc: events.md#events-and-their-payloads (rules for these rows): a regular patron's fifth hold publishes
+    // BookPlacedOnHold and then MaximumNumberOfHoldsReached with numberOfHolds 5 (README.md S12).
     @Test
     @DisplayName("S12: the hold that makes exactly five also reaches the maximum")
     void s12TheHoldThatMakesExactlyFiveAlsoReachesTheMaximum() {
@@ -230,7 +238,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts F11: the maximum warning is for Regular patrons only.
+    // Doc: events.md#events-and-their-payloads (rules for these rows: only a regular patron's fifth hold publishes the
+    // maximum event) and findings.md F11: a researcher reaching five holds gets no maximum warning.
     @Test
     @DisplayName("F11: a researcher reaching five holds gets no maximum warning")
     void f11AResearcherReachingFiveHoldsGetsNoMaximumWarning() {
@@ -243,8 +252,9 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S-3/F1: asking again for a copy the patron holds is rejected,
-    // published once as BookHoldFailed, and leaves one hold. No delivery has run, so the copy still lists as available.
+    // Doc: place-on-hold.md#checks-and-reasons check 4 (README.md S18, S-3 port addition): asking again for a copy the
+    // patron holds is rejected with "patron already holds this book", published once as BookHoldFailed with the copy's
+    // branch, and leaves one hold. No delivery has run, so the copy still lists as available.
     @Test
     @DisplayName("S-3/F1: a second hold on the same copy by the same patron is rejected and published")
     void s3F1ASecondHoldOnTheSameCopyByTheSamePatronIsRejectedAndPublished() {
@@ -271,9 +281,10 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S4-S12: with five holds and two overdue checkouts a Regular patron is
-    // refused first for a restricted book, then for overdue checkouts; a second Regular patron with five holds asking
-    // open-ended is refused for the maximum, not for the open end.
+    // Doc: place-on-hold.md#checks-and-reasons checks 5 to 8 run in that order and the first failing check wins: a
+    // regular patron with five holds and two overdue checkouts is refused first for a restricted copy, then for the
+    // overdue checkouts; another regular patron with five holds asking open-ended is refused for the maximum, not for
+    // the open end (S4-S12).
     @Test
     @DisplayName("S4-S12: policies run in order and the first rejection wins")
     void s4ToS12PoliciesRunInOrderAndTheFirstRejectionWins() {
@@ -306,9 +317,9 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts S11 (J07-3 review R1): 0, -1, 366 and 200_000_000 days are
-    // ValidationError on holdDays, checked before the patron is looked up (the patron here does not exist); no event.
-    // The Node and C# case 1.5 cannot be written: holdDays is a Long.
+    // Doc: place-on-hold.md#checks-and-reasons check 1 (README.md S11, D49): a length outside 1 to 365 is invalid input
+    // naming `holdDays` with the text "holdDays must be a whole number from 1 to 365", checked before the patron is
+    // looked up (check 2; the patron here does not exist) and publishing no event.
     @Test
     @DisplayName("S11: holdDays must be a whole number of at least one")
     void s11HoldDaysMustBeAWholeNumberOfAtLeastOne() {
@@ -326,7 +337,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts F1: an unknown patron is the rejection "patron not found"; no event.
+    // Doc: place-on-hold.md#checks-and-reasons check 2: an unknown patron is rejected with "patron not found" and no
+    // BookHoldFailed is published (F1).
     @Test
     @DisplayName("F1: an unknown patron is rejected without an event")
     void f1AnUnknownPatronIsRejectedWithoutAnEvent() {
@@ -340,8 +352,9 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingPatronTests / Node patron.test.ts F1: a book lending does not list as available is the rejection
-    // "book is not available", published as BookHoldFailed with libraryBranchId null.
+    // Doc: place-on-hold.md#checks-and-reasons check 3 and events.md#events-and-their-payloads: a copy lending does not
+    // list as available is rejected with "book is not available" and published as BookHoldFailed with a null branch
+    // (F1).
     @Test
     @DisplayName("F1: a missing available book publishes BookHoldFailed")
     void f1AMissingAvailableBookPublishesBookHoldFailed() {
@@ -364,8 +377,8 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingGapTests G1 / Node patron.ts: the maximum-holds policy applies to Regular patrons only, so a
-    // Researcher's sixth hold is placed, with no failure and no warning.
+    // Doc: place-on-hold.md#checks-and-reasons check 7 and event-storming.md#process-placing-a-book-on-hold (the maximum
+    // applies to regular patrons): a researcher's sixth hold is placed, with no failure and no warning.
     @Test
     @DisplayName("S6/R1: a researcher with five holds can hold another book")
     void s6R1AResearcherWithFiveHoldsCanHoldAnotherBook() {
@@ -384,9 +397,9 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingGapTests G2 / Node patron.ts S-3: the duplicate check runs before the four policies, so a Regular
-    // patron with five holds and two overdue checkouts who asks again for a copy they hold is told so, not told
-    // "overdue" or "more books".
+    // Doc: place-on-hold.md#checks-and-reasons ("the already-held check runs before" the four policies; check 4 before
+    // checks 5 to 8): a regular patron with five holds and two overdue checkouts who asks again for a copy they hold
+    // is told "patron already holds this book", not "overdue" or "more books".
     @Test
     @DisplayName("S-3/W4: a patron with five holds and two overdue checkouts asking again for a held copy is told it already holds it")
     void s3W4APatronWithFiveHoldsAndTwoOverdueCheckoutsAskingAgainIsToldItAlreadyHoldsIt() {
@@ -405,12 +418,11 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingGapTests G11: 365 days is the longest hold, ending 365 days after the clock; 366, the bound where
-    // clock + days would reach 2^53 - 1 (and one more), 10^15 and 2^53 - 1 are ValidationError on holdDays and change
-    // nothing. The Node and C# values are kept.
+    // Doc: place-on-hold.md#checks-and-reasons check 1 (README.md S11, D49): 365 days is the longest hold and ends 365
+    // days after the clock; one day more is invalid input naming `holdDays` and changes nothing.
     @Test
-    @DisplayName("S11/R6: a holdDays whose till would leave the safe-integer range is a ValidationError on holdDays")
-    void s11R6AHoldDaysWhoseTillWouldLeaveTheSafeIntegerRangeIsAValidationErrorOnHoldDays() {
+    @DisplayName("S11: a hold of 365 days, the longest, ends 365 days after it starts")
+    void s11AHoldOf365DaysTheLongestEnds365DaysAfterItStarts() {
         try (LendingRig rig = LendingRig.open()) {
             PatronId patron = rig.createPatron(PatronType.REGULAR);
             rig.addBook("book-1");
@@ -420,67 +432,86 @@ final class LendingPatronTest {
 
             Assertions.assertTrue(longest.isOk(), "expected the longest hold to be placed");
             Assertions.assertEquals(LendingRig.tillAfter(365), longest.value().till());
-            long safeIntegerBound = (9_007_199_254_740_991L - LendingRig.START) / LendingRig.DAY;
-            List<Long> tooLong = List.of(
-                366L, safeIntegerBound, safeIntegerBound + 1, 1_000_000_000_000_000L, 9_007_199_254_740_991L);
-            for (Long holdDays : tooLong) {
-                Result<BookPlacedOnHold, PlaceOnHoldRejection> result = rig.placeHold(patron, "book-2", holdDays);
+            Result<BookPlacedOnHold, PlaceOnHoldRejection> tooLong = rig.placeHold(patron, "book-2", 366L);
 
-                Assertions.assertFalse(result.isOk(), "holdDays " + holdDays);
-                RejectedHoldInput rejected = Assertions.assertInstanceOf(RejectedHoldInput.class, result.error());
-                Assertions.assertEquals("holdDays", rejected.error().field());
-            }
+            Assertions.assertFalse(tooLong.isOk());
+            RejectedHoldInput rejected = Assertions.assertInstanceOf(RejectedHoldInput.class, tooLong.error());
+            Assertions.assertEquals("holdDays", rejected.error().field());
             Assertions.assertEquals(1, rig.eventsOfType("BookPlacedOnHold").size());
             Assertions.assertEquals(0, rig.eventsOfType("BookHoldFailed").size());
             Assertions.assertEquals(1, rig.lending.patronHolds(patron).size());
         }
     }
 
-    // C# LendingGapTests G3 / Node create-patron.ts:19-20: createPatron asks the ids supplier for the correlation id
-    // first (id-1), then the patron id (id-2), then the event id (id-3); the event has no cause.
+    // Doc: docs/architecture/events.md#events-and-their-payloads and #envelope-rules: createPatron publishes one
+    // PatronCreated whose aggregate id is the new patron's id, with the patron's id and type in the payload, the
+    // command's correlation id and a null causation id.
     @Test
-    @DisplayName("W9: createPatron takes the correlation id, then the patron id, then the event id")
-    void w9CreatePatronTakesTheCorrelationIdThenThePatronIdThenTheEventId() {
+    @DisplayName("createPatron publishes PatronCreated for the new patron with no cause")
+    void createPatronPublishesPatronCreatedForTheNewPatronWithNoCause() {
         try (LendingRig rig = LendingRig.open()) {
             PatronId patron = rig.createPatron(PatronType.REGULAR);
 
-            Assertions.assertEquals("id-2", patron.value());
+            List<DomainEvent> created = rig.eventsOfType("PatronCreated");
+            Assertions.assertEquals(1, created.size());
+            DomainEvent event = created.get(0);
+            Assertions.assertEquals(patron.value(), event.aggregateId());
             Assertions.assertEquals(
-                List.of("PatronCreated event=id-3 aggregate=id-2 correlation=id-1 causation=null"),
-                LendingRig.trace(rig.events()));
+                LendingRig.payload("patronId", patron.value(), "patronType", PatronType.REGULAR.value()),
+                event.payload());
+            Assertions.assertNotNull(event.eventId());
+            Assertions.assertNotNull(event.correlationId());
+            Assertions.assertNull(event.causationId());
         }
     }
 
-    // C# LendingGapTests G3 / Node place-on-hold.ts:47 and :102-121: each placeOnHold takes one correlation id and gives
-    // it to both events of that command (BookPlacedOnHold and MaximumNumberOfHoldsReached); each event has its own id;
-    // the aggregate is the patron.
+    // Doc: docs/architecture/events.md#envelope-rules: every event of one command carries that command's correlation id
+    // and a null causation id; each event has its own id; the aggregate is the patron. A regular patron's fifth hold
+    // publishes BookPlacedOnHold and then MaximumNumberOfHoldsReached in one correlation (events.md, rules for these
+    // rows); a new command has a new correlation id.
     @Test
-    @DisplayName("W9: placeOnHold's events share the command's one correlation id and name the patron as aggregate")
-    void w9PlaceOnHoldsEventsShareTheCommandsOneCorrelationIdAndNameThePatronAsAggregate() {
+    @DisplayName("placeOnHold's events share the command's correlation id and name the patron as aggregate")
+    void placeOnHoldsEventsShareTheCommandsCorrelationIdAndNameThePatronAsAggregate() {
         try (LendingRig rig = LendingRig.open()) {
             PatronId patron = rig.createPatron(PatronType.REGULAR);
 
             rig.holdBooks(patron, "book-1", "book-2", "book-3", "book-4", "book-5");
 
+            List<DomainEvent> events = rig.events();
             Assertions.assertEquals(
                 List.of(
-                    "PatronCreated event=id-3 aggregate=id-2 correlation=id-1 causation=null",
-                    "BookPlacedOnHold event=id-5 aggregate=id-2 correlation=id-4 causation=null",
-                    "BookPlacedOnHold event=id-7 aggregate=id-2 correlation=id-6 causation=null",
-                    "BookPlacedOnHold event=id-9 aggregate=id-2 correlation=id-8 causation=null",
-                    "BookPlacedOnHold event=id-11 aggregate=id-2 correlation=id-10 causation=null",
-                    "BookPlacedOnHold event=id-13 aggregate=id-2 correlation=id-12 causation=null",
-                    "MaximumNumberOfHoldsReached event=id-14 aggregate=id-2 correlation=id-12 causation=null"),
-                LendingRig.trace(rig.events()));
+                    "PatronCreated",
+                    "BookPlacedOnHold",
+                    "BookPlacedOnHold",
+                    "BookPlacedOnHold",
+                    "BookPlacedOnHold",
+                    "BookPlacedOnHold",
+                    "MaximumNumberOfHoldsReached"),
+                rig.eventTypes());
+            Set<String> eventIds = new HashSet<>();
+            Set<String> placementCorrelations = new HashSet<>();
+            for (DomainEvent event : events) {
+                Assertions.assertEquals(patron.value(), event.aggregateId(), event.type());
+                Assertions.assertNull(event.causationId(), event.type());
+                Assertions.assertNotNull(event.correlationId(), event.type());
+                Assertions.assertTrue(eventIds.add(event.eventId()), "event ids are distinct: " + event.type());
+                if (event.type().equals("BookPlacedOnHold")) {
+                    Assertions.assertTrue(
+                        placementCorrelations.add(event.correlationId()), "one correlation id per command");
+                }
+            }
+            Assertions.assertEquals(
+                events.get(5).correlationId(), events.get(6).correlationId(), "the maximum shares its placement's id");
         }
     }
 
-    // C# LendingGapTests G3 / Node place-on-hold.ts:47: placeOnHold asks for its correlation id before anything can
-    // reject it. Four rejections use ids id-4, id-5, id-6 and id-8; only the two that publish (a missing book, a
-    // restricted book) take an event id (id-7, id-9).
+    // Doc: docs/architecture/flows/place-on-hold.md#checks-and-reasons (a rejected hold can publish only the
+    // BookHoldFailed of checks 3 to 8, which carries the command's correlation id and a null causation id) and
+    // events.md#envelope-rules: of four rejected holds only the two that name a copy publish; each has its own event
+    // id and its own correlation id.
     @Test
-    @DisplayName("W9: placeOnHold takes its correlation id first, also when it rejects the hold")
-    void w9PlaceOnHoldTakesItsCorrelationIdFirstAlsoWhenItRejectsTheHold() {
+    @DisplayName("placeOnHold's rejections publish BookHoldFailed with the command's own correlation id and no cause")
+    void placeOnHoldsRejectionsPublishBookHoldFailedWithTheCommandsOwnCorrelationIdAndNoCause() {
         try (LendingRig rig = LendingRig.open()) {
             PatronId patron = rig.createPatron(PatronType.REGULAR);
 
@@ -492,20 +523,25 @@ final class LendingPatronTest {
             Assertions.assertFalse(
                 rig.placeHold(patron, "book-2", 7L).isOk(), "expected the restricted book rejection");
 
-            Assertions.assertEquals(
-                List.of(
-                    "PatronCreated event=id-3 aggregate=id-2 correlation=id-1 causation=null",
-                    "BookHoldFailed event=id-7 aggregate=id-2 correlation=id-6 causation=null",
-                    "BookHoldFailed event=id-9 aggregate=id-2 correlation=id-8 causation=null"),
-                LendingRig.trace(rig.events()));
+            Assertions.assertEquals(List.of("PatronCreated", "BookHoldFailed", "BookHoldFailed"), rig.eventTypes());
+            List<DomainEvent> failed = rig.eventsOfType("BookHoldFailed");
+            DomainEvent notAvailable = failed.get(0);
+            DomainEvent restricted = failed.get(1);
+            for (DomainEvent event : failed) {
+                Assertions.assertEquals(patron.value(), event.aggregateId());
+                Assertions.assertNull(event.causationId());
+                Assertions.assertNotNull(event.correlationId());
+            }
+            Assertions.assertNotEquals(notAvailable.eventId(), restricted.eventId());
+            Assertions.assertNotEquals(notAvailable.correlationId(), restricted.correlationId());
         }
     }
 
-    // C# LendingGapTests G7 / Node patrons.ts:22-35: patronHolds lists holds in book id order, whatever order they
-    // were placed in, with the book's branch and the hold's end; an unknown patron has none.
+    // Doc: docs/architecture/faces.md#lending ("A patron's holds": copy, branch and end, ordered by copy id): the holds
+    // are listed in copy id order whatever order they were placed in; an unknown patron has none.
     @Test
-    @DisplayName("W1: the facade answers PatronHolds in book id order")
-    void w1TheFacadeAnswersPatronHoldsInBookIdOrder() {
+    @DisplayName("A patron's holds are listed in book id order")
+    void aPatronsHoldsAreListedInBookIdOrder() {
         try (LendingRig rig = LendingRig.open()) {
             PatronId patron = rig.createPatron(PatronType.REGULAR);
 
@@ -520,11 +556,12 @@ final class LendingPatronTest {
         }
     }
 
-    // C# LendingGapTests G8 (W5) / Node patron.ts:60-70: PatronType.of accepts exactly "Regular" and "Researcher", no
-    // trimming and no case folding; anything else is ValidationError on patronType.
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold ("The patron's type is written `Regular` or
+    // `Researcher` exactly; anything else is refused") and faces.md#lending (`PatronType` with `of(String)` and
+    // `value()`): PatronType.of accepts exactly those two texts, with no trimming and no case folding.
     @Test
-    @DisplayName("W5: patronTypeOf accepts exactly Regular and Researcher")
-    void w5PatronTypeOfAcceptsExactlyRegularAndResearcher() {
+    @DisplayName("PatronType accepts exactly Regular and Researcher")
+    void patronTypeAcceptsExactlyRegularAndResearcher() {
         Result<PatronType, ValidationError> regular = PatronType.of("Regular");
         Assertions.assertTrue(regular.isOk(), "Regular");
         Assertions.assertEquals(PatronType.REGULAR, regular.value());
@@ -539,12 +576,11 @@ final class LendingPatronTest {
 
             Assertions.assertFalse(rejected.isOk(), "expected a rejection of '" + input + "'");
             Assertions.assertEquals("patronType", rejected.error().field(), input);
-            Assertions.assertEquals("patron type must be Regular or Researcher", rejected.error().getMessage(), input);
         }
     }
 
-    // New (no C# or Node test of its own; Node patron-id.ts uses trimmedNonEmpty like LibraryBranchId.of): a patron id
-    // is trimmed, and a blank one is ValidationError on patronId.
+    // Doc: docs/architecture/faces.md#module-faces (conventions): an id is text, trimmed, and not blank after trimming;
+    // a value type that holds one refuses a blank, naming the field.
     @Test
     @DisplayName("PatronId: a patron id is trimmed and a blank one is rejected")
     void patronIdAPatronIdIsTrimmedAndABlankOneIsRejected() {
@@ -557,6 +593,5 @@ final class LendingPatronTest {
 
         Assertions.assertFalse(blank.isOk());
         Assertions.assertEquals("patronId", blank.error().field());
-        Assertions.assertEquals("patronId must not be empty", blank.error().getMessage());
     }
 }

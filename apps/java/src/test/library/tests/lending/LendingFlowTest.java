@@ -14,12 +14,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 // The flows of docs/architecture/flows (add-book-instance, place-on-hold) across the real catalogue and lending on one
-// bus (S3, S4, S5, S16, S24). The flow recordings (G5) come with main; the final state is asserted here. The place-on-hold
-// flow starts at the face, not at the HTTP route. The duplicate-hold flow is in LendingDuplicateHoldTest.
+// bus (S3, S4, S5, S16, S24). The flow recordings (G5, docs/verification/flow-recordings.md) check the message
+// sequence; the final state is asserted here. The place-on-hold flow starts at the face, not at the HTTP route
+// (docs/architecture/faces.md#lending). The duplicate-hold flow is in LendingDuplicateHoldTest.
 final class LendingFlowTest {
 
-    // C# AddBookInstanceTests / Node flows/add-book-instance.test.ts S3/F6: a copy added in the catalogue reaches
-    // lending's book component when the BookInstanceAddedToCatalogue event is delivered, at the branch it was added to.
+    // Doc: docs/architecture/flows/add-book-instance.md (final state: the copy is available at the branch given in
+    // AddBookInstance; S3, F6): a copy added in the catalogue reaches lending when its event is delivered.
     @Test
     @DisplayName("S3/F6: a copy added to the catalogue becomes available in lending at the branch it was added to")
     void s3F6ACopyAddedToTheCatalogueBecomesAvailableInLendingAtTheBranchItWasAddedTo() {
@@ -34,8 +35,8 @@ final class LendingFlowTest {
         }
     }
 
-    // C# AddBookInstanceTests / Node flows/add-book-instance.test.ts Event delivery: before the event is delivered
-    // lending does not know the copy.
+    // Doc: docs/architecture/events.md#handlers-and-their-ids (a copy added in the catalogue is available in lending
+    // only after its event is delivered) and flows/add-book-instance.md (the event is delivered asynchronously).
     @Test
     @DisplayName("Event delivery: a copy is not available in lending before its event is delivered")
     void eventDeliveryACopyIsNotAvailableInLendingBeforeItsEventIsDelivered() {
@@ -46,9 +47,8 @@ final class LendingFlowTest {
         }
     }
 
-    // C# PlaceOnHoldTests / Node flows/place-on-hold.test.ts S5/S16: after the hold and the delivery the patron holds
-    // the copy until clock + 3 days, the book is on hold by that patron and no longer available, and the sheet shows
-    // the hold active.
+    // Doc: docs/architecture/flows/place-on-hold.md (final state: the patron has the hold; the copy is on hold by that
+    // patron until the hold's end; the sheet shows the hold active; S5, S16).
     @Test
     @DisplayName("S5/S16: a hold leaves the patron holding it, the book on hold by that patron, and the sheet showing it active")
     void s5S16AHoldLeavesThePatronHoldingItTheBookOnHoldByThatPatronAndTheSheetShowingItActive() {
@@ -71,8 +71,8 @@ final class LendingFlowTest {
         }
     }
 
-    // C# PlaceOnHoldTests / Node flows/place-on-hold.test.ts S4/F1: a Regular patron's hold on a restricted copy is
-    // rejected and, after delivery, nothing changed: no hold, the copy still available, an empty sheet.
+    // Doc: docs/architecture/flows/place-on-hold.md ("A rejected hold changes no patron, copy or sheet"; S4, F1): a
+    // regular patron's hold on a restricted copy is rejected and, after delivery, nothing changed.
     @Test
     @DisplayName("S4/F1: a rejected hold changes no state anywhere")
     void s4F1ARejectedHoldChangesNoStateAnywhere() {

@@ -9,11 +9,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Scenario S22 (docs/java-reference/README.md): the daily sheet follows the patron events. Holds are active, then
+// Scenario S22 (docs/java-reference/README.md#scenarios-the-port-must-reproduce, rows in
+// docs/architecture/data.md#daily-sheet-rows): the daily sheet follows the patron events. Holds are active, then
 // canceled, expired or checked out; checkouts are checked out, then returned or overdue. Events no command produces yet
-// (checkout, return, expiry, overdue: later plan steps) are published here directly as the patron component, as the
-// Node and C# tests do; the rig then delivers everything pending and the sheet is read through sheetHolds and
-// sheetCheckouts. A handler that throws would end the delivery, so "nothing changed" cannot pass by a failure.
+// (checkout, return, expiry, overdue: docs/architecture/events.md lists their payload fields) are published here
+// directly as the patron component; the rig then delivers everything pending and the sheet is read through
+// sheetHolds and sheetCheckouts (docs/architecture/faces.md#lending). A handler that throws would end the delivery, so
+// "nothing changed" cannot pass by a failure.
 final class LendingDailySheetTest {
 
     private static final String COPY = "copy-1";
@@ -30,7 +32,8 @@ final class LendingDailySheetTest {
         return new SheetCheckout(LendingRig.book(book), LendingRig.patron(patron), LendingRig.branch(branch), status);
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22: a BookPlacedOnHold is an Active row with its end.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (holds, "placed on hold" -> Active) and events.md#events-and-their-payloads (`till`): a BookPlacedOnHold
+    // is an Active row with its end (S22).
     @Test
     @DisplayName("S22: a placed hold is an active row with its end")
     void s22APlacedHoldIsAnActiveRowWithItsEnd() {
@@ -42,7 +45,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22: a BookHoldCanceled for Bob cancels Bob's row only.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (holds, "hold canceled": Active -> Canceled; a row is keyed by book and patron): a BookHoldCanceled for
+    // Bob cancels Bob's row only (S22).
     @Test
     @DisplayName("S22: a canceled hold is canceled, and only that patron's row changes")
     void s22ACanceledHoldIsCanceledAndOnlyThatPatronsRowChanges() {
@@ -63,7 +67,7 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22: a BookHoldExpired makes the row Expired.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (holds, "hold expired": Active -> Expired): a BookHoldExpired makes the row Expired (S22).
     @Test
     @DisplayName("S22: an expired hold is expired")
     void s22AnExpiredHoldIsExpired() {
@@ -76,8 +80,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22: a BookCheckedOut closes the hold as CheckedOut and opens a
-    // checkout row.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (holds, "checked out": Active -> CheckedOut; checkouts, "checked out" -> CheckedOut): a BookCheckedOut
+    // closes the hold as CheckedOut and opens a checkout row (S22).
     @Test
     @DisplayName("S22: a checkout closes the hold as checked out and opens a checkout row")
     void s22ACheckoutClosesTheHoldAsCheckedOutAndOpensACheckoutRow() {
@@ -92,7 +96,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22: a BookReturned makes the checkout Returned.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (checkouts, "returned": CheckedOut or Overdue -> Returned): a BookReturned makes the checkout Returned
+    // (S22).
     @Test
     @DisplayName("S22: a returned checkout is returned")
     void s22AReturnedCheckoutIsReturned() {
@@ -105,8 +110,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22/F5: OverdueCheckoutRegistered makes the checkout Overdue,
-    // and a second registration leaves it Overdue.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (checkouts, "overdue registered": CheckedOut -> Overdue) and flows/register-overdue.md (F5): an
+    // OverdueCheckoutRegistered makes the checkout Overdue, and a second registration leaves it Overdue.
     @Test
     @DisplayName("S22/F5: an overdue checkout is marked once; a second registration changes nothing")
     void s22F5AnOverdueCheckoutIsMarkedOnceASecondRegistrationChangesNothing() {
@@ -122,8 +127,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet.test.ts S22/F4: a cancel and a return for rows the sheet does not have
-    // create nothing.
+    // Doc: docs/architecture/events.md#handlers-and-their-ids (handler rules: a sheet status change touches only a row
+    // that is there and creates none) (S22, F4): a cancel and a return for rows the sheet does not have create nothing.
     @Test
     @DisplayName("S22/F4: an event for a hold the sheet does not have changes nothing")
     void s22F4AnEventForAHoldTheSheetDoesNotHaveChangesNothing() {
@@ -139,8 +144,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet-transitions.test.ts S22/N4: transitions are one-way, so a late
-    // BookHoldExpired does not reopen a hold that was checked out.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (a row's status changes in one direction only; expired applies only to an Active hold): a late
+    // BookHoldExpired does not reopen a hold that was checked out (S22).
     @Test
     @DisplayName("S22/N4: a late expiry does not reopen a checked-out hold")
     void s22N4ALateExpiryDoesNotReopenACheckedOutHold() {
@@ -154,8 +159,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingDailySheetTests / Node dailysheet-transitions.test.ts S22/N4: an overdue registration after the return
-    // leaves the checkout Returned.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (a returned checkout never becomes overdue): an overdue registration after the return leaves the
+    // checkout Returned (S22).
     @Test
     @DisplayName("S22/N4: an overdue registration after a return changes nothing")
     void s22N4AnOverdueRegistrationAfterAReturnChangesNothing() {
@@ -170,8 +175,9 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingGapTests G4 / Node sheets.ts:130 and :138 (ORDER BY book_id, patron_id): holds and checkouts are listed
-    // by book id, then patron id, whatever order they arrived in.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (a query for the sheet's holds or checkouts lists rows ordered by book id, then patron id) and
+    // faces.md#lending ("the sheet's holds", "the sheet's checkouts"): holds and checkouts are listed by book id, then
+    // patron id, whatever order they arrived in (S22).
     @Test
     @DisplayName("S22/W10: the sheet lists holds and checkouts by book id, then patron id")
     void s22W10TheSheetListsHoldsAndCheckoutsByBookIdThenPatronId() {
@@ -200,8 +206,8 @@ final class LendingDailySheetTest {
         }
     }
 
-    // C# LendingGapTests G6 (S22/R3) / Node sheets.ts:72-81 (upsert by book and patron): a hold placed again after a
-    // cancel is Active again with the new till and the new branch, and the other row is unchanged.
+    // Doc: docs/architecture/data.md#daily-sheet-rows (a row is keyed by book and patron; a new placement overwrites the row's branch, status and end): a hold
+    // placed again after a cancel is Active again with the new till and branch, and the other row is unchanged (S22).
     @Test
     @DisplayName("S22/R3: a hold placed again after a cancel is active again with the new till and branch")
     void s22R3AHoldPlacedAgainAfterACancelIsActiveAgainWithTheNewTillAndBranch() {

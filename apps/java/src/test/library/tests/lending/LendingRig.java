@@ -30,8 +30,8 @@ import library.lending.patron.PlaceOnHoldInput;
 import library.lending.patron.PlaceOnHoldRejection;
 import org.junit.jupiter.api.Assertions;
 
-// Lead-owned test helper: lending alone, over its own in-memory database, wired as the Node and C# lending tests wire
-// it (a bus holding only the lending module, a clock at 1000 that a test can move, ids "id-1", "id-2", ...). The
+// Lead-owned test helper: lending alone, over its own in-memory database, wired as a lending-only app (docs/architecture/faces.md#lending)
+// (a bus holding only the lending module, a clock at 1000 that a test can move, ids "id-1", "id-2", ...). The
 // lending module is created BEFORE the bus is sealed, because creating it registers its thirteen handlers and seal()
 // checks them against the manifest. The module's outbox is wrapped in a recording outbox over the real one, and the
 // pump delivers what was appended. Each test closes its rig with try-with-resources, because tests may not use
@@ -127,20 +127,6 @@ final class LendingRig implements AutoCloseable {
         return payload("bookId", book, "patronId", patron, "libraryBranchId", branch);
     }
 
-    // One line per event: its type and the four ids W9 is about, in a form a failed assertion prints whole.
-    static List<String> trace(List<DomainEvent> events) {
-        List<String> lines = new ArrayList<>();
-        for (DomainEvent event : events) {
-            String causation = event.causationId() == null ? "null" : event.causationId();
-            lines.add(event.type()
-                + " event=" + event.eventId()
-                + " aggregate=" + event.aggregateId()
-                + " correlation=" + event.correlationId()
-                + " causation=" + causation);
-        }
-        return lines;
-    }
-
     PatronId createPatron(PatronType type) {
         return lending.createPatron(new CreatePatronInput(type)).patronId();
     }
@@ -150,7 +136,7 @@ final class LendingRig implements AutoCloseable {
     }
 
     // Adds an available copy to lending's book component by handing it a BookInstanceAddedToCatalogue event, as
-    // Node's book tests do (event id "added-<book id>"). Nothing is appended to the outbox.
+    // the catalogue would deliver it (event id "added-<book id>"). Nothing is appended to the outbox.
     void addBook(String bookId, String bookType, String branch) {
         deliverToBook(
             "BookInstanceAddedToCatalogue",

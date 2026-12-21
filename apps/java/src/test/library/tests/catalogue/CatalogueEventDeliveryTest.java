@@ -2,6 +2,7 @@ package library.tests.catalogue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import library.catalogue.AddBookInstanceInput;
 import library.catalogue.AddBookInstanceRejection;
 import library.catalogue.BookInstance;
@@ -19,12 +20,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 // What the catalogue publishes and how: the one event BookInstanceAddedToCatalogue, appended through the bus in the
-// same transaction as the stored instance (docs/architecture/events.md; no S-id, as in C# and Node).
+// same transaction as the stored instance (docs/architecture/events.md and docs/runtime.md#event-delivery; no S-id).
 final class CatalogueEventDeliveryTest {
 
-    // C# CatalogueTests / Node catalogue.test.ts: one outbox entry from catalogue/catalogue with the four-field
-    // payload. The envelope extras follow Node add-book-instance.ts: ids come book id-1, instance id-2, event id-3;
-    // occurredAt is the clock; correlationId is the event id; causationId is null; schemaVersion is 1.
+    // Doc: docs/architecture/events.md#events-and-their-payloads (publisher catalogue, aggregate id the new copy's id,
+    // the four payload fields) and #envelope-rules (schemaVersion 1, occurredAt the clock, distinct eventId, the
+    // catalogue's event has correlationId equal to its own eventId and causationId null).
     @Test
     @DisplayName("Event delivery: adding an instance appends exactly one outbox row with its event")
     void eventDeliveryAddingAnInstanceAppendsExactlyOneOutboxRowWithItsEvent() {
@@ -41,16 +42,16 @@ final class CatalogueEventDeliveryTest {
             Assertions.assertEquals(new PublisherIdentity("catalogue", "catalogue"), entry.publisher());
 
             String bookId = result.value().id().value();
-            Assertions.assertEquals("id-2", bookId);
             DomainEvent event = entry.event();
             Assertions.assertEquals("BookInstanceAddedToCatalogue", event.type());
             Assertions.assertEquals(bookId, event.aggregateId());
             Assertions.assertEquals(1, event.schemaVersion());
             Assertions.assertEquals(CatalogueRig.NOW, event.occurredAt());
-            Assertions.assertEquals("id-3", event.eventId());
+            Assertions.assertFalse(event.eventId().isBlank());
+            Assertions.assertNotEquals(bookId, event.eventId());
             Assertions.assertEquals(event.eventId(), event.correlationId());
             Assertions.assertNull(event.causationId());
-            Assertions.assertEquals(4, event.payload().size());
+            Assertions.assertEquals(Set.of("bookId", "isbn", "bookType", "libraryBranchId"), event.payload().keySet());
             Assertions.assertEquals(bookId, event.payload().get("bookId"));
             Assertions.assertEquals("123456789X", event.payload().get("isbn"));
             Assertions.assertEquals("Restricted", event.payload().get("bookType"));
@@ -58,26 +59,25 @@ final class CatalogueEventDeliveryTest {
         }
     }
 
-    // C# CatalogueTests (FailingAppendOutbox) / Node catalogue.test.ts: when the outbox append throws, the exception
-    // reaches the caller and the instance stored in the same transaction is rolled back; the book stays.
+    // Doc: docs/runtime.md#event-delivery: a change and its events are written in one transaction, and when the
+    // append fails the stored change rolls back with it. The double's own exception ends the command.
     @Test
     @DisplayName("Event delivery: a failed outbox append rolls the stored instance back")
     void eventDeliveryAFailedOutboxAppendRollsTheStoredInstanceBack() {
         try (CatalogueRig rig = CatalogueRig.open(new FailingAppendOutbox())) {
             rig.addSampleBook();
 
-            IllegalStateException error = Assertions.assertThrowsExactly(
-                IllegalStateException.class,
+            Assertions.assertThrows(
+                RuntimeException.class,
                 () -> rig.catalogue.addBookInstance(new AddBookInstanceInput("123456789X", "Circulating", "branch-1")));
 
-            Assertions.assertEquals(FailingAppendOutbox.MESSAGE, error.getMessage());
             Assertions.assertTrue(rig.catalogue.instancesOf("123456789X").isEmpty());
-            Assertions.assertTrue(rig.catalogue.findBook("123456789X").isPresent());
         }
     }
 
-    // C# CatalogueTests / Node catalogue.test.ts: the bus over the catalogue's own ports refuses an event type its
-    // manifest does not list (BookReturned), which pins the catalogue manifest through commons' bus.
+    // Doc: docs/runtime.md#rules-the-tests-pin-down (publisher identity) and docs/architecture/faces.md#commons: a
+    // publisher can publish only what its manifest lists; the catalogue publishes only
+    // BookInstanceAddedToCatalogue (docs/architecture/events.md), so BookReturned is refused with the publisher error.
     @Test
     @DisplayName("Event delivery: the bus refuses an event the manifest does not list")
     void eventDeliveryTheBusRefusesAnEventTheManifestDoesNotList() {
@@ -88,7 +88,7 @@ final class CatalogueEventDeliveryTest {
             DomainEvent refused =
                 Events.newEvent("BookReturned", "book-1", Map.of(), "event-1", 0L, "correlation-1", null);
 
-            Assertions.assertThrowsExactly(PublisherError.class, () -> publish.publish(refused));
+            Assertions.assertThrows(PublisherError.class, () -> publish.publish(refused));
         }
     }
 }

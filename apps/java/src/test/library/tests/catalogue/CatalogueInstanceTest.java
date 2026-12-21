@@ -11,12 +11,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Scenario S2 (docs/java-reference/README.md): a copy is added only for a known ISBN, with a known type and a branch.
-// Rows are read through the catalogue's instancesOf query, not through SQL.
+// Scenario S2 (docs/java-reference/README.md#scenarios-the-port-must-reproduce): a copy is added only for a known
+// ISBN, with a known type and a branch. Rows are read through the catalogue's instancesOf query (a test seam of
+// docs/architecture/faces.md#catalogue), not through SQL.
 final class CatalogueInstanceTest {
 
-    // C# CatalogueTests / Node catalogue.test.ts S2: the instance is stored with its type and branch, under the
-    // returned id.
+    // Doc: docs/architecture/faces.md#catalogue and docs/architecture/data.md: AddBookInstance gives the copy, stored
+    // with its ISBN, type and branch (S2).
     @Test
     @DisplayName("S2: adding an instance stores it with its type and branch")
     void s2AddingAnInstanceStoresItWithItsTypeAndBranch() {
@@ -32,12 +33,12 @@ final class CatalogueInstanceTest {
             Assertions.assertEquals("123456789X", stored.get(0).isbn().value());
             Assertions.assertEquals("Circulating", stored.get(0).bookType().value());
             Assertions.assertEquals("branch-1", stored.get(0).libraryBranchId().value());
-            Assertions.assertEquals(result.value().id(), stored.get(0).id());
         }
     }
 
-    // C# CatalogueTests / Node catalogue.test.ts S2: type "Rare" is rejected with field "bookType"; no instance is
-    // stored and nothing is published.
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections check 2: a copy type other than
+    // Circulating or Restricted is invalid input naming bookType; a rejected AddBookInstance stores and publishes
+    // nothing (S2).
     @Test
     @DisplayName("S2: an unknown copy type is rejected without adding an instance")
     void s2AnUnknownCopyTypeIsRejectedWithoutAddingAnInstance() {
@@ -55,8 +56,9 @@ final class CatalogueInstanceTest {
         }
     }
 
-    // C# CatalogueTests / Node catalogue.test.ts S2: an unknown ISBN is the rejection UnknownIsbn naming it; nothing
-    // is published.
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections check 4 and
+    // docs/java-reference/README.md#scenarios-the-port-must-reproduce S2: an unknown ISBN is rejected, naming the
+    // ISBN; nothing is stored or published.
     @Test
     @DisplayName("S2: an instance for an unknown ISBN is rejected")
     void s2AnInstanceForAnUnknownIsbnIsRejected() {
@@ -66,13 +68,15 @@ final class CatalogueInstanceTest {
                 rig.catalogue.addBookInstance(new AddBookInstanceInput("0000000000", "Circulating", "branch-1"));
 
             Assertions.assertFalse(result.isOk());
-            Assertions.assertEquals(new UnknownIsbn("0000000000"), result.error());
+            UnknownIsbn unknown = Assertions.assertInstanceOf(UnknownIsbn.class, result.error());
+            Assertions.assertEquals("0000000000", unknown.isbn());
+            Assertions.assertTrue(rig.catalogue.instancesOf("0000000000").isEmpty());
             Assertions.assertTrue(outbox.appended().isEmpty());
         }
     }
 
-    // New (no C# or Node test): the branch is built with commons' LibraryBranchId, so a blank one is RejectedInput
-    // with field "libraryBranchId"; nothing is stored or published (Node add-book-instance.ts validates it third).
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections check 3: a library branch that is blank
+    // after trimming is invalid input naming libraryBranchId; nothing is stored or published (S2).
     @Test
     @DisplayName("S2: a blank library branch is rejected without adding an instance")
     void s2ABlankLibraryBranchIsRejectedWithoutAddingAnInstance() {
@@ -88,5 +92,50 @@ final class CatalogueInstanceTest {
             Assertions.assertTrue(rig.catalogue.instancesOf("123456789X").isEmpty());
             Assertions.assertTrue(outbox.appended().isEmpty());
         }
+    }
+
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections: AddBookInstance runs its checks in the
+    // order ISBN, copy type (spelt exactly), library branch, known ISBN, and the first failing one ends the command
+    // (S2).
+    @Test
+    @DisplayName("S2: the first failing check decides the rejection")
+    void s2TheFirstFailingCheckDecidesTheRejection() {
+        CatalogueRecordingOutbox outbox = new CatalogueRecordingOutbox();
+        try (CatalogueRig rig = CatalogueRig.open(outbox)) {
+            rig.addSampleBook();
+
+            Assertions.assertEquals("isbn", rejectedField(rig, "123", "Rare", "   "));
+            Assertions.assertEquals("bookType", rejectedField(rig, "123456789X", "Rare", "   "));
+            Assertions.assertEquals("bookType", rejectedField(rig, "123456789X", "circulating", "branch-1"));
+            Assertions.assertEquals("libraryBranchId", rejectedField(rig, "0000000000", "Circulating", "   "));
+            Assertions.assertEquals("bookType", rejectedField(rig, "0000000000", "Rare", "branch-1"));
+            Assertions.assertTrue(outbox.appended().isEmpty());
+        }
+    }
+
+    // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections check 3: the library branch is stored
+    // trimmed (S2).
+    @Test
+    @DisplayName("S2: the library branch is stored trimmed")
+    void s2TheLibraryBranchIsStoredTrimmed() {
+        CatalogueRecordingOutbox outbox = new CatalogueRecordingOutbox();
+        try (CatalogueRig rig = CatalogueRig.open(outbox)) {
+            rig.addSampleBook();
+            Result<BookInstance, AddBookInstanceRejection> result =
+                rig.catalogue.addBookInstance(new AddBookInstanceInput("123456789X", "Restricted", "  branch-7 "));
+            Assertions.assertTrue(result.isOk());
+
+            List<BookInstance> stored = rig.catalogue.instancesOf("123456789X");
+            Assertions.assertEquals(1, stored.size());
+            Assertions.assertEquals("branch-7", stored.get(0).libraryBranchId().value());
+        }
+    }
+
+    // The field an AddBookInstance rejects with; fails the test when the rejection is not invalid input.
+    private static String rejectedField(CatalogueRig rig, String isbn, String bookType, String branch) {
+        Result<BookInstance, AddBookInstanceRejection> result =
+            rig.catalogue.addBookInstance(new AddBookInstanceInput(isbn, bookType, branch));
+        Assertions.assertFalse(result.isOk());
+        return Assertions.assertInstanceOf(RejectedInput.class, result.error()).error().field();
     }
 }

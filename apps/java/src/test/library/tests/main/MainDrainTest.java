@@ -11,45 +11,46 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-// Main's drain (S-2, docs/runtime.md): Drain.untilSettled(dispatchOnce, outboxes, maximumPasses) is the loop behind
-// LibraryApp.drain(). One pass is a JDK IntSupplier that returns the number of deliveries it made, so these tests need
-// no dispatcher. A pass that always delivers never settles; a row still due at the end is named in the error.
+// Main's drain (docs/runtime.md#draining-the-outbox): Drain.untilSettled(pass, outboxes, maxPasses) is the loop behind
+// LibraryApp.drain() (docs/architecture/faces.md#main). One pass is a JDK IntSupplier that returns the number of
+// handler runs it made, so these tests need no dispatcher. The texts of the drain's errors are not contract (D113):
+// the tests check that it fails, and that a row still due is named by its event type and id.
 final class MainDrainTest {
 
-    // C# MainTests / Node main.test.ts S-2: a pass that always reports a delivery never settles; the loop gives up
-    // after the maximum number of passes, having made exactly that many.
+    // Doc: docs/runtime.md#draining-the-outbox: drain gives up with an error when the last of its allowed passes
+    // still ran a handler.
     @Test
-    @DisplayName("S-2: drain throws when deliveries never settle")
-    void s2DrainThrowsWhenDeliveriesNeverSettle() {
+    @DisplayName("Draining the outbox: drain fails when deliveries never settle")
+    void drainFailsWhenDeliveriesNeverSettle() {
         CountedPass pass = new CountedPass(1);
         List<OutboxStore> outboxes = List.of();
 
-        IllegalStateException error =
-            Assertions.assertThrowsExactly(IllegalStateException.class, () -> Drain.untilSettled(pass, outboxes, 3));
+        Assertions.assertThrows(RuntimeException.class, () -> Drain.untilSettled(pass, outboxes, 3));
 
-        Assertions.assertEquals("drain did not settle after 3 passes", error.getMessage());
         Assertions.assertEquals(3, pass.calls());
     }
 
-    // C# MainTests / Node main.test.ts S-2: no pass delivers, but an outbox still has a due row (read as due at the
-    // largest time); the error names its event type and id.
+    // Doc: docs/runtime.md#draining-the-outbox: a row still due when the passes have settled fails the drain,
+    // naming its event type and id.
     @Test
-    @DisplayName("S-2: drain throws naming an event that is still due")
-    void s2DrainThrowsNamingAnEventThatIsStillDue() {
+    @DisplayName("Draining the outbox: drain fails naming the type and id of an event that is still due")
+    void drainFailsNamingTheTypeAndIdOfAnEventThatIsStillDue() {
         CountedPass pass = new CountedPass(0);
         List<OutboxStore> outboxes = List.of(new FixedDueOutbox(List.of(dueRow("BookPlacedOnHold", "event-1"))));
 
-        IllegalStateException error =
-            Assertions.assertThrowsExactly(IllegalStateException.class, () -> Drain.untilSettled(pass, outboxes, 3));
+        RuntimeException error =
+            Assertions.assertThrows(RuntimeException.class, () -> Drain.untilSettled(pass, outboxes, 3));
 
-        Assertions.assertEquals("drain left undelivered events: BookPlacedOnHold event-1", error.getMessage());
+        String message = String.valueOf(error.getMessage());
+        Assertions.assertTrue(message.contains("BookPlacedOnHold"), message);
+        Assertions.assertTrue(message.contains("event-1"), message);
     }
 
-    // C# MainTests / Node main.test.ts S-2: nothing is due and the first pass delivers nothing, so drain returns after
-    // exactly one pass.
+    // Doc: docs/runtime.md#draining-the-outbox: drain repeats passes until a pass runs no handler, and returns when
+    // no row is due.
     @Test
-    @DisplayName("S-2: drain returns when nothing is due")
-    void s2DrainReturnsWhenNothingIsDue() {
+    @DisplayName("Draining the outbox: drain returns after the first pass that runs no handler when nothing is due")
+    void drainReturnsAfterTheFirstPassThatRunsNoHandlerWhenNothingIsDue() {
         CountedPass pass = new CountedPass(0);
         List<OutboxStore> outboxes = List.of(new FixedDueOutbox(List.of()));
 
