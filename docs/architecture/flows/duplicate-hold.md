@@ -41,3 +41,7 @@ it is B's hold that is wrong, not the book) and publishes `BookHoldCanceled(reas
 
 **Final state:** the book is on hold by A; A has the hold, B has none; the sheet shows A active and
 B canceled. In the original the book ends up *available* although A still holds it (F2).
+
+
+If the second patron is unknown, or no longer holds the copy when `CancelDuplicateHold` runs, the compensation does
+nothing: it changes no record and publishes nothing.
