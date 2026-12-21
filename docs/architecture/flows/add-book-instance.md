@@ -42,7 +42,8 @@ that fails ends the command.
 | 4 | A book with this ISBN exists in the catalogue | unknown ISBN, naming the ISBN |
 
 A rejected `AddBookInstance` stores no copy and publishes nothing. A copy that is added and its event are written in
-one transaction, so a failure to publish the event leaves no copy behind.
+one transaction, so a failure to publish the event leaves no copy behind: the command ends in an error, not a
+rejection, and stores nothing.
 
 Every invalid-input rejection names the field that failed: `isbn`, `title`, `author`, `bookType`, `libraryBranchId`
 or `bookId` for an id. The payload of the event is in [the event flow](../events.md#events-and-their-payloads).
