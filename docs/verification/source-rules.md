@@ -144,7 +144,8 @@ export or as its default export. <!-- verified-by: tools/verify/g1-modules.test.
 The public face and the database factory are not layers: the source layout gives them no layer. <!-- verified-by: tools/verify/g1-modules.test.ts > A: locate follows the source layout table -->
 
 `G2-builtin`: each layer uses only the built-ins [layers](../architecture/layers.md) allows it; `infrastructure` may
-import `node:sqlite` only as `import type`, and `database.ts` may not re-export `node:sqlite`. Outside the layers,
+import `node:sqlite` only as `import type`, `web` may import `node:http`, and `database.ts` may not re-export
+`node:sqlite`. Outside the layers,
 `commons` imports no built-in and `main.ts` only `node:fs` (D46). <!-- verified-by: tools/verify/all.test.ts > E: the real repository parses its contracts and passes --> <!-- verified-by: tools/verify/g2-layers.test.ts > B: each broken fixture reports exactly one violation --> <!-- verified-by: tools/verify/g2-layers.test.ts > A: the good project has no G2 violations -->
 
 `G2-own-face`: a layer may not import its own component's `index.ts`; the face is for other components, and going
