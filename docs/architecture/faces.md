@@ -81,9 +81,9 @@ handlers.
 | PlaceOnHold | patron id, copy id, hold length in whole days or none | the hold's event | [checks and reasons](flows/place-on-hold.md#checks-and-reasons): invalid input naming `holdDays`, or the reason of the first failing check |
 | Place a hold over HTTP | patron id, request body text | an answer: status and body | [the HTTP route](flows/place-on-hold.md#the-http-route) |
 | Find an available copy | copy id | the copy (id, type, branch), or none | |
-| Find a copy on hold by a patron | copy id, patron id | the hold (copy, branch, end), or none | |
-| Find a checked-out copy of a patron | copy id, patron id | the checkout, or none | |
-| A patron's holds | patron id | the holds the patron has | |
+| Find a copy on hold by a patron | copy id, patron id | the copy (id, type, branch) if that patron holds it, or none | |
+| Find a checked-out copy of a patron | copy id, patron id | the copy (id, type, branch) if that patron has it checked out, or none | |
+| A patron's holds | patron id | the patron's holds (copy, branch, end), ordered by copy id | |
 | The sheet's holds | none | every sheet hold: copy, patron, branch, end, status, ordered by copy id then patron id | [daily sheet rows](data.md#daily-sheet-rows) |
 | The sheet's checkouts | none | every sheet checkout: copy, patron, branch, status, same order | [daily sheet rows](data.md#daily-sheet-rows) |
 | Find a copy (**test seam**) | copy id | the copy's state (available, on hold, checked out), holder and hold end, or none | |
@@ -157,9 +157,9 @@ a result is `Result<T, E>`.
 | PlaceOnHold | `Lending.placeOnHold(new PlaceOnHoldInput(PatronId, BookId, Long holdDays))` returning `Result<BookPlacedOnHold, PlaceOnHoldRejection>`; `holdDays` is null for an open-ended hold; the rejection is `HoldRejection(reason)` or `RejectedHoldInput(error())`; `BookPlacedOnHold.till()` |
 | Place a hold over HTTP | `Lending.placeHttpHold(patronId, body)`, reached through main's HTTP face |
 | Find an available copy | `Lending.findAvailableBook(BookId)` returning `Optional<BookForHold(bookId, bookType, libraryBranchId)>` |
-| Find a copy on hold by a patron | `Lending.findBookOnHold(BookId, PatronId)` returning `Optional<Hold(bookId, libraryBranchId, till)>` |
-| Find a checked-out copy of a patron | `Lending.findCheckedOutBook(BookId, PatronId)` |
-| A patron's holds | `Lending.patronHolds(PatronId)` returning `List<Hold>` |
+| Find a copy on hold by a patron | `Lending.findBookOnHold(BookId, PatronId)` returning `Optional<BookForHold>` |
+| Find a checked-out copy of a patron | `Lending.findCheckedOutBook(BookId, PatronId)` returning `Optional<BookForHold>` |
+| A patron's holds | `Lending.patronHolds(PatronId)` returning `List<Hold(bookId, libraryBranchId, till)>`, ordered by copy id |
 | The sheet's holds | `Lending.sheetHolds()` returning `List<SheetHold(bookId, patronId, libraryBranchId, till, HoldStatus)>`; `HoldStatus` is `ACTIVE`, `CANCELED`, `EXPIRED`, `CHECKED_OUT` |
 | The sheet's checkouts | `Lending.sheetCheckouts()` returning `List<SheetCheckout(bookId, patronId, libraryBranchId, CheckoutStatus)>`; `CheckoutStatus` is `CHECKED_OUT`, `RETURNED`, `OVERDUE` |
 | Find a copy (test seam) | `Lending.findBook(BookId)` returning `Optional<LendingBook>` with `state()` (`BookState`: `AVAILABLE`, `ON_HOLD`, `CHECKED_OUT`), `holder()` and `till()` |
