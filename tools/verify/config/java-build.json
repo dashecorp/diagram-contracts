@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "c6d2eccde8f747035ae7a1122eb36a7d612b929eb417f87d7ddca2347aa2f032"
+      "sha256": "5eaa31ac8f1fc0d5da181f7688f369760ea7592e2b717e78fa0596fd928f7960"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
