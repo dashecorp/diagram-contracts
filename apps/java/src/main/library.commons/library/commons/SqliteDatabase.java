@@ -7,8 +7,8 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Set;
 
-// Faces.md commons and runtime.md, SQLite adapters: one connection for one database; every store
-// and the capability of a database share that connection. This is the only code that names the URL.
+// faces.md, The SQL capability: one connection for one database; every store and the capability
+// of a database share that connection. This is the only code that names the URL.
 public final class SqliteDatabase implements AutoCloseable {
 
     private static final String IN_MEMORY_URL = "jdbc:sqlite::memory:";
@@ -51,8 +51,8 @@ public final class SqliteDatabase implements AutoCloseable {
         }
     }
 
-    public OutboxStore outbox(String tableName) {
-        return new SqliteOutboxStore(connection, tableName);
+    public OutboxStore outbox(OutboxStatements statements) {
+        return new SqliteOutboxStore(connection, statements);
     }
 
     public Transaction transaction() {

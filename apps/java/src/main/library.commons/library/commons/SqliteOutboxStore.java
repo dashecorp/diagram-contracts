@@ -11,18 +11,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-// runtime.md, SQLite adapters, rules 1 to 9 and 13; faces.md commons, RecordingOutbox: the SQLite
-// outbox shares its database's one connection.
+// faces.md, RecordingOutbox: the SQLite outbox shares its database's one connection.
+// adr 0009, SQL, files, events: the owning module's factory supplies every statement.
 final class SqliteOutboxStore implements OutboxStore {
 
     private static final int SQLITE_CONSTRAINT = 19;
 
     private final Connection connection;
-    private final String table;
+    private final OutboxStatements statements;
 
-    SqliteOutboxStore(Connection connection, String table) {
+    SqliteOutboxStore(Connection connection, OutboxStatements statements) {
         this.connection = connection;
-        this.table = table;
+        this.statements = statements;
     }
 
     @Override
@@ -41,11 +41,8 @@ final class SqliteOutboxStore implements OutboxStore {
         Events.validatePayload(event.payload());
         String envelope = OutboxCodec.encodeEvent(event);
         Map<String, Integer> attempts = new LinkedHashMap<>();
-        String sql = "INSERT INTO " + table + " ("
-                + "event_id, aggregate_id, envelope, publisher_module, publisher_component, "
-                + "sent, dead_lettered, next_attempt_at, attempts"
-                + ") VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?)";
-        try (PreparedStatement insert = connection.prepareStatement(sql)) {
+        try (PreparedStatement insert =
+                        connection.prepareStatement(statements.appendRow())) {
             insert.setString(1, event.eventId());
             insert.setString(2, event.aggregateId());
             insert.setString(3, envelope);
@@ -53,7 +50,7 @@ final class SqliteOutboxStore implements OutboxStore {
             insert.setString(5, publisher.component());
             insert.setString(6, OutboxCodec.encodeAttempts(attempts));
             insert.executeUpdate();
-            long seq = lastSequence();
+            long seq = readSequence(event.eventId());
             return new OutboxRow(seq, event, publisher, attempts);
         } catch (SQLException failure) {
             if ((failure.getErrorCode() & 0xFF) == SQLITE_CONSTRAINT) {
@@ -65,26 +62,28 @@ final class SqliteOutboxStore implements OutboxStore {
         }
     }
 
-    private long lastSequence() throws SQLException {
-        try (PreparedStatement select = connection.prepareStatement("SELECT last_insert_rowid()");
-                ResultSet rows = select.executeQuery()) {
-            if (!rows.next()) {
-                throw new IllegalStateException("outbox did not return a sequence");
+    private long readSequence(String eventId) throws SQLException {
+        try (PreparedStatement select =
+                        connection.prepareStatement(statements.rowByEventId())) {
+            select.setString(1, eventId);
+            try (ResultSet rows = select.executeQuery()) {
+                if (!rows.next()) {
+                    throw new IllegalStateException("outbox did not return a sequence");
+                }
+                long seq = rows.getLong("seq");
+                if (rows.wasNull()) {
+                    throw new IllegalStateException("outbox did not return a sequence");
+                }
+                return seq;
             }
-            long seq = rows.getLong(1);
-            if (rows.wasNull()) {
-                throw new IllegalStateException("outbox did not return a sequence");
-            }
-            return seq;
         }
     }
 
-    // runtime.md, Ordering is per publishing aggregate: rows come back in sequence order; any row
-    // whose aggregate has a dead letter is held, and a row waiting for its next attempt holds every
-    // later row of the same aggregate.
+    // Rows come back in append order; a dead letter holds its aggregate, and a row waiting for its
+    // next attempt holds every later row of the same aggregate.
     @Override
     public List<OutboxRow> due(long now) {
-        List<StoredRow> rows = readAll();
+        List<StoredRow> rows = readUnsent();
         Set<String> deadAggregates = new HashSet<>();
         for (StoredRow row : rows) {
             if (row.deadLettered) {
@@ -111,28 +110,13 @@ final class SqliteOutboxStore implements OutboxStore {
         return due;
     }
 
-    private List<StoredRow> readAll() {
-        String sql = "SELECT seq, envelope, publisher_module, publisher_component, "
-                + "sent, dead_lettered, next_attempt_at, attempts FROM " + table + " ORDER BY seq";
-        try (PreparedStatement select = connection.prepareStatement(sql);
+    private List<StoredRow> readUnsent() {
+        try (PreparedStatement select =
+                        connection.prepareStatement(statements.unsentRows());
                 ResultSet rows = select.executeQuery()) {
             List<StoredRow> result = new ArrayList<>();
             while (rows.next()) {
-                DomainEvent event = OutboxCodec.decodeEvent(rows.getString("envelope"));
-                PublisherIdentity publisher = new PublisherIdentity(
-                        rows.getString("publisher_module"),
-                        rows.getString("publisher_component"));
-                Map<String, Integer> attempts =
-                        OutboxCodec.decodeAttempts(rows.getString("attempts"));
-                result.add(new StoredRow(
-                        rows.getLong("seq"),
-                        event,
-                        event.aggregateId(),
-                        publisher,
-                        attempts,
-                        rows.getInt("sent") != 0,
-                        rows.getInt("dead_lettered") != 0,
-                        rows.getLong("next_attempt_at")));
+                result.add(readStoredRow(rows));
             }
             return result;
         } catch (SQLException failure) {
@@ -140,10 +124,28 @@ final class SqliteOutboxStore implements OutboxStore {
         }
     }
 
+    private static StoredRow readStoredRow(ResultSet rows) throws SQLException {
+        DomainEvent event = OutboxCodec.decodeEvent(rows.getString("envelope"));
+        PublisherIdentity publisher = new PublisherIdentity(
+                rows.getString("publisher_module"),
+                rows.getString("publisher_component"));
+        Map<String, Integer> attempts =
+                OutboxCodec.decodeAttempts(rows.getString("attempts"));
+        return new StoredRow(
+                rows.getLong("seq"),
+                event,
+                event.aggregateId(),
+                publisher,
+                attempts,
+                rows.getInt("sent") != 0,
+                rows.getInt("dead_lettered") != 0,
+                rows.getLong("next_attempt_at"));
+    }
+
     @Override
     public void markSent(String eventId) {
-        String sql = "UPDATE " + table + " SET sent = 1 WHERE event_id = ?";
-        try (PreparedStatement update = connection.prepareStatement(sql)) {
+        try (PreparedStatement update =
+                        connection.prepareStatement(statements.markRowSent())) {
             update.setString(1, eventId);
             if (update.executeUpdate() == 0) {
                 throw unknown(eventId);
@@ -164,18 +166,7 @@ final class SqliteOutboxStore implements OutboxStore {
         Map<String, Integer> attempts = new LinkedHashMap<>(current.attempts);
         attempts.put(handlerId, attempt);
         long next = Math.max(current.nextAttemptAt, nextAttemptAt);
-        String sql = "UPDATE " + table
-                + " SET attempts = ?, next_attempt_at = ? WHERE event_id = ?";
-        try (PreparedStatement update = connection.prepareStatement(sql)) {
-            update.setString(1, OutboxCodec.encodeAttempts(attempts));
-            update.setLong(2, next);
-            update.setString(3, eventId);
-            if (update.executeUpdate() == 0) {
-                throw unknown(eventId);
-            }
-        } catch (SQLException failure) {
-            throw new IllegalStateException("cannot record outbox failure: " + eventId, failure);
-        }
+        storeDeliveryState(eventId, attempts, next, current.deadLettered);
     }
 
     @Override
@@ -183,23 +174,32 @@ final class SqliteOutboxStore implements OutboxStore {
         RowAttempts current = readAttempts(eventId);
         Map<String, Integer> attempts = new LinkedHashMap<>(current.attempts);
         attempts.put(handlerId, attempt);
-        String sql = "UPDATE " + table
-                + " SET attempts = ?, dead_lettered = 1 WHERE event_id = ?";
-        try (PreparedStatement update = connection.prepareStatement(sql)) {
+        storeDeliveryState(eventId, attempts, current.nextAttemptAt, true);
+    }
+
+    private void storeDeliveryState(
+            String eventId,
+            Map<String, Integer> attempts,
+            long nextAttemptAt,
+            boolean deadLettered) {
+        try (PreparedStatement update = connection.prepareStatement(
+                        statements.storeRowDeliveryState())) {
             update.setString(1, OutboxCodec.encodeAttempts(attempts));
-            update.setString(2, eventId);
+            update.setLong(2, nextAttemptAt);
+            update.setInt(3, deadLettered ? 1 : 0);
+            update.setString(4, eventId);
             if (update.executeUpdate() == 0) {
                 throw unknown(eventId);
             }
         } catch (SQLException failure) {
-            throw new IllegalStateException("cannot dead-letter outbox event: " + eventId, failure);
+            throw new IllegalStateException(
+                    "cannot store outbox delivery state: " + eventId, failure);
         }
     }
 
     private RowAttempts readAttempts(String eventId) {
-        String sql = "SELECT attempts, next_attempt_at FROM " + table
-                + " WHERE event_id = ?";
-        try (PreparedStatement select = connection.prepareStatement(sql)) {
+        try (PreparedStatement select =
+                        connection.prepareStatement(statements.rowByEventId())) {
             select.setString(1, eventId);
             try (ResultSet rows = select.executeQuery()) {
                 if (!rows.next()) {
@@ -208,7 +208,8 @@ final class SqliteOutboxStore implements OutboxStore {
                 Map<String, Integer> attempts =
                         OutboxCodec.decodeAttempts(rows.getString("attempts"));
                 long nextAttemptAt = rows.getLong("next_attempt_at");
-                return new RowAttempts(attempts, nextAttemptAt);
+                boolean deadLettered = rows.getInt("dead_lettered") != 0;
+                return new RowAttempts(attempts, nextAttemptAt, deadLettered);
             }
         } catch (SQLException failure) {
             throw new IllegalStateException("cannot read outbox attempts: " + eventId, failure);
@@ -222,10 +223,13 @@ final class SqliteOutboxStore implements OutboxStore {
     private static final class RowAttempts {
         private final Map<String, Integer> attempts;
         private final long nextAttemptAt;
+        private final boolean deadLettered;
 
-        private RowAttempts(Map<String, Integer> attempts, long nextAttemptAt) {
+        private RowAttempts(
+                Map<String, Integer> attempts, long nextAttemptAt, boolean deadLettered) {
             this.attempts = attempts;
             this.nextAttemptAt = nextAttemptAt;
+            this.deadLettered = deadLettered;
         }
     }
 

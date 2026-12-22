@@ -3,7 +3,7 @@ package library.commons;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-// runtime.md, SQLite adapters, rules 1 to 9 and 13: the outbox keeps an event and its attempts as
+// The outbox keeps an event and its attempts as
 // text so they read back exactly. Every text is length-prefixed, so quotes, braces, newlines,
 // empty text and any Unicode survive unchanged.
 final class OutboxCodec {

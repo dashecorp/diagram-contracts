@@ -4,8 +4,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.function.Supplier;
 
-// runtime.md, The stores held to one contract, rules 10, 11 and 12; runtime.md, SQLite adapters,
-// rule 14: one transaction on the database's one connection, never reentrant.
+// One transaction on the database's one connection, never reentrant; a work's own error reaches
+// the caller unchanged and rolls back what it wrote.
 final class SqliteTransaction implements Transaction {
 
     private final Connection connection;
@@ -29,15 +29,20 @@ final class SqliteTransaction implements Transaction {
             throw new IllegalStateException("cannot begin transaction", failure);
         }
         running = true;
+        boolean workCompleted = false;
         try {
             T value = work.get();
+            workCompleted = true;
             commit();
             return value;
-        } catch (RuntimeException failure) {
-            rollback(failure);
-            throw failure;
         } finally {
-            running = false;
+            try {
+                if (!workCompleted) {
+                    rollback();
+                }
+            } finally {
+                running = false;
+            }
         }
     }
 
@@ -52,31 +57,54 @@ final class SqliteTransaction implements Transaction {
         });
     }
 
-    // runtime.md, SQLite adapters, rule 14: a work that ended the transaction is refused, never
-    // reported as a silent commit.
+    // The commit itself refuses when the work ended the transaction; its failure reaches the
+    // caller and the connection returns to auto-commit.
     private void commit() {
+        SQLException commitFailure = null;
         try {
-            if (connection.getAutoCommit()) {
-                throw new IllegalStateException("transaction was ended by its work");
-            }
             connection.commit();
+        } catch (SQLException failure) {
+            commitFailure = failure;
+        }
+        SQLException restoreFailure = null;
+        try {
             connection.setAutoCommit(true);
         } catch (SQLException failure) {
-            throw new IllegalStateException("cannot commit transaction", failure);
+            restoreFailure = failure;
+        }
+        if (commitFailure != null) {
+            if (restoreFailure != null) {
+                commitFailure.addSuppressed(restoreFailure);
+            }
+            throw new IllegalStateException("cannot commit transaction", commitFailure);
+        }
+        if (restoreFailure != null) {
+            throw new IllegalStateException("cannot restore auto-commit", restoreFailure);
         }
     }
 
-    // runtime.md, Event delivery, rule 10: the work's own error reaches the caller unchanged.
-    private void rollback(RuntimeException failure) {
+    // The work's own error reaches the caller unchanged after the work's writes are rolled back.
+    private void rollback() {
+        SQLException rollbackFailure = null;
         try {
             connection.rollback();
-        } catch (SQLException rollbackFailure) {
-            failure.addSuppressed(new IllegalStateException("cannot roll back transaction", rollbackFailure));
+        } catch (SQLException failure) {
+            rollbackFailure = failure;
         }
+        SQLException restoreFailure = null;
         try {
             connection.setAutoCommit(true);
-        } catch (SQLException restoreFailure) {
-            failure.addSuppressed(new IllegalStateException("cannot restore auto-commit", restoreFailure));
+        } catch (SQLException failure) {
+            restoreFailure = failure;
+        }
+        if (rollbackFailure != null) {
+            if (restoreFailure != null) {
+                rollbackFailure.addSuppressed(restoreFailure);
+            }
+            throw new IllegalStateException("cannot roll back transaction", rollbackFailure);
+        }
+        if (restoreFailure != null) {
+            throw new IllegalStateException("cannot restore auto-commit", restoreFailure);
         }
     }
 }

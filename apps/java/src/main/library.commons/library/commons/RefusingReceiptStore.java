@@ -1,6 +1,6 @@
 package library.commons;
 
-// runtime.md, SQLite adapters, rule 15: a module that handles no events refuses both receipt calls.
+// A module that handles no events refuses both receipt calls.
 final class RefusingReceiptStore implements ReceiptStore {
 
     @Override
