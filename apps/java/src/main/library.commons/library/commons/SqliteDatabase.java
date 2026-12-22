@@ -55,6 +55,12 @@ public final class SqliteDatabase implements AutoCloseable {
         return new SqliteOutboxStore(connection, statements);
     }
 
+    // docs/runtime.md, Event delivery: the receipt store runs over the module's receipts table on
+    // this database's one connection.
+    public ReceiptStore receipts(ReceiptStatements statements) {
+        return new SqliteReceiptStore(connection, statements);
+    }
+
     public Transaction transaction() {
         return transaction;
     }
@@ -65,6 +71,12 @@ public final class SqliteDatabase implements AutoCloseable {
 
     public OwnerSql sql() {
         return new OwnerSql(connection, Set.copyOf(ownedTables));
+    }
+
+    // data.md, How it is enforced: one database hands each owner its own capability over exactly
+    // that owner's tables.
+    public OwnerSql sqlFor(List<String> tables) {
+        return new OwnerSql(connection, Set.copyOf(tables));
     }
 
     public void close() {
