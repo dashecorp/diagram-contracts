@@ -210,6 +210,35 @@ final class LendingDuplicateHoldTest {
         }
     }
 
+    // Doc: docs/architecture/events.md#events-and-their-payloads (rules for these rows: a canceled hold's
+    // `libraryBranchId` is the branch of the hold that was removed, as the patron's own record holds it): the patron
+    // holds the copy at branch-1, so a BookDuplicateHoldFound that names another branch still cancels with branch-1,
+    // and the hold is gone (S19).
+    @Test
+    @DisplayName("S19: the canceled hold carries the removed hold's branch, not the duplicate event's")
+    void s19TheCanceledHoldCarriesTheRemovedHoldsBranchNotTheDuplicateEvents() {
+        try (LendingRig rig = LendingRig.open()) {
+            PatronId second = rig.createPatron(PatronType.REGULAR);
+            rig.holdBooks(second, "book-1");
+
+            rig.deliverToPatron(
+                "BookDuplicateHoldFound",
+                "duplicate-other-branch",
+                duplicatePayload("book-1", "patron-first", second.value(), "branch-9"));
+
+            List<DomainEvent> cancellations = rig.eventsOfType("BookHoldCanceled");
+            Assertions.assertEquals(1, cancellations.size());
+            Assertions.assertEquals(
+                LendingRig.payload(
+                    "patronId", second.value(),
+                    "bookId", "book-1",
+                    "libraryBranchId", "branch-1",
+                    "reason", "duplicate"),
+                cancellations.get(0).payload());
+            Assertions.assertTrue(rig.lending.patronHolds(second).isEmpty());
+        }
+    }
+
     // The payload of BookDuplicateHoldFound as the book component publishes it, as a map a test can remove keys from.
     private static Map<String, Object> duplicatePayload(
         String bookId, String firstPatronId, String secondPatronId, String branchId) {

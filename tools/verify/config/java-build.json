@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "2753a1af270b7b568c9a28b37c48f044b7045f35302ab1761ef49c438fac402f"
+      "sha256": "83a92919e7f3dc4ee83478de68d9d14ac89aeea72535aae60c46718a516a22c7"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
@@ -154,7 +154,7 @@
     },
     {
       "path": "src/test/library/tests/lending/LendingDuplicateHoldTest.java",
-      "sha256": "94ff70731226aa7004f98fe6d791b6ebde1ba58afbc6941cd4b3638cbae3a88e"
+      "sha256": "389b8954b3e5b314bec377e6ddc9507f756d3e8c41c5f272a4f8ba449b5d540f"
     },
     {
       "path": "src/test/library/tests/lending/LendingFlowTest.java",
