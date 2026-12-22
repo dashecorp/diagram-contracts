@@ -109,6 +109,41 @@ final class SqlCapabilityTest {
             Assertions.assertThrows(
                 SqlCapabilityError.class,
                 () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book WHERE 1 IN patrons"));
+            // A FROM list goes on after an alias, and SQLite takes OFFSET and WINDOW as aliases.
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book offset, patrons"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book window, patrons"));
+        }
+    }
+
+    // Doc: the capability refuses a statement that names another owner's table: the name itself is refused, in a table
+    // position or anywhere else and in any case of its letters, for each of the nine tables that
+    // docs/architecture/data.md gives to lending and its components. A name of the catalogue's own is not refused.
+    @Test
+    @DisplayName("the capability refuses every other owner's table, wherever a statement names it")
+    void theCapabilityRefusesEveryOtherOwnersTableWhereverAStatementNamesIt() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+            database.ports().outbox().append(StoreSamples.entry("event-1"));
+            List<String> others = List.of(
+                "patrons", "patron_holds", "patron_overdue_checkouts", "books", "dailysheet_holds",
+                "dailysheet_checkouts", "lending_outbox", "lending_receipts", "lending_dead_letters");
+
+            for (String other : others) {
+                Assertions.assertThrows(
+                    SqlCapabilityError.class, () -> sql.run("SELECT 1 AS " + other + " FROM catalogue_outbox"), other);
+                Assertions.assertThrows(
+                    SqlCapabilityError.class,
+                    () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_outbox WHERE 1 IN " + other.toUpperCase()),
+                    other);
+            }
+
+            Assertions.assertEquals(
+                List.of(Map.of("catalogue_book", 1L)),
+                sql.run("SELECT 1 AS catalogue_book FROM catalogue_outbox").rows());
         }
     }
 

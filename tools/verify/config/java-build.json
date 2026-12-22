@@ -110,7 +110,7 @@
     },
     {
       "path": "src/test/library/tests/stores/SqlCapabilityTest.java",
-      "sha256": "21c5b2ff391e2a13983e9adb4ee6f28a54390a6708705eeb07bf865bf4e20483"
+      "sha256": "631bbc40590b1bf04647381c85fd0aa6a88c68e1b3cef346fff9270837ac45cb"
     },
     {
       "path": "src/test/library/tests/stores/StoreOutboxTest.java",
