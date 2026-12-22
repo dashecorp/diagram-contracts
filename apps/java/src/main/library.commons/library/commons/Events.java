@@ -1,7 +1,5 @@
 package library.commons;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -23,7 +21,7 @@ public final class Events {
             long occurredAt,
             String correlationId,
             String causationId) {
-        Map<String, Object> copiedPayload = copyCheckedPayload(payload);
+        validatePayload(payload);
         return new DomainEvent(
                 eventId,
                 type,
@@ -32,7 +30,7 @@ public final class Events {
                 aggregateId,
                 causationId,
                 correlationId,
-                copiedPayload);
+                payload);
     }
 
     // Rule 6: a missing, non-text or parser-refused field is malformed and names the field.
@@ -79,12 +77,6 @@ public final class Events {
         for (String field : payload.keySet()) {
             validatePayloadValue(field, payload.get(field));
         }
-    }
-
-    // events.md, Envelope rules, D123: an event is a fact, so its own payload copy is unmodifiable.
-    private static Map<String, Object> copyCheckedPayload(Map<String, Object> payload) {
-        validatePayload(payload);
-        return Collections.unmodifiableMap(new LinkedHashMap<>(payload));
     }
 
     private static void validatePayloadValue(String field, Object value) {
