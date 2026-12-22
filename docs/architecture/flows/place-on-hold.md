@@ -75,7 +75,10 @@ text) and optionally `numberOfDays`. The answers are the same in both apps; the 
 - A non-empty body is JSON and is sent with content type `application/json`; the 200 body is empty and has no
   content type.
 - Leaving out `numberOfDays`, or sending null, is an open-ended hold. A number such as `2.0` counts as the whole
-  number 2.
+  number 2: the value is the JSON number's own, so `1e2` is 100.
+- The body is JSON text as its grammar defines it: whitespace may stand between tokens, a string may hold escapes,
+  and text that the grammar refuses (a trailing comma, a number written `03`, text after the object) is not valid
+  JSON. In a body the reason is a JSON string, so a quotation mark in an unknown field's name is escaped.
 - The fields are checked in this order: the patron id, then the body as JSON, any unknown field, `bookId` text,
   `libraryBranchId` text, `numberOfDays` type, the blank checks of `bookId` and `libraryBranchId`, then the hold's
   checks above. `libraryBranchId` is validated and not used: lending takes the hold's branch from its own copy of

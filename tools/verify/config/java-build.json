@@ -161,6 +161,10 @@
       "sha256": "59545a572cb56f9fb7b682f57e76688696519b444f9ac11318fa4be07b40315b"
     },
     {
+      "path": "src/test/library/tests/lending/LendingHttpHoldTest.java",
+      "sha256": "3c692d8c377c418b0dfaf5b9b0fdda44579eb61de47c6ed476d9f8334f8c3089"
+    },
+    {
       "path": "src/test/library/tests/lending/LendingIds.java",
       "sha256": "daf7bd5a2c38689698c36c14e4b4625cca3fa14de6cfbd9e09c69b2a4ade6323"
     },

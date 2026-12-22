@@ -178,14 +178,14 @@ a result is `Result<T, E>`.
 | Instances of a book (test seam) | `Catalogue.instancesOf(isbn)` returning `List<BookInstance>`; the ISBN is text, and a text that is no ISBN finds nothing |
 | The SQL capability (test seam) | `CatalogueDatabase.sql()` returning `OwnerSql` |
 
-### library.lending (packages `library.lending`, `.patron`, `.book`, `.dailysheet`)
+### library.lending (packages `library.lending`, `.patron`, `.book`, `.dailysheet`, `.patronprofile`)
 
 | Neutral row | Java |
 |---|---|
 | Create the module | `LendingModule.create(new LendingDependencies(database, bus, clock, ids))`; `LendingDatabase.openInMemory()`, `ports()`, `close()` |
 | CreatePatron | `Lending.createPatron(new CreatePatronInput(PatronType))`, whose result has `patronId()`; `PatronType` is `REGULAR` or `RESEARCHER` with `of(String)` and `value()` |
 | PlaceOnHold | `Lending.placeOnHold(new PlaceOnHoldInput(PatronId, BookId, Long holdDays))` returning `Result<BookPlacedOnHold, PlaceOnHoldRejection>`; `holdDays` is null for an open-ended hold; the rejection is `HoldRejection(reason)` or `RejectedHoldInput(error())`; `BookPlacedOnHold.till()` |
-| Place a hold over HTTP | `Lending.placeHttpHold(patronId, body)`, reached through main's HTTP face |
+| Place a hold over HTTP | `Lending.placeHttpHold(patronId, body)` returning `HoldHttpAnswer(status, body)` of the `patronprofile` component: both arguments are text as the request sent them, `status` is an `int` and `body` the answer's text, empty for 200; `PlaceOnHoldInput` takes a `Long`, so the route itself gives the 400 of the whole-number row to a `numberOfDays` no `Long` from 1 to 365 equals; reached through main's HTTP face |
 | Find an available copy | `Lending.findAvailableBook(BookId)` returning `Optional<BookForHold(bookId, bookType, libraryBranchId)>` |
 | Find a copy on hold by a patron | `Lending.findBookOnHold(BookId, PatronId)` returning `Optional<BookForHold>` |
 | Find a checked-out copy of a patron | `Lending.findCheckedOutBook(BookId, PatronId)` returning `Optional<BookForHold>` |
