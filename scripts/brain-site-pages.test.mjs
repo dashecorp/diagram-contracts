@@ -66,6 +66,7 @@ test('shared evidence shows both the public page and the file at the declared re
   for (const [file, id] of [
     ['sqlite-pins', 'tool/nuget/microsoft.data.sqlite/10.0.15'],
     ['j07-worker-results', 'provider/deepseek'],
+    ['java-worker-results', 'provider/deepseek'],
   ]) {
     assert.ok(f.page(`records/${file}.md`).includes(
       `| Shared evidence | [${id}](https://brains.dashecorp.com/engineering/records/${id}) · [Pinned file at \`${revision}\`](${repository}/blob/${revision}/records/${id}.md) |`,
@@ -122,8 +123,11 @@ test('the home page explains both reference paths and lists every record by type
   assert.match(decisions, /## project-decision/);
   assert.match(decisions, /\(records\/java-port-plan\.md\) — superseded/);
   assert.match(findings, /\(records\/j07-worker-results\.md\) — current/);
+  assert.match(findings, /\(records\/java-worker-results\.md\) — current/);
+  assert.match(decisions, /\(records\/java-app-experiment\.md\) — current/);
+  assert.match(decisions, /\(records\/java-extractor-plan\.md\) — current/);
   const listed = [...home.matchAll(/\((records\/[^)]+)\) — (current|superseded)$/gm)];
-  assert.equal(listed.length, 11);
+  assert.equal(listed.length, 13);
   assert.deepEqual(listed.map((match) => match[1]).sort(), files.filter((p) => p.startsWith('records/')).sort());
 });
 
@@ -769,7 +773,7 @@ test('the sections stay out of the map: the home page gains one link to each, ev
   assert.ok(docsLine);
   assert.equal(home.replace(`${line}\n\n`, '').replace(`${docsLine}\n\n`, ''), plain.page('MAP.md'));
   assert.doesNotMatch(home.replace(line, '').replace(docsLine, ''), /\]\((?:contracts|docs)\//);
-  assert.equal([...home.matchAll(/^- \[/gm)].length, 11);
+  assert.equal([...home.matchAll(/^- \[/gm)].length, 13);
 });
 
 const layersFile = (f) => join(f.root, 'docs/architecture/layers.md');
@@ -989,7 +993,7 @@ test('through the site kit content gate, the contract pages carry their own tag 
   // Each mermaid diagram of docs/architecture/ once: the contract pages and the Docs pages draw the same diagrams.
   const architecture = markdownTree('docs/architecture').flatMap((file) => fenceLine(file).map((line) => `${file}:${line}`));
   assert.deepEqual(list.filter(({ file }) => file.startsWith('docs/architecture/')).map(({ file, line }) => `${file}:${line}`).sort(), architecture.sort());
-  assert.equal(files.length, 37 + standardPages(ROOT).length + 1);
+  assert.equal(files.length, 41 + standardPages(ROOT).length + 1);
   const containers = readFileSync(join(out, 'contracts/containers.md'), 'utf8');
   assert.match(containers, /^---\ntitle: "C4 level 2: containers"\ntags: \["contracts"\]\n---\n/);
   assert.ok(containers.includes(`Diagram source: \`docs/architecture/README.md\`, line ${fenceLine('docs/architecture/README.md')[1]} at revision \`${COMMIT}\``));
