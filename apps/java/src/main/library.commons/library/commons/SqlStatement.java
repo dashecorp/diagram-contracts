@@ -4,24 +4,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-// Faces.md, The SQL capability; data.md, How it is enforced (rules 3 and 5): one statement is
-// tokenised before SQLite sees it. Anything the analyser cannot read with certainty is refused.
+// faces.md, The SQL capability; data.md, How it is enforced: one statement is tokenised before
+// SQLite sees it. Anything the analyser cannot read with certainty is refused.
 final class SqlStatement {
 
     private final int placeholders;
-    private final String executable;
 
-    private SqlStatement(int placeholders, String executable) {
+    private SqlStatement(int placeholders) {
         this.placeholders = placeholders;
-        this.executable = executable;
     }
 
     int placeholders() {
         return placeholders;
-    }
-
-    String executable() {
-        return executable;
     }
 
     static SqlStatement analyse(String text, Set<String> ownedTables) {
@@ -38,7 +32,7 @@ final class SqlStatement {
                 semicolon = index;
             }
         }
-        if (semicolon == tokens.size() - 1) {
+        if (semicolon >= 0) {
             tokens.remove(semicolon);
         }
         if (tokens.isEmpty()) {
@@ -47,35 +41,7 @@ final class SqlStatement {
         validateKind(tokens.get(0));
         int placeholders = countPlaceholders(tokens);
         validateTables(tokens, ownedTables);
-        return new SqlStatement(placeholders, quoteReservedAlias(text, tokens));
-    }
-
-    // SQLite 3.54 reserves NOTHING, so an alias with that word is quoted for the database only;
-    // the statement text from the caller is still analysed with quoted identifiers refused.
-    private static String quoteReservedAlias(String text, List<Token> tokens) {
-        StringBuilder changed = null;
-        int copiedFrom = 0;
-        for (int index = 1; index < tokens.size(); index++) {
-            Token token = tokens.get(index);
-            if (token.kind() != Kind.WORD || !token.text().equalsIgnoreCase("NOTHING")) {
-                continue;
-            }
-            Token previous = tokens.get(index - 1);
-            if (previous.kind() != Kind.WORD || !previous.text().equalsIgnoreCase("AS")) {
-                continue;
-            }
-            if (changed == null) {
-                changed = new StringBuilder();
-            }
-            changed.append(text, copiedFrom, token.start());
-            changed.append('"').append(token.text()).append('"');
-            copiedFrom = token.end();
-        }
-        if (changed == null) {
-            return text;
-        }
-        changed.append(text, copiedFrom, text.length());
-        return changed.toString();
+        return new SqlStatement(placeholders);
     }
 
     private static void validateKind(Token first) {
@@ -102,35 +68,108 @@ final class SqlStatement {
         return count;
     }
 
-    // data.md, How it is enforced; faces.md, The SQL capability: every table named in a table position
-    // must be one of the owner's tables, and any table position the analyser cannot read is refused.
+    // data.md, How it is enforced; faces.md, The SQL capability: every table named in a table
+    // position must be one of the owner's tables, and any table position the analyser cannot read
+    // is refused. A FROM list is followed within its own parenthesis depth until its closing clause.
     private static void validateTables(List<Token> tokens, Set<String> ownedTables) {
-        int index = 0;
-        while (index < tokens.size()) {
+        validateDepth(tokens, 0, tokens.size(), ownedTables, true);
+    }
+
+    private static void validateDepth(List<Token> tokens, int start, int end,
+            Set<String> ownedTables, boolean statementStart) {
+        boolean inFromList = false;
+        int index = start;
+        while (index < end) {
             Token token = tokens.get(index);
+            if (isSymbol(token, "(")) {
+                int close = closingParenthesis(tokens, index, end);
+                validateDepth(tokens, index + 1, close, ownedTables, false);
+                index = close + 1;
+                continue;
+            }
+            if (isSymbol(token, ")")) {
+                throw new SqlCapabilityError("unbalanced parenthesis is refused");
+            }
             if (isKeyword(token, "FROM")) {
-                index = validateFromList(tokens, index + 1, ownedTables) - 1;
-            } else if (isKeyword(token, "JOIN")) {
-                index = skipAlias(tokens, validateTable(tokens, index + 1, ownedTables)) - 1;
-            } else if (isKeyword(token, "INTO")) {
-                index = validateTable(tokens, index + 1, ownedTables) - 1;
-            } else if (index == 0 && isKeyword(token, "UPDATE")) {
-                index = validateTable(tokens, index + 1, ownedTables) - 1;
+                index = consumeTable(tokens, index + 1, end, ownedTables);
+                inFromList = true;
+                continue;
+            }
+            if (isKeyword(token, "JOIN")) {
+                index = consumeTable(tokens, index + 1, end, ownedTables);
+                continue;
+            }
+            if (inFromList && isSymbol(token, ",")) {
+                index = consumeTable(tokens, index + 1, end, ownedTables);
+                continue;
+            }
+            if (isKeyword(token, "INTO")) {
+                index = consumeTable(tokens, index + 1, end, ownedTables);
+                continue;
+            }
+            if (statementStart && index == start && isKeyword(token, "UPDATE")) {
+                index = consumeTable(tokens, index + 1, end, ownedTables);
+                continue;
+            }
+            if (isKeyword(token, "IN") && !nextIsOpenParenthesis(tokens, index, end)) {
+                index = consumeTable(tokens, index + 1, end, ownedTables);
+                continue;
+            }
+            if (inFromList && endsFromList(token)) {
+                inFromList = false;
             }
             index++;
         }
     }
 
-    private static int validateFromList(List<Token> tokens, int index, Set<String> ownedTables) {
-        int current = skipAlias(tokens, validateTable(tokens, index, ownedTables));
-        while (current < tokens.size() && isSymbol(tokens.get(current), ",")) {
-            current = skipAlias(tokens, validateTable(tokens, current + 1, ownedTables));
+    private static int closingParenthesis(List<Token> tokens, int open, int end) {
+        int depth = 0;
+        for (int index = open; index < end; index++) {
+            Token token = tokens.get(index);
+            if (isSymbol(token, "(")) {
+                depth++;
+            } else if (isSymbol(token, ")")) {
+                depth--;
+                if (depth == 0) {
+                    return index;
+                }
+            }
         }
-        return current;
+        throw new SqlCapabilityError("unclosed parenthesis is refused");
     }
 
-    private static int validateTable(List<Token> tokens, int index, Set<String> ownedTables) {
-        if (index >= tokens.size()) {
+    private static boolean nextIsOpenParenthesis(List<Token> tokens, int index, int end) {
+        int next = index + 1;
+        return next < end && isSymbol(tokens.get(next), "(");
+    }
+
+    private static boolean endsFromList(Token token) {
+        if (token.kind() != Kind.WORD) {
+            return false;
+        }
+        String word = token.text();
+        return word.equalsIgnoreCase("WHERE")
+                || word.equalsIgnoreCase("GROUP")
+                || word.equalsIgnoreCase("ORDER")
+                || word.equalsIgnoreCase("HAVING")
+                || word.equalsIgnoreCase("LIMIT")
+                || word.equalsIgnoreCase("OFFSET")
+                || word.equalsIgnoreCase("WINDOW")
+                || word.equalsIgnoreCase("RETURNING")
+                || word.equalsIgnoreCase("UNION")
+                || word.equalsIgnoreCase("EXCEPT")
+                || word.equalsIgnoreCase("INTERSECT");
+    }
+
+    private static int consumeTable(List<Token> tokens, int index, int end,
+            Set<String> ownedTables) {
+        int afterTable = validateTable(tokens, index, end, ownedTables);
+        return skipAlias(tokens, afterTable, end);
+    }
+
+    private static int validateTable(List<Token> tokens, int index, int end,
+            Set<String> ownedTables) {
+        if (index >= end) {
             throw new SqlCapabilityError("table name is missing");
         }
         Token token = tokens.get(index);
@@ -141,7 +180,7 @@ final class SqlStatement {
             throw new SqlCapabilityError("table is not owned by this capability: " + token.text());
         }
         int next = index + 1;
-        if (next < tokens.size() && isSymbol(tokens.get(next), ".")) {
+        if (next < end && isSymbol(tokens.get(next), ".")) {
             throw new SqlCapabilityError("qualified table names are refused");
         }
         return next;
@@ -156,12 +195,12 @@ final class SqlStatement {
         return false;
     }
 
-    private static int skipAlias(List<Token> tokens, int index) {
-        if (index >= tokens.size()) {
+    private static int skipAlias(List<Token> tokens, int index, int end) {
+        if (index >= end) {
             return index;
         }
         if (isKeyword(tokens.get(index), "AS")) {
-            if (index + 1 >= tokens.size() || tokens.get(index + 1).kind() != Kind.WORD) {
+            if (index + 1 >= end || tokens.get(index + 1).kind() != Kind.WORD) {
                 throw new SqlCapabilityError("alias after AS is missing");
             }
             return index + 2;
@@ -178,8 +217,8 @@ final class SqlStatement {
             "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT",
             "RIGHT", "FULL", "CROSS", "NATURAL", "OUTER", "ON", "USING", "UNION", "EXCEPT",
             "INTERSECT", "WINDOW", "RETURNING", "SET", "VALUES", "SELECT", "FROM", "AS", "AND",
-            "OR", "NOT", "NULL", "INTO", "UPDATE", "DELETE", "INSERT", "WHEN", "THEN", "ELSE",
-            "END", "BY", "ASC", "DESC", "EXISTS", "CASE"
+            "OR", "NOT", "NULL", "IN", "INTO", "UPDATE", "DELETE", "INSERT", "WHEN", "THEN",
+            "ELSE", "END", "BY", "ASC", "DESC", "EXISTS", "CASE"
         };
         for (String keyword : reserved) {
             if (word.equalsIgnoreCase(keyword)) {
@@ -198,7 +237,6 @@ final class SqlStatement {
             if (Character.isWhitespace(current)) {
                 index++;
             } else if (current == '\'') {
-                int start = index;
                 StringBuilder value = new StringBuilder();
                 index++;
                 boolean closed = false;
@@ -221,16 +259,15 @@ final class SqlStatement {
                 if (!closed) {
                     throw new SqlCapabilityError("unterminated text literal");
                 }
-                tokens.add(new Token(Kind.TEXT, value.toString(), start, index));
+                tokens.add(new Token(Kind.TEXT, value.toString()));
             } else if (current == '"' || current == '`' || current == '[') {
                 throw new SqlCapabilityError("quoted identifiers are refused");
             } else if (current == '?') {
                 if (index + 1 < length && Character.isDigit(text.charAt(index + 1))) {
                     throw new SqlCapabilityError("numbered placeholders are refused");
                 }
-                int start = index;
                 index++;
-                tokens.add(new Token(Kind.PLACEHOLDER, "?", start, index));
+                tokens.add(new Token(Kind.PLACEHOLDER, "?"));
             } else if ((current == '-' && index + 1 < length && text.charAt(index + 1) == '-')
                     || (current == '/' && index + 1 < length && text.charAt(index + 1) == '*')) {
                 throw new SqlCapabilityError("comments are refused");
@@ -240,7 +277,7 @@ final class SqlStatement {
                 while (index < length && isWordPart(text.charAt(index))) {
                     index++;
                 }
-                tokens.add(new Token(Kind.WORD, text.substring(start, index), start, index));
+                tokens.add(new Token(Kind.WORD, text.substring(start, index)));
             } else if (Character.isDigit(current)) {
                 int start = index;
                 index++;
@@ -248,11 +285,10 @@ final class SqlStatement {
                         && (Character.isDigit(text.charAt(index)) || text.charAt(index) == '.')) {
                     index++;
                 }
-                tokens.add(new Token(Kind.NUMBER, text.substring(start, index), start, index));
+                tokens.add(new Token(Kind.NUMBER, text.substring(start, index)));
             } else if (isSymbolChar(current)) {
-                int start = index;
                 index++;
-                tokens.add(new Token(Kind.SYMBOL, String.valueOf(current), start, index));
+                tokens.add(new Token(Kind.SYMBOL, String.valueOf(current)));
             } else {
                 throw new SqlCapabilityError("statement text cannot be analysed at position " + index);
             }
@@ -288,6 +324,6 @@ final class SqlStatement {
         SYMBOL
     }
 
-    private record Token(Kind kind, String text, int start, int end) {
+    private record Token(Kind kind, String text) {
     }
 }
