@@ -138,6 +138,7 @@ knows no other way a step is skipped. all.ts fails when this table is stale. <!-
 |  | Compile the pinned Java tests with the reviewed flags and check their classes (ADR 0009) |
 |  | Run the Java tests as nobody with no network (ADR 0009) |
 |  | The Java test run refuses a failing, skipped, aborted, networked or native test (ADR 0009) |
+|  | Flows (G5) |
 | `project-brain` | `actions/checkout` |
 |  | Check project brain against pinned public evidence |
 |  | Brain Standard kit 0.1.3 content check (pinned by commit) |

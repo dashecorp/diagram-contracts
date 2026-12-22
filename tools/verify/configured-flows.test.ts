@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
 import { readConfigFile } from './engine/config-data.ts'
 import { validateLibraryConfig } from './engine/config.ts'
-import { configuredFlows, type FlowRecord } from './engine/flows.ts'
+import { MAX_LOG_BYTES, configuredFlows, type FlowRecord } from './engine/flows.ts'
 
 test('G5 follows the newsroom diagram root and web participant in both recording modes', () => {
   const fixtures = path.join(import.meta.dirname, 'fixtures/newsroom')
@@ -137,5 +137,55 @@ test('the standalone G5 command compares emitted files in the requested modes wi
       [{ name: path.basename(log), text }]), { failed: true, lines,
       results: [{ flow, pilot: true, outcome: 'does not match the diagram' }] })
     assert.equal(run(1), ['design vs tests: node flows 1/1', ...lines, ''].join('\n'))
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+// The logs are written by app code (worker-written for C# and Java), so the command reads them as hostile input: a log
+// over the size bound is refused unread, a link named like a log is not followed, and a name or value holding a
+// control character never reaches the CI log raw, where a new line could be read as a workflow command.
+test('G5: the standalone command refuses an oversized log, a link and a control character without printing it raw', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'flows-hostile-'))
+  const verifier = path.join(root, 'tools/verify')
+  const logs = path.join(root, 'logs', 'java')
+  try {
+    cpSync(import.meta.dirname, verifier, { recursive: true,
+      filter: file => path.basename(file) !== 'fixtures' && !file.endsWith('.test.ts') })
+    const contracts = path.join(root, 'docs/architecture')
+    mkdirSync(contracts, { recursive: true })
+    cpSync(path.join(import.meta.dirname, 'fixtures/newsroom/release-edition.md'), path.join(contracts, 'release-edition.md'),
+      { recursive: false })
+    mkdirSync(logs, { recursive: true })
+    const run = () => {
+      const child = spawnSync(process.execPath, ['--disallow-code-generation-from-strings', path.join(verifier, 'flows.ts'),
+        '--logs', path.dirname(logs), '--app', 'java=full'], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } })
+      if (child.error) throw child.error
+      assert.equal(child.status, 1, child.stdout + child.stderr)
+      return child.stdout
+    }
+    const flow = 'release-edition'
+    const record = (name: string) =>
+      JSON.stringify({ flow, seq: 1, sender: 'actor', receiver: 'proof', kind: 'call', name, publication: null }) + '\n'
+    // One byte over the bound, made of valid records, is refused without being read.
+    const line = record('POST /edition')
+    writeFileSync(path.join(logs, flow + '.jsonl'), line.repeat(Math.floor(MAX_LOG_BYTES / line.length) + 1))
+    assert.equal(run(), `FLOWS java ${flow}: the log is larger than ${MAX_LOG_BYTES} bytes\ndesign vs tests: java flows 1/1\n`)
+    // A value with a line break that would start a workflow command fails at its line, and is not printed.
+    writeFileSync(path.join(logs, flow + '.jsonl'), record('POST /edition\n::error::planted'))
+    const refused = run()
+    assert.equal(refused, `FLOWS java ${flow}: ${path.join(logs, flow + '.jsonl')}:1: ` +
+      'sender, receiver, name and publication may not hold a control character\ndesign vs tests: java flows 1/1\n')
+    assert.ok(!refused.includes('::error::'))
+    // A link named like the log is not followed, and a file name with a line break is printed escaped.
+    rmSync(path.join(logs, flow + '.jsonl'))
+    writeFileSync(path.join(root, 'outside.jsonl'), record('POST /edition'))
+    symlinkSync(path.join(root, 'outside.jsonl'), path.join(logs, flow + '.jsonl'))
+    writeFileSync(path.join(logs, 'x\n::error::planted.jsonl'), '')
+    assert.equal(run(), [
+      `FLOWS java ${flow}.jsonl: not a flow log (a file named <flow-name>.jsonl)`,
+      'FLOWS java x\\u000a::error::planted.jsonl: not a flow log (a file named <flow-name>.jsonl)',
+      `FLOWS java ${flow}: a pilot flow has no log`,
+      'design vs tests: java flows 0/1',
+      '',
+    ].join('\n'))
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
