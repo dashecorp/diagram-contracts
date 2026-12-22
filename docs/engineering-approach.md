@@ -34,7 +34,7 @@ Three views of the architecture are compared with each other:
 - **Intended:** the approved diagrams.
 - **Extracted:** `node tools/verify/extract.ts` writes the diagrams as the code has them, stamped
   with the commit, and their difference from the intended ones. Built.
-- **Observed:** G5 compares recorded calls and event deliveries against the sequence diagram for each pilot flow in both Node and C#. Each flow test also asserts the final state. [How to read a recording](verification/flow-recordings.md)
+- **Observed:** G5 compares recorded calls and event deliveries against the sequence diagram for each pilot flow in Node, C# and Java. Each flow test also asserts the final state. [How to read a recording](verification/flow-recordings.md)
 
 The two ports share the contract. [Intended and actual diagrams](verification/README.md#intended-vs-actual-d13)
 

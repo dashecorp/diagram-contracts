@@ -215,7 +215,10 @@ test('slice 3b: a step that writes into the checkout is caught by ci.yml\'s clea
   assert.ok(existsSync(path.join(copy, 'written.txt')))
   // ...and the check job proves the checkout unchanged after the Tests step, before G5 and before the evidence step.
   const ci = readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8')
-  const at = (text: string) => ci.indexOf(text)
+  // Within the check job: the jdk job, earlier in the file, has its own clean-checkout proof before its G5 step.
+  const check = ci.indexOf('\n  check:\n')
+  const at = (text: string) => ci.indexOf(text, check)
+  assert.ok(check > 0)
   assert.ok(at('      - name: Tests\n') > 0)
   assert.ok(at('      - name: Tests\n') < at('git_clean diff --exit-code'))
   assert.ok(at('test -z "$status"') < at('tools/docs-kit/docs-kit.ts evidence --junit'))

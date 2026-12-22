@@ -45,8 +45,15 @@ export type DesignedFlow = { contract: SequenceContract; pilot: boolean }
 export type FlowOutcome = 'matches the diagram' | 'does not match the diagram' | 'no log'
 export type FlowResult = { flow: string; pilot: boolean; outcome: FlowOutcome }
 
-/** One entry of an app's log directory; text is null for anything but a regular file. */
-export type LogEntry = { name: string; text: string | null }
+/**
+ * One entry of an app's log directory; text is null for anything but a regular file named like a log. tooLarge marks a
+ * regular file over MAX_LOG_BYTES, which the reader does not read: the logs are written by app code, so their size is
+ * untrusted. unreadable marks a log the reader could not read (no permission, or gone since the directory was listed).
+ */
+export type LogEntry = { name: string; text: string | null; tooLarge?: true; unreadable?: true }
+
+/** The largest flow log read, in bytes: a pilot flow's log is a few kilobytes. */
+export const MAX_LOG_BYTES = 1024 * 1024
 
 /** A flow log that is not exactly the documented format. Its message starts with "<file>:<line>: ". */
 export class FlowLogError extends Error {
@@ -60,6 +67,11 @@ export class FlowLogError extends Error {
 const ACTOR = 'actor'
 const RECORD_KEYS = ['flow', 'kind', 'name', 'publication', 'receiver', 'sender', 'seq']
 const LOG_FILE = new RegExp(`^(${FLOW_NAME})\\.jsonl$`)
+
+/** Whether a directory entry is named like a flow log, <flow-name>.jsonl: the only names the reader opens. */
+export function isFlowLogName(name: string): boolean {
+  return LOG_FILE.test(name)
+}
 /** A call, or one publication: an event from one sender delivered to a set of receivers (D10). */
 type Step = { kind: FlowRecord['kind']; sender: string; receivers: string[]; name: string }
 type DiagramStep = Step & { lines: number[] }
@@ -67,6 +79,18 @@ type RecordedStep = Step & { position: number; publication: string | null }
 
 function isText(value: unknown): value is string {
   return typeof value === 'string' && value !== ''
+}
+
+/**
+ * C0 and C1 controls and the Unicode line and paragraph separators. A value or a file name holding one is refused or
+ * escaped before it is printed, so app-written text cannot start a new line in the CI log (a workflow command).
+ */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu
+
+/** A name or message as printed: each control character as a \uXXXX escape, everything else unchanged. */
+export function printable(name: string): string {
+  return name.replace(CONTROLS, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
 /** Read one flow log. It fails closed: any line that is not exactly one record is an error at that line. */
@@ -98,6 +122,9 @@ function toRecord(line: string, seq: number, flow: string, file: string): FlowRe
   if (fields['seq'] !== seq) throw refuse(`seq must be ${seq}, the record's line`)
   if (!isText(sender) || !isText(receiver) || !isText(name)) {
     throw refuse('sender, receiver and name must be non-empty strings')
+  }
+  if ([sender, receiver, name, publication].some((value) => typeof value === 'string' && CONTROL.test(value))) {
+    throw refuse('sender, receiver, name and publication may not hold a control character')
   }
   if (kind === 'call' && publication === null) {
     return { flow, seq, sender, receiver, kind: 'call', name, publication: null }
@@ -253,8 +280,9 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
 
     for (const entry of [...(entries ?? [])].sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const match = LOG_FILE.exec(entry.name)
-      if (match === null || entry.text === null) {
-        lines.push(`FLOWS ${app} ${entry.name}: not a flow log (a file named <flow-name>.jsonl)`)
+      const unread = entry.tooLarge === true || entry.unreadable === true
+      if (match === null || (entry.text === null && !unread)) {
+        lines.push(`FLOWS ${app} ${printable(entry.name)}: not a flow log (a file named <flow-name>.jsonl)`)
         continue
       }
       const flow = group(match, 1)
@@ -264,6 +292,13 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
         continue
       }
       tested.add(flow)
+      if (entry.text === null) {
+        lines.push(entry.tooLarge === true
+          ? `FLOWS ${app} ${flow}: the log is larger than ${MAX_LOG_BYTES} bytes`
+          : `FLOWS ${app} ${flow}: the log could not be read`)
+        differing.add(flow)
+        continue
+      }
       let records: FlowRecord[]
       try {
         records = readFlowLog(entry.text, path.join(dir, entry.name))

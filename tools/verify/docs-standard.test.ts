@@ -1149,18 +1149,21 @@ test('slice 4a: a generated block and a doc:check= paragraph need no marker, and
   }
 })
 
-test('slice 4a: flow-recordings.md is a current reference: its commands are the two G5 lines ci.yml runs', () => {
+test('slice 4a: flow-recordings.md is a current reference: its commands are the three G5 lines ci.yml runs', () => {
   const page = 'docs/verification/flow-recordings.md'
   const text = readFileSync(path.join(repo, page), 'utf8')
   assert.match(text, /^status: current$/m)
-  // The two blocks, one per job, and all.ts finds nothing on the page: each doc:ci line matches a live command.
+  // The three blocks, one per job, and all.ts finds nothing on the page: each doc:ci line matches a live command.
   assert.match(text, /^```sh doc:ci job=check\nnode --disallow-code-generation-from-strings tools\/verify\/flows\.ts --logs <logs> --app node=full\n```$/m)
   assert.match(text, /^```sh doc:ci job=dotnet\nnode --disallow-code-generation-from-strings tools\/verify\/flows\.ts --logs <logs> --app dotnet=full\n```$/m)
+  assert.match(text, /^```sh doc:ci job=jdk\nnode --disallow-code-generation-from-strings tools\/verify\/flows\.ts --logs <logs> --app java=full\n```$/m)
   // The gated contracts matter only to contract pages, so the fixture's stand in for the library policy here.
   assert.deepEqual(findings(repo).filter(finding => finding.includes(` ${page}:`)), [])
-  // In ci.yml, each job runs G5 once, for its own app in full mode, after that job's tests.
+  // In ci.yml, each job runs G5 once, for its own app in full mode, after that job's tests. The reader trusts nothing
+  // after a `source`, so Java's JUnit runs show as the steps that source $t/junit.sh (the real run and the controls).
   const commands = liveCiCommands(readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8'))
-  for (const [job, app, tests] of [['check', 'node', '--test'], ['dotnet', 'dotnet', '--minimum-expected-tests']] as const) {
+  for (const [job, app, tests] of [['check', 'node', '--test'], ['dotnet', 'dotnet', '--minimum-expected-tests'],
+    ['jdk', 'java', '$t/junit.sh']] as const) {
     const flows = commands.filter(command => command.job === job && command.words.includes('tools/verify/flows.ts'))
     assert.deepEqual(flows.map(command => command.words.slice(-2)), [['--app', `${app}=full`]], job)
     const ran = commands.filter(command => command.job === job && command.words.some(word => word.startsWith(tests)))

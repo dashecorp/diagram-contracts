@@ -126,8 +126,17 @@ Main holds the app's one `FlowRecorder` and hands it to both modules and to the 
 `FileAttribute` since #414, because creating a directory names it). It writes `java/<flow>.jsonl` below the directory main
 was given, one JSON object per line with the keys of the recordings page in its order, and reads a log back for the
 test seam. The lead's tests record the three pilot flows into `/tmp/library-flow-logs` and use directories below it
-for logs of their own, because the worker VM's test run may write nowhere else. No CI step compares the Java
-recordings with the diagrams yet: that step changes the workflow and is a pull request of its own (D118).
+for logs of their own, because the worker VM's test run may write nowhere else.
+
+CI compares the recordings with the diagrams in the `jdk` job, as the other jobs do for their apps (D45, D104,
+D128). In the test run `/tmp/library-flow-logs` is the namespace's own noexec tmpfs, written as `nobody`. Before the
+namespace ends, root copies out only the pilot flows the diagrams name (read from the checkout before any test
+runs), each read as `nobody` (so a link reaches nothing `nobody` could not read), a regular file and no link, with a
+time limit and at most 1 MiB, into a new root-owned directory under `$RUNNER_TEMP`; a missing, linked, non-regular
+or larger log fails the run, and a log of a test's own, below the shared directory, is never copied. A last `jdk`
+step, after every JUnit run, checks the checkout is unchanged and runs `tools/verify/flows.ts --app java=full` on
+that directory with workflow commands stopped. The logs are untrusted: the comparer reads at most 1 MiB per log
+without following a link, and refuses a control character in a value.
 
 **Test runs.** The class path puts main before test (`out/main:out/test`). `--illegal-native-access=deny`, with native
 access and `--add-modules` for `org.xerial.sqlitejdbc` only (D32's JNDI and rowset refusals kept), and

@@ -7,12 +7,12 @@
 // reads <dir>/<app>/<flow-name>.jsonl for each app named, after all of that app's tests have run. With --report, it
 // also prints one result line per app and designed flow, and one verdict per app with its mode (reportLines), after its usual lines,
 // for the site's flow pages. It only reads files: app tests import this module (production-dependencies.test.ts).
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { group } from './checked.ts'
 import { loadReviewedLibraryConfig } from './repository-build-target.ts'
-import { configuredFlows, type FlowMode, type FlowResult, type LogEntry } from './engine/flows.ts'
+import { MAX_LOG_BYTES, configuredFlows, isFlowLogName, printable, type FlowMode, type FlowResult, type LogEntry } from './engine/flows.ts'
 
 export { FlowLogError, loadFlows, readFlowLog } from './engine/flows.ts'
 export type { DesignedFlow, FlowDifference, FlowMode, FlowOutcome, FlowRecord, FlowResult, LogEntry } from './engine/flows.ts'
@@ -68,12 +68,34 @@ export function reportLines(app: string, mode: FlowMode, result: { failed: boole
   ]
 }
 
+/**
+ * One log, read with a bound: app code wrote it, so a link is not followed (readdir and lstat do not follow one) and a
+ * file over MAX_LOG_BYTES is marked, not read. Opening a descriptor is reserved to the config snapshot reader
+ * (production-dependencies.test.ts), so the size is checked by lstat before the read: CI runs this only after the
+ * app's tests have ended, and for Java on copies in a root-owned directory nobody else can change.
+ *
+ * App code chose every name in the directory, so only a name of the log form is opened: a system error for any other
+ * name would carry that name raw into the output. A log that cannot be read, or is gone since the directory was
+ * listed, is marked and reported for its flow, never as the system's message.
+ */
+export function readLogEntry(dir: string, name: string): LogEntry {
+  if (!isFlowLogName(name)) return { name, text: null }
+  const file = path.join(dir, name)
+  try {
+    // Node's Stats has size; the reviewed declarations (types/node.d.ts) name it only for fstatSync.
+    const stat = lstatSync(file) as ReturnType<typeof lstatSync> & { size: number }
+    if (!stat.isFile()) return { name, text: null }
+    if (stat.size > MAX_LOG_BYTES) return { name, text: null, tooLarge: true }
+    return { name, text: readFileSync(file, 'utf8') }
+  } catch {
+    return { name, text: null, unreadable: true }
+  }
+}
+
 function readLogEntries(dir: string): LogEntry[] | null {
   if (!existsSync(dir)) return null
-  return readdirSync(dir, { withFileTypes: true }).map((entry) => ({
-    name: entry.name,
-    text: entry.isFile() ? readFileSync(path.join(dir, entry.name), 'utf8') : null,
-  }))
+  return readdirSync(dir, { withFileTypes: true }).map((entry) =>
+    entry.isFile() ? readLogEntry(dir, entry.name) : { name: entry.name, text: null })
 }
 
 function checkRecordings(repo: string, flows: RepositoryFlows, options: FlowOptions): number {
@@ -104,6 +126,7 @@ try {
   if (options !== null) process.exitCode = checkRecordings(repo, flows, options)
 } catch (error) {
   if (!import.meta.main) throw error
-  console.log(`flows: ${error instanceof Error ? error.message : String(error)}`)
+  // A message of the system can quote a path: printed escaped, so no text in it starts a line of the CI log.
+  console.log(`flows: ${printable(error instanceof Error ? error.message : String(error))}`)
   process.exitCode = 1
 }

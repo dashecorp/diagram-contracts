@@ -13,11 +13,13 @@ import {
   loadFlows,
   parseFlowArgs,
   readFlowLog,
+  readLogEntry,
   reportLines,
   type FlowMode,
   type FlowOutcome,
   type FlowRecord,
 } from './flows.ts'
+import { printable } from './engine/flows.ts'
 import type { FlowRecorder } from '../../apps/node/src/commons/index.ts'
 
 const architectureDir = path.resolve(import.meta.dirname, '../../docs/architecture')
@@ -239,6 +241,8 @@ test('G5: a log line that is not exactly one record fails at its line', () => {
     ['{"flow":"place-on-hold","seq":3,"sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":null}', 'seq must be 2, the record\'s line'],
     ['{"flow":"place-on-hold","seq":"2","sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":null}', 'seq must be 2, the record\'s line'],
     ['{"flow":"place-on-hold","seq":2,"sender":"","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":null}', 'sender, receiver and name must be non-empty strings'],
+    ['{"flow":"place-on-hold","seq":2,"sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold\\n::error::x","publication":null}', 'sender, receiver, name and publication may not hold a control character'],
+    ['{"flow":"place-on-hold","seq":2,"sender":"patron","receiver":"book","kind":"event","name":"BookPlacedOnHold","publication":"P\\u2028"}', 'sender, receiver, name and publication may not hold a control character'],
     ['{"flow":"place-on-hold","seq":2,"sender":"actor","receiver":"patron","kind":"call","name":"PlaceOnHold","publication":"P"}', 'kind must be "call" with publication null, or "event" with the event id as publication'],
     ['{"flow":"place-on-hold","seq":2,"sender":"patron","receiver":"book","kind":"event","name":"BookPlacedOnHold","publication":null}', 'kind must be "call" with publication null, or "event" with the event id as publication'],
     ['{"flow":"place-on-hold","seq":2,"sender":"patron","receiver":"book","kind":"query","name":"FindAvailableBook","publication":null}', 'kind must be "call" with publication null, or "event" with the event id as publication'],
@@ -328,6 +332,32 @@ test('G5: an empty log, an unknown flow, a malformed log, a difference and a str
       'place-on-hold': 'does not match the diagram',
     }),
   })
+})
+
+// App code chooses every name in its log directory, so the reader opens only a name of the log form: a system error
+// for any other name would carry that name, raw, into the output (review of #415, R1). A log that cannot be read, or
+// that is gone since the directory was listed, is reported for its flow; and what the command prints as a last
+// resort is escaped.
+test('G5: only a name of the log form is opened, an unreadable log fails its flow, and a message is printed escaped', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'flows-unreadable-'))
+  try {
+    const hostile = 'x\n::error::planted.jsonl'
+    writeFileSync(path.join(dir, hostile), 'never read')
+    assert.deepEqual(readLogEntry(dir, hostile), { name: hostile, text: null })
+    // The same kind of name with no file behind it: nothing is opened, so nothing can fail with its name.
+    assert.deepEqual(readLogEntry(dir, 'y\n::error::gone.jsonl'), { name: 'y\n::error::gone.jsonl', text: null })
+    // A log that is gone since the directory was listed is marked, not thrown.
+    assert.deepEqual(readLogEntry(dir, 'place-on-hold.jsonl'), { name: 'place-on-hold.jsonl', text: null, unreadable: true })
+    const result = checkAppFlows(designed, 'java', 'full', dir, [{ name: 'place-on-hold.jsonl', text: null, unreadable: true }])
+    assert.equal(result.failed, true)
+    assert.ok(result.lines.includes('FLOWS java place-on-hold: the log could not be read'))
+    assert.deepEqual(result.results.find(({ flow }) => flow === 'place-on-hold'),
+      { flow: 'place-on-hold', pilot: true, outcome: 'does not match the diagram' })
+    assert.equal(printable("EACCES: permission denied, open 'logs/a\n::error::planted.jsonl'"),
+      "EACCES: permission denied, open 'logs/a\\u000a::error::planted.jsonl'")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('G5: an app named on the command line whose log directory does not exist fails', () => {
