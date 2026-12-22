@@ -133,10 +133,10 @@ order, with the members of each object type; it is generated from the face and i
 - `nullableIntegerField` returns null for a null field and the number for a whole number. A field that is missing, is
   text, or is a fractional number is a `MalformedEvent` naming the field: a missing field is malformed, not null. <!-- verified-by: apps/node/test/commons/event.test.ts > nullableIntegerField accepts null and safe integers, rejects anything else -->
 - `trimmedNonEmpty` trims the surrounding whitespace of a text and refuses a text that is empty after trimming, so the
-  ids built with it (`bookId`, `libraryBranchId`) are stored trimmed and a whitespace-only id is refused. <!-- verified-by: apps/node/test/lending/book.test.ts > Q7: libraryBranchIdOf and bookIdOf trim and reject whitespace-only input -->
+  ids built with it (`bookId`, `libraryBranchId`) are stored trimmed and a whitespace-only id is refused.
   Whitespace is exactly the 25 characters of Unicode's `White_Space` set, listed on the
   [faces page](architecture/faces.md#commons), in every app (D122): a non-breaking space is trimmed, and U+FEFF and
-  U+001C are not whitespace and stay. <!-- verified-by: apps/node/test/commons/result.test.ts > trimmedNonEmpty removes exactly the characters of Unicode's White_Space set -->
+  U+001C are not whitespace and stay. <!-- verified-by: apps/node/test/lending/book.test.ts > Q7: libraryBranchIdOf and bookIdOf trim and reject whitespace-only input --> <!-- verified-by: apps/node/test/commons/result.test.ts > trimmedNonEmpty removes exactly the characters of Unicode's White_Space set -->
 - **Publisher identity.** `publisherFor(module, component)` returns `publish(event)`, which throws `PublisherError`
   unless the module's manifest lists `event.type` under that component's `publishes`. Otherwise it appends the event
   and its publisher to that module's outbox, inside the caller's transaction. Module and component names are looked

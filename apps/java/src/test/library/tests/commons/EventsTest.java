@@ -258,6 +258,23 @@ final class EventsTest {
         Assertions.assertEquals(9007199254740991L, Events.MAX_SAFE_INTEGER);
     }
 
+    // Doc: docs/architecture/events.md#envelope-rules: An event is a fact: its payload cannot be changed after the event is made, and an attempt to change it fails (D123); docs/architecture/faces.md#java-names: the payload map is unmodifiable.
+    @Test
+    @DisplayName("an event's payload cannot be changed after the event is made")
+    void anEventsPayloadCannotBeChangedAfterTheEventIsMade() {
+        Map<String, Object> given = new HashMap<>();
+        given.put("bookId", "book-1");
+        DomainEvent made = Events.newEvent(
+            "BookPlacedOnHold", "book-1", given, "event-1", 1000L, "correlation-1", null);
+
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> made.payload().put("bookId", "book-2"));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> made.payload().put("patronId", "patron-1"));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> made.payload().remove("bookId"));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> made.payload().clear());
+
+        Assertions.assertEquals(Map.of("bookId", "book-1"), made.payload());
+    }
+
     private static Result<String, ValidationError> bookIdField(String text) {
         return Results.trimmedNonEmpty("bookId", text);
     }

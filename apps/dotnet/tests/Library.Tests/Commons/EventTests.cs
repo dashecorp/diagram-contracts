@@ -126,6 +126,32 @@ public sealed class EventTests
         AssertMalformedFor("till", error);
     }
 
+    // D123 (docs/architecture/events.md, envelope rules): an event is a fact, so the payload of a made event
+    // refuses every change, also through a cast to the writable interface.
+    [TestMethod(DisplayName = "an event's payload cannot be changed after the event is made")]
+    public void AnEventsPayloadCannotBeChangedAfterTheEventIsMade()
+    {
+        DomainEvent made = Events.NewEvent(
+            type: "BookPlacedOnHold",
+            aggregateId: "book-1",
+            payload: new Dictionary<string, object?> { ["bookId"] = "book-1" },
+            eventId: "event-1",
+            occurredAt: 1000,
+            correlationId: "correlation-1",
+            causationId: null);
+
+        Assert.IsFalse(made.Payload is Dictionary<string, object?>);
+        IDictionary<string, object?> writable = (IDictionary<string, object?>)made.Payload;
+        Assert.IsTrue(writable.IsReadOnly);
+        Assert.ThrowsExactly<NotSupportedException>(() => { writable["bookId"] = "book-2"; });
+        Assert.ThrowsExactly<NotSupportedException>(() => { writable.Add("patronId", "patron-1"); });
+        Assert.ThrowsExactly<NotSupportedException>(() => { writable.Remove("bookId"); });
+        Assert.ThrowsExactly<NotSupportedException>(() => { writable.Clear(); });
+
+        Assert.AreEqual(1, made.Payload.Count);
+        Assert.AreEqual("book-1", made.Payload["bookId"]);
+    }
+
     private static void AssertNewEventRefuses(string field, object? value)
     {
         ArgumentException error = Assert.ThrowsExactly<ArgumentException>(

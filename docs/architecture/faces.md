@@ -137,7 +137,7 @@ a result is `Result<T, E>`.
 
 | Neutral row | Java |
 |---|---|
-| Make an event | `Events.newEvent(type, aggregateId, payload, eventId, occurredAt, correlationId, causationId)` returning `DomainEvent(eventId, type, schemaVersion, occurredAt, aggregateId, causationId, correlationId, payload)` |
+| Make an event | `Events.newEvent(type, aggregateId, payload, eventId, occurredAt, correlationId, causationId)` returning `DomainEvent(eventId, type, schemaVersion, occurredAt, aggregateId, causationId, correlationId, payload)`; the payload map of a made event is unmodifiable (a change throws `UnsupportedOperationException`) |
 | Read an event field | `Events.eventField(event, field, parser)`; error `MalformedEvent` (`eventType()`, `eventId()`, `field()`) |
 | Read a nullable whole number | `Events.nullableIntegerField(event, field)` returning `Long`; `Events.MAX_SAFE_INTEGER` |
 | Result | `Result<T, E>` with `ok`, `err`, `isOk()`, `value()`, `error()` |

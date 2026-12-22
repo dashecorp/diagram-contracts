@@ -53,7 +53,8 @@ public static class Events
             AggregateId: aggregateId,
             CausationId: causationId,
             CorrelationId: correlationId,
-            Payload: stored);
+            // D123: an event is a fact. The read-only wrapper refuses a change even through a cast.
+            Payload: new System.Collections.ObjectModel.ReadOnlyDictionary<string, object?>(stored));
     }
 
     // The one payload rule: NewEvent and the publisher both call this, so a hand-built event

@@ -30,14 +30,11 @@ test("trimmedNonEmpty removes exactly the characters of Unicode's White_Space se
     assert.equal(whitespace.has(unit), /^\p{White_Space}$/u.test(character), `U+${unit.toString(16)}`)
     const around = trimmedNonEmpty('bookId', character + 'book-1' + character)
     const alone = trimmedNonEmpty('bookId', character)
+    const isWhitespace = whitespace.has(unit)
     assert.ok(around.ok)
-    if (whitespace.has(unit)) {
-      assert.equal(around.value, 'book-1', `U+${unit.toString(16)} is whitespace and is trimmed`)
-      assert.equal(alone.ok, false, `a text of only U+${unit.toString(16)} is blank`)
-    } else {
-      assert.equal(around.value, character + 'book-1' + character, `U+${unit.toString(16)} is not whitespace and stays`)
-      assert.ok(alone.ok, `a text of only U+${unit.toString(16)} is not blank`)
-    }
+    // Whitespace is trimmed and a text of only it is blank; any other character stays and is a text.
+    assert.equal(around.value, isWhitespace ? 'book-1' : character + 'book-1' + character, `U+${unit.toString(16)}`)
+    assert.equal(alone.ok, !isWhitespace, `a text of only U+${unit.toString(16)}`)
   }
   // Named, because each platform's own trim gets at least one of them wrong.
   for (const kept of [0x001c, 0x001f, 0x180e, 0x200b, 0x2060, 0xfeff]) assert.equal(whitespace.has(kept), false)
