@@ -20,6 +20,8 @@ import library.lending.patron.PatronCreated;
 import library.lending.patron.PatronId;
 import library.lending.patron.PlaceOnHoldInput;
 import library.lending.patron.PlaceOnHoldRejection;
+import library.lending.patronprofile.HoldHttpAnswer;
+import library.lending.patronprofile.PatronProfileComponent;
 
 // docs/runtime.md "Event delivery": each command and the test seam run in one module transaction;
 // a query opens none.
@@ -28,16 +30,19 @@ public final class Lending {
     private final BookComponent book;
     private final PatronComponent patron;
     private final DailySheetComponent dailysheet;
+    private final PatronProfileComponent patronprofile;
     private final Transaction transaction;
 
     Lending(
             BookComponent book,
             PatronComponent patron,
             DailySheetComponent dailysheet,
+            PatronProfileComponent patronprofile,
             Transaction transaction) {
         this.book = book;
         this.patron = patron;
         this.dailysheet = dailysheet;
+        this.patronprofile = patronprofile;
         this.transaction = transaction;
     }
 
@@ -47,6 +52,10 @@ public final class Lending {
 
     public Result<BookPlacedOnHold, PlaceOnHoldRejection> placeOnHold(PlaceOnHoldInput input) {
         return transaction.call(() -> patron.placeOnHold(input));
+    }
+
+    public HoldHttpAnswer placeHttpHold(String patronId, String body) {
+        return patronprofile.placeHttpHold(patronId, body);
     }
 
     public List<Hold> patronHolds(PatronId patronId) {

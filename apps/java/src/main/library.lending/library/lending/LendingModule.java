@@ -5,8 +5,9 @@ import library.commons.Transaction;
 import library.lending.book.BookComponent;
 import library.lending.dailysheet.DailySheetComponent;
 import library.lending.patron.PatronComponent;
+import library.lending.patronprofile.PatronProfileComponent;
 
-// docs/runtime.md "Event delivery": the module entry point creates its three components and gives
+// docs/runtime.md "Event delivery": the module entry point creates its components and gives
 // lending the module's transaction; it does not seal the bus.
 public final class LendingModule {
 
@@ -28,6 +29,8 @@ public final class LendingModule {
         DailySheetComponent dailysheet = DailySheetComponent.create(
                 dailysheetSql, dependencies.bus());
         Transaction transaction = dependencies.database().ports().transaction();
-        return new Lending(book, patron, dailysheet, transaction);
+        PatronProfileComponent patronprofile = PatronProfileComponent.create(
+                input -> transaction.call(() -> patron.placeOnHold(input)));
+        return new Lending(book, patron, dailysheet, patronprofile, transaction);
     }
 }
