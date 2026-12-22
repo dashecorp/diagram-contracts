@@ -331,7 +331,7 @@ final class LendingPatronTest {
                 Assertions.assertFalse(result.isOk(), "holdDays " + holdDays);
                 RejectedHoldInput rejected = Assertions.assertInstanceOf(RejectedHoldInput.class, result.error());
                 Assertions.assertEquals("holdDays", rejected.error().field());
-                Assertions.assertEquals("holdDays must be a whole number from 1 to 365", rejected.error().getMessage());
+                Assertions.assertEquals("holdDays must be a whole number from 1 to 365", rejected.error().message());
             }
             Assertions.assertTrue(rig.events().isEmpty());
         }
