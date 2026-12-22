@@ -34,36 +34,36 @@ public final class HttpExchangeAdapter implements HttpHandler {
     // then answer an oversized body without reaching the route.
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        String method = exchange.getRequestMethod();
-        URI uri = exchange.getRequestURI();
-        String path = uri.getRawPath();
-        InputStream requestBody = exchange.getRequestBody();
-        byte[] bodyBytes = requestBody.readNBytes(REQUEST_BODY_READ_BYTES);
-        if (bodyBytes.length > MAX_REQUEST_BODY_BYTES) {
-            writeResponse(exchange, requestBodyTooLarge());
-            return;
+        try {
+            String method = exchange.getRequestMethod();
+            URI uri = exchange.getRequestURI();
+            String path = uri.getRawPath();
+            InputStream requestBody = exchange.getRequestBody();
+            byte[] bodyBytes = requestBody.readNBytes(REQUEST_BODY_READ_BYTES);
+            if (bodyBytes.length > MAX_REQUEST_BODY_BYTES) {
+                writeResponse(exchange, requestBodyTooLarge());
+                return;
+            }
+            String body = new String(bodyBytes, StandardCharsets.UTF_8);
+            HttpResponse answer = app.http(new HttpRequest(method, path, body));
+            writeResponse(exchange, answer);
+        } finally {
+            exchange.close();
         }
-        String body = new String(bodyBytes, StandardCharsets.UTF_8);
-        HttpResponse answer = app.http(new HttpRequest(method, path, body));
-        writeResponse(exchange, answer);
     }
 
     // docs/architecture/flows/place-on-hold.md "The HTTP route": a non-empty body is JSON with content
     // type application/json and its UTF-8 byte count; an empty body has no content type and length -1.
     private static void writeResponse(HttpExchange exchange, HttpResponse answer) throws IOException {
-        try {
-            byte[] bytes = answer.body().getBytes(StandardCharsets.UTF_8);
-            if (bytes.length == 0) {
-                exchange.sendResponseHeaders(answer.status(), NO_BODY_LENGTH);
-            } else {
-                Headers headers = exchange.getResponseHeaders();
-                headers.set(CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE);
-                exchange.sendResponseHeaders(answer.status(), bytes.length);
-                OutputStream responseBody = exchange.getResponseBody();
-                responseBody.write(bytes);
-            }
-        } finally {
-            exchange.close();
+        byte[] bytes = answer.body().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length == 0) {
+            exchange.sendResponseHeaders(answer.status(), NO_BODY_LENGTH);
+        } else {
+            Headers headers = exchange.getResponseHeaders();
+            headers.set(CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE);
+            exchange.sendResponseHeaders(answer.status(), bytes.length);
+            OutputStream responseBody = exchange.getResponseBody();
+            responseBody.write(bytes);
         }
     }
 

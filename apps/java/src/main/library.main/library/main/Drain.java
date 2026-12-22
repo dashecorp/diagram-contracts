@@ -8,6 +8,8 @@ import library.commons.Events;
 import library.commons.OutboxRow;
 import library.commons.OutboxStore;
 
+// docs/runtime.md "Draining the outbox": the app's drain runs dispatch passes until no handler runs
+// and then checks that no outbox row is still due.
 public final class Drain {
 
     private Drain() {

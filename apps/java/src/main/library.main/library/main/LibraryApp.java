@@ -1,7 +1,10 @@
 package library.main;
 
 import com.sun.net.httpserver.HttpHandler;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import library.catalogue.Catalogue;
 import library.catalogue.CatalogueDatabase;
 import library.commons.Dispatcher;
@@ -35,6 +38,9 @@ public final class LibraryApp implements AutoCloseable {
     private final CatalogueDatabase catalogueDatabase;
     private final LendingDatabase lendingDatabase;
     private final List<OutboxStore> outboxes;
+    private final FlowLog flowLog;
+    private final FlowLogRecorder recorder;
+    private final Set<String> recordedFlows = new HashSet<>();
 
     LibraryApp(
         Catalogue catalogue,
@@ -42,13 +48,17 @@ public final class LibraryApp implements AutoCloseable {
         Dispatcher dispatcher,
         CatalogueDatabase catalogueDatabase,
         LendingDatabase lendingDatabase,
-        List<OutboxStore> outboxes) {
+        List<OutboxStore> outboxes,
+        FlowLog flowLog,
+        FlowLogRecorder recorder) {
         this.catalogue = catalogue;
         this.lending = lending;
         this.dispatcher = dispatcher;
         this.catalogueDatabase = catalogueDatabase;
         this.lendingDatabase = lendingDatabase;
         this.outboxes = outboxes;
+        this.flowLog = flowLog;
+        this.recorder = recorder;
     }
 
     public Catalogue catalogue() {
@@ -57,6 +67,25 @@ public final class LibraryApp implements AutoCloseable {
 
     public Lending lending() {
         return lending;
+    }
+
+    // docs/architecture/faces.md "main": recordFlow starts a flow's log and switches recording to it.
+    public void recordFlow(String flow) {
+        if (flowLog == null) {
+            throw new IllegalStateException("no flow log directory");
+        }
+        requireFlowName(flow);
+        flowLog.start(flow);
+        recorder.startFlow(flow);
+        recordedFlows.add(flow);
+    }
+
+    // docs/architecture/faces.md "main": the test seam reads a flow's log and refuses an unrecorded flow.
+    public String flowLogText(String flow) {
+        if (!recordedFlows.contains(flow)) {
+            throw new IllegalStateException("flow was not recorded: " + flow);
+        }
+        return flowLog.read(flow);
     }
 
     // docs/architecture/faces.md "main" and docs/runtime.md "Draining the outbox": drain both outboxes
@@ -68,13 +97,14 @@ public final class LibraryApp implements AutoCloseable {
     // docs/architecture/flows/place-on-hold.md "The HTTP route": only the hold route exists; another path
     // is 404 and another method on it is 405.
     public HttpResponse http(HttpRequest request) {
-        if (!matchesHoldRoute(request.path())) {
+        Optional<String> patronId = holdPatronId(request.path());
+        if (patronId.isEmpty()) {
             return notFound();
         }
         if (!HOLD_METHOD.equals(request.method())) {
             return methodNotAllowed();
         }
-        return placeHold(patronIdFrom(request.path()), request.body());
+        return placeHold(patronId.get(), request.body());
     }
 
     // docs/architecture/faces.md "Java names": adapt the HTTP face for a listener through its own class.
@@ -82,29 +112,46 @@ public final class LibraryApp implements AutoCloseable {
         return new HttpExchangeAdapter(this);
     }
 
-    // docs/architecture/faces.md "main": close releases both databases and nothing else.
+    // docs/architecture/faces.md "main": close stops flow recording, then releases both databases.
     @Override
     public void close() {
+        recorder.stop();
         lendingDatabase.close();
         catalogueDatabase.close();
     }
 
-    // docs/architecture/flows/place-on-hold.md "The HTTP route": exactly three segments,
-    // /profiles/{patronId}/holds, with a non-empty patron id.
-    private boolean matchesHoldRoute(String path) {
-        String[] segments = path.split(PATH_SEPARATOR, -1);
-        return segments.length == HOLD_ROUTE_SPLIT_PARTS
-            && segments[0].isEmpty()
-            && PROFILES_SEGMENT.equals(segments[1])
-            && !segments[2].isEmpty()
-            && HOLDS_SEGMENT.equals(segments[3]);
+    // docs/adr/0009-java-gates.md "Flow recordings (G5)": a flow name is a lower-case letter then
+    // lower-case letters, digits and hyphens; the check is character by character before any file.
+    private static void requireFlowName(String flow) {
+        if (flow == null || flow.isEmpty()) {
+            throw new IllegalArgumentException("invalid flow name");
+        }
+        char first = flow.charAt(0);
+        if (first < 'a' || first > 'z') {
+            throw new IllegalArgumentException("invalid flow name: " + flow);
+        }
+        for (int position = 1; position < flow.length(); position++) {
+            char character = flow.charAt(position);
+            boolean letter = character >= 'a' && character <= 'z';
+            boolean digit = character >= '0' && character <= '9';
+            if (!letter && !digit && character != '-') {
+                throw new IllegalArgumentException("invalid flow name: " + flow);
+            }
+        }
     }
 
-    // docs/architecture/flows/place-on-hold.md "The HTTP route": the patron id is the segment as sent,
-    // neither decoded nor trimmed here.
-    private String patronIdFrom(String path) {
+    // docs/architecture/flows/place-on-hold.md "The HTTP route": exactly three segments,
+    // /profiles/{patronId}/holds, with a non-empty patron id; the path is split once for both checks.
+    private Optional<String> holdPatronId(String path) {
         String[] segments = path.split(PATH_SEPARATOR, -1);
-        return segments[2];
+        if (segments.length != HOLD_ROUTE_SPLIT_PARTS
+                || !segments[0].isEmpty()
+                || !PROFILES_SEGMENT.equals(segments[1])
+                || segments[2].isEmpty()
+                || !HOLDS_SEGMENT.equals(segments[3])) {
+            return Optional.empty();
+        }
+        return Optional.of(segments[2]);
     }
 
     // docs/architecture/flows/place-on-hold.md "The HTTP route": the answer of the hold command becomes

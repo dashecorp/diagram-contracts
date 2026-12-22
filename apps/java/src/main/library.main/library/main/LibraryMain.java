@@ -36,21 +36,30 @@ public final class LibraryMain {
             try {
                 ModulePorts cataloguePorts = catalogueDatabase.ports();
                 ModulePorts lendingPorts = lendingDatabase.ports();
+                FlowLog flowLog = flowLog(dependencies);
+                FlowLogRecorder recorder = new FlowLogRecorder(flowLog);
                 Map<String, ModulePorts> modules = Map.of(
                     CATALOGUE_MODULE, cataloguePorts,
                     LENDING_MODULE, lendingPorts);
                 Bus bus = Bus.create(modules);
                 Lending lending = LendingModule.create(new LendingDependencies(
-                    lendingDatabase, bus, dependencies.clock(), dependencies.ids()));
+                    lendingDatabase, bus, dependencies.clock(), dependencies.ids(), recorder));
                 Catalogue catalogue = CatalogueModule.create(new CatalogueDependencies(
-                    catalogueDatabase, bus, dependencies.clock(), dependencies.ids()));
+                    catalogueDatabase, bus, dependencies.clock(), dependencies.ids(), recorder));
                 bus.seal();
-                Dispatcher dispatcher =
-                    Dispatcher.create(bus, dependencies.clock(), MAX_HANDLER_ATTEMPTS);
+                Dispatcher dispatcher = Dispatcher.create(
+                    bus, dependencies.clock(), MAX_HANDLER_ATTEMPTS, recorder);
                 List<OutboxStore> outboxes =
                     List.of(cataloguePorts.outbox(), lendingPorts.outbox());
                 return new LibraryApp(
-                    catalogue, lending, dispatcher, catalogueDatabase, lendingDatabase, outboxes);
+                    catalogue,
+                    lending,
+                    dispatcher,
+                    catalogueDatabase,
+                    lendingDatabase,
+                    outboxes,
+                    flowLog,
+                    recorder);
             } catch (RuntimeException error) {
                 lendingDatabase.close();
                 throw error;
@@ -59,6 +68,14 @@ public final class LibraryMain {
             catalogueDatabase.close();
             throw error;
         }
+    }
+
+    // docs/architecture/faces.md "main": a null log directory leaves the app without flow recording.
+    private static FlowLog flowLog(LibraryDependencies dependencies) {
+        if (dependencies.flowLogDirectory() == null) {
+            return null;
+        }
+        return new FlowLog(dependencies.flowLogDirectory());
     }
 
     // docs/architecture/faces.md "Java names": a location other than ":memory:" is refused until the

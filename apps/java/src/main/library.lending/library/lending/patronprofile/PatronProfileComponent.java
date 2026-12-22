@@ -1,5 +1,6 @@
 package library.lending.patronprofile;
 
+import library.commons.FlowRecorder;
 import library.lending.patronprofile.web.HoldRoute;
 
 // docs/architecture/faces.md "lending" and docs/architecture/flows/place-on-hold.md "The HTTP route":
@@ -12,8 +13,8 @@ public final class PatronProfileComponent {
         this.route = route;
     }
 
-    public static PatronProfileComponent create(PlaceHold placeHold) {
-        return new PatronProfileComponent(new HoldRoute(placeHold));
+    public static PatronProfileComponent create(PlaceHold placeHold, FlowRecorder recorder) {
+        return new PatronProfileComponent(new HoldRoute(placeHold, recorder));
     }
 
     public HoldHttpAnswer placeHttpHold(String patronId, String body) {

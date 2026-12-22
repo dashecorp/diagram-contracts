@@ -5,6 +5,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import library.catalogue.BookId;
 import library.commons.Bus;
+import library.commons.FlowRecorder;
 import library.commons.HandlerRegistration;
 import library.commons.LibraryBranchId;
 import library.commons.OwnerSql;
@@ -48,7 +49,8 @@ public final class PatronComponent {
             Bus bus,
             LongSupplier clock,
             Supplier<String> ids,
-            FindAvailableBook findAvailableBook) {
+            FindAvailableBook findAvailableBook,
+            FlowRecorder recorder) {
         PatronStore store = new SqlPatronStore(sql);
         Publisher publisher = bus.publisherFor(MODULE_NAME, COMPONENT_NAME);
         CreatePatron createPatron = new CreatePatron(store, publisher, clock, ids);
@@ -57,7 +59,7 @@ public final class PatronComponent {
         FindPatronHolds findPatronHolds = new FindPatronHolds(store);
         RegisterOverdueCheckout registerOverdueCheckout = new RegisterOverdueCheckout(store);
         BookDuplicateHoldFoundHandler duplicateHoldHandler =
-                new BookDuplicateHoldFoundHandler(store, publisher, clock, ids);
+                new BookDuplicateHoldFoundHandler(store, publisher, clock, ids, recorder);
         bus.subscribe(
                 new HandlerRegistration(
                         DUPLICATE_HOLD_HANDLER_ID,

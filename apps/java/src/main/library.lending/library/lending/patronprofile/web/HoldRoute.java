@@ -1,5 +1,8 @@
 package library.lending.patronprofile.web;
 
+import library.commons.FlowMessage;
+import library.commons.FlowRecorder;
+import library.commons.JsonText;
 import library.commons.Result;
 import library.lending.patron.BookPlacedOnHold;
 import library.lending.patron.HoldRejection;
@@ -20,17 +23,23 @@ public final class HoldRoute {
 
     private static final String EMPTY_BODY = "";
     private static final String PATRON_NOT_FOUND = "patron not found";
-    private static final String HEX_DIGITS = "0123456789abcdef";
+    private static final String PATRONPROFILE = "patronprofile";
+    private static final String HOLD_REQUEST = "POST /profiles/{patronId}/holds";
 
     private final PlaceHold placeHoldPort;
     private final HoldRequestReader reader;
+    private final FlowRecorder recorder;
 
-    public HoldRoute(PlaceHold placeHoldPort) {
+    public HoldRoute(PlaceHold placeHoldPort, FlowRecorder recorder) {
         this.placeHoldPort = placeHoldPort;
         this.reader = new HoldRequestReader();
+        this.recorder = recorder;
     }
 
+    // docs/adr/0009-java-gates.md "Flow recordings (G5)": record the request as it reaches the
+    // route, before its patron id or body is checked.
     public HoldHttpAnswer handle(String patronId, String body) {
+        recorder.record(FlowMessage.callFromActor(PATRONPROFILE, HOLD_REQUEST));
         Result<HoldRequest, String> reading = readRequest(patronId, body);
         if (!reading.isOk()) {
             return refusal(STATUS_BAD_REQUEST, reading.error());
@@ -67,23 +76,6 @@ public final class HoldRoute {
     }
 
     private HoldHttpAnswer refusal(int status, String reason) {
-        StringBuilder body = new StringBuilder();
-        body.append("{\"reason\":\"");
-        for (int position = 0; position < reason.length(); position++) {
-            char character = reason.charAt(position);
-            if (character == '"') {
-                body.append("\\\"");
-            } else if (character == '\\') {
-                body.append("\\\\");
-            } else if (character < 0x20) {
-                body.append("\\u00");
-                body.append(HEX_DIGITS.charAt((character >> 4) & 0xF));
-                body.append(HEX_DIGITS.charAt(character & 0xF));
-            } else {
-                body.append(character);
-            }
-        }
-        body.append("\"}");
-        return new HoldHttpAnswer(status, body.toString());
+        return new HoldHttpAnswer(status, "{\"reason\":" + JsonText.quote(reason) + "}");
     }
 }

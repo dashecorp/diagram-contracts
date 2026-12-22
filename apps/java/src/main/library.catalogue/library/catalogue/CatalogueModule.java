@@ -33,6 +33,7 @@ public final class CatalogueModule {
         FindBook findBook = new FindBook(books);
         InstancesOf instancesOf = new InstancesOf(instances);
         Transaction transaction = dependencies.database().ports().transaction();
-        return new Catalogue(addBook, addBookInstance, findBook, instancesOf, transaction);
+        return new Catalogue(
+                addBook, addBookInstance, findBook, instancesOf, transaction, dependencies.recorder());
     }
 }
