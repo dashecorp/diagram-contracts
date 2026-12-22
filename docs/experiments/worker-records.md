@@ -3,7 +3,7 @@ title: Worker job records
 kind: working-paper
 status: historical
 owner: lead
-updated: phase summary checked against the ledger and first-pass table on 2026-11-30
+updated: phase summary checked against the ledger and first-pass table on 2026-11-30; the Java experiment's result added by hand on 2026-12-22 (#416)
 checked_on: 2026-11-30
 review_by: 2026-12-30
 ---
@@ -149,6 +149,122 @@ recorder (J07-2) was written by an Opus agent and needed eight fresh review roun
 the new test rule it also wrote; its C# twin (J07-4) was written by the worker against the lead's tests and
 gates and passed its first review. They are not the same task (J07-4 ported a reviewed design), so
 this shows what tests-first and a precise brief buy, not which model is better.
+
+## The Java experiment's result
+
+Written by hand by the lead on 2026-12-22 (plan #353, steps 5 and 6; D90), from the ledger and the first-pass table
+of this page, the Java tree on main after #415, and one independent read of the whole Java app.
+
+**The question:** can the cheap model build a working, native Java version of the pilot slice from only the
+diagrams, the scenarios in domain terms and tests written first, without ever seeing the Node or C# code?
+
+**The answer is yes, when the lead's work is counted with it.**
+
+- **Working.** The Java app has its four modules (commons, catalogue, lending with four components, main). All 230
+  tests, written first by the lead, pass in the `jdk` job, the Java gates pass, and the three pilot flows the app
+  records match their diagrams in CI (#415).
+- **From the contracts, the tests and the lead's briefs; from no code of another app.** The worker's copy of the
+  repository held, at the last job, 244 files: the Java tree and 22 others (the architecture pages with the flows,
+  the event storming, three ADRs, the Java reference's scenarios and findings, the contract format, two Java gate
+  configs and its rules page). None of the 45 copies the tool made for Java (for jobs, checks and dry runs) held a
+  file of `apps/node` or `apps/dotnet`, any history, the repo map or the runtime page (the last two print the other
+  apps' names). A leak
+  scan and an identifier report the lead read and signed ran before every job. Each job also had a brief, written by
+  a lead who knows all three apps. A check refused a brief that named an identifier found only in another app, but
+  the briefs quoted the rules of the runtime page word for word, because the tests cite that page and the worker
+  did not hold it. So the worker never saw another app's code, and it did read the lead's words.
+- **Native.** A fresh reader with none of the author's context read all 7,469 lines against the "Native in each
+  language" block of the [review checklist](../review-checklist.md). The reader's verdict: "this reads as a Java
+  app a Java team would accept after one review round". It found 24 points of idiom. It was told not to count
+  seven kinds of points that the pull requests' follow-up lists already hold (near-copy event handlers, repeated
+  publish helpers, chains of ifs, a participant's name as a constant in each class that records it, JSON value
+  records that keep values nobody reads, the hand-written JSON reader and writer, and `INSERT OR REPLACE` in the
+  daily sheet's store), so the 24 are what the read added to those lists.
+  - **6 above P3.** Five are the worker's choice: value types with no `toString`, so a failing test prints an object
+    address; a result type used without `map` or `flatMap`, so ladders of early returns (nine in a row in the
+    route's reader); a text wrapper where an enum belongs (`BookType`); an `instanceof` with a cast on a sealed type
+    that a pattern `switch` would make exhaustive; and a status policy in the daily sheet that the SQL reads by
+    position, so the two can disagree. One is forced: the route chooses 404 by comparing a reason's text, because
+    the faces page gives the rejection no kind for an unknown patron (the C# app does the same).
+  - **18 P3.** Fourteen are the worker's: no stream anywhere, a named constant for every literal, the same
+    row-reading helpers copied into five stores, `Optional` as a field type, and smaller ones. Four are forced by
+    the experiment's rules: a hand-written number parser and flow-name check (the allowed JDK list has no
+    `NumberFormatException` and no regex), and `Map` rows, nullable `Long`s and epoch milliseconds, which the faces
+    page prescribes.
+  - The reader on what is not Java enough: it "mostly looks like older Java, not like TypeScript or C#". The few
+    forced points are the most visible ones: a result type where Java would throw, and text-keyed rows.
+- **Shape leaks: none.** The reader compared ten candidates with both other apps. Nine are prescribed by the docs,
+  follow from the domain, or are the Java app's own. One text is word for word Node's and in no doc, the body of the
+  405 answer
+  (`{"reason":"method not allowed"}`): the reader judges it a coincidence, because it is HTTP's own phrase and the 404
+  texts of the two apps differ. A few names equal names in the other apps (`OutboxStatements`, `ReceiptStatements`,
+  `RefusingReceiptStore`, `isOnHoldByAnotherPatron`, `releaseHold`). None of them was in a page or a test the worker
+  had, and the worker wrote each one first. Two followed the lead's words: `RefusingReceiptStore` a brief's phrase
+  ("a receipt store for a module that handles no events ... refusing both calls"), which is the runtime page's
+  sentence for the Node app's refusing store, and `ReceiptStatements` a brief that asked for "a record of the same
+  kind as OutboxStatements". `isOnHoldByAnotherPatron` follows the event storming's words; `OutboxStatements` and
+  `releaseHold` are plain English for what they name. The reader took the repo map and the runtime page for the
+  way such names travelled; neither was in any copy the worker had, and the briefs were the way. The structures
+  behind the names differ: Java's stored event is its own text format, not JSON, and
+  its copy of a book is an enum with optional fields where Node has a union type. No comment in the Java code names
+  a file, a type or a wording of another app.
+
+**The numbers, beside the C# port's.**
+
+| | C# port (P9) | Java app (P10) |
+|---|---|---|
+| What the worker was given | briefs with "every type, member, step order, constant and message" of the Node code (P9-5) | the docs in its copy, the scenarios, the lead's tests, and a brief for each job that quoted the runtime page's rules; no code of another app |
+| Jobs (rework) | 13 (7) | 24 (11) |
+| Worker requests | 333 | 295 |
+| Worker cost (USD) | 5.61 | 5.70 |
+| First-pass lines | 5,367 | 7,307 |
+| Cost per 100 first-pass lines (USD) | 0.10 | 0.08 |
+| Findings above P3 at the first pass | 20 | 14 |
+| Per 100 lines | 0.37 | 0.19 |
+| App code on main | 4,998 lines in 51 files | 7,469 lines in 159 files |
+| Tests on main | 6,597 lines; the lead wrote about 3,000 of them first, and the worker wrote the tests of commons | 7,465 lines in 62 files, all by the lead: before the code, or after a finding to pin its fix |
+| Lead lines inside the worker's jobs | 6 | 3 deleted (and five emptied files deleted) |
+
+Of the Java app's 14 findings above P3, eight came in one job, the SQL layer (P10-2a), which then took six fix rows;
+at least five of the 14 were caused by the lead, through a brief or through one of its own tests (P10-2a L1 and L5,
+P10-2b L1, P10-3b R1, P10-3c S1). The last four jobs (P10-3d and the three of main) had none. The lead's mistakes
+also cost money: one brief let the worker read 98 files and write none (USD 0.66, rejected), and one wrong test of
+the lead's sent it searching for a fault that was not its own (about USD 0.55 of P10-4b). That is about USD 1.2 of
+the 5.70.
+
+**What is not like for like.**
+
+- The inputs differ, and that is the experiment: the C# worker was told the Node code's shape, the Java worker was
+  not.
+- The Java app is larger for the same slice (Node: 4,307 lines in 56 files). It has one type in each file, a JSON
+  reader and writer that the other platforms bring, and an analyser for the SQL a module may run, which the other
+  apps do not have.
+- The Java jobs were smaller and more numerous by decision (D126, D127): the catalogue's small job had given the
+  cleanest code so far, and the C# port's one large lending job had needed a second job for its findings.
+- Three of the Java first-pass rows count more than the first patch: P10-3c counts two accepted patches, P10-4a and
+  P10-4c the patch after both rounds.
+- The findings are counted by the same rule (D19: at the lead's read and the fresh review of each job), but by
+  different reads on different days. The 24 points of idiom above are a separate read of the finished app and are
+  not in the 14.
+- The lead's share is larger in Java, and none of it is in the model cost. Every test was written first, the pages
+  were completed first (the faces page with its Java names, the rules of the hold route, where each flow record is
+  made), every job had a brief, a signed snapshot and a full read, and every pull request had at least one fresh
+  review (the lending module five). The plan issue (#353) said so: "The real cost is the lead's".
+- It is one run: one model, one slice, one lead. The lead who wrote the briefs and the tests also counted the
+  findings of each job, and the lead's own cost in tokens and time was not measured.
+
+**What it shows.** Tests written first from pages that say enough are a sufficient contract for a cheap model: it
+did not need another app's code, and its first-pass findings per line were about half of the C# port's (Java takes
+more lines for the same slice, which flatters a figure per line; for the whole slice it is 14 findings against
+20). What the pages
+did not say, it could not know: the differences from the other apps that reviews found (which of two equal field
+names counts, which branch a duplicate hold carries, the error a stale save raises) were each a rule missing from a
+page, found by someone who could read all three apps. Both phases used the same model, so this page says nothing
+about the model. Within the Java phase, the jobs got smaller and their briefs named what to read, and the last
+four jobs had no finding above P3; one run of one slice cannot say how much each of those did.
+
+**Afterwards.** By D90 the Java app is frozen as the experiment's record unless it earns its upkeep. Its open points
+are the follow-up lists in the bodies of #399 to #415 and the 24 points of idiom above.
 
 ## First-pass quality
 
