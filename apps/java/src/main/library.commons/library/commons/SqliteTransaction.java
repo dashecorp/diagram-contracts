@@ -29,20 +29,18 @@ final class SqliteTransaction implements Transaction {
             throw new IllegalStateException("cannot begin transaction", failure);
         }
         running = true;
-        boolean workCompleted = false;
         try {
-            T value = work.get();
-            workCompleted = true;
+            T value;
+            try {
+                value = work.get();
+            } catch (Throwable failure) {
+                rollbackAfterFailure(failure);
+                throw failure;
+            }
             commit();
             return value;
         } finally {
-            try {
-                if (!workCompleted) {
-                    rollback();
-                }
-            } finally {
-                running = false;
-            }
+            running = false;
         }
     }
 
@@ -83,28 +81,18 @@ final class SqliteTransaction implements Transaction {
         }
     }
 
-    // The work's own error reaches the caller unchanged after the work's writes are rolled back.
-    private void rollback() {
-        SQLException rollbackFailure = null;
+    // The work's own error reaches the caller unchanged after its writes are rolled back; any failure
+    // to roll back or restore auto-commit is attached to it instead of replacing it.
+    private void rollbackAfterFailure(Throwable workFailure) {
         try {
             connection.rollback();
-        } catch (SQLException failure) {
-            rollbackFailure = failure;
+        } catch (Throwable failure) {
+            workFailure.addSuppressed(failure);
         }
-        SQLException restoreFailure = null;
         try {
             connection.setAutoCommit(true);
-        } catch (SQLException failure) {
-            restoreFailure = failure;
-        }
-        if (rollbackFailure != null) {
-            if (restoreFailure != null) {
-                rollbackFailure.addSuppressed(restoreFailure);
-            }
-            throw new IllegalStateException("cannot roll back transaction", rollbackFailure);
-        }
-        if (restoreFailure != null) {
-            throw new IllegalStateException("cannot restore auto-commit", restoreFailure);
+        } catch (Throwable failure) {
+            workFailure.addSuppressed(failure);
         }
     }
 }
