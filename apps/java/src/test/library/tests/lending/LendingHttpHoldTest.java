@@ -244,6 +244,22 @@ final class LendingHttpHoldTest {
         }
     }
 
+    // Doc: docs/architecture/flows/place-on-hold.md#the-http-route: deep nesting never changes the status and no depth
+    // makes the route fail: the body below nests an unknown field 100000 levels deep, which is an unknown field or,
+    // where the reader bounds the depth, not valid JSON. Both are 400, so only the status is asserted.
+    @Test
+    @DisplayName("S23: placeHttpHold answers 400 for a body nested 100000 levels deep, and does not fail")
+    void s23PlaceHttpHoldAnswers400ForABodyNested100000LevelsDeepAndDoesNotFail() {
+        try (LendingRig rig = LendingRig.open()) {
+            PatronId patron = rig.createPatron(PatronType.REGULAR);
+            String body = "{\"extra\":" + "[".repeat(100_000) + "]".repeat(100_000) + "}";
+
+            HoldHttpAnswer answer = rig.lending.placeHttpHold(patron.value(), body);
+
+            Assertions.assertEquals(400, answer.status());
+        }
+    }
+
     // The body of a hold request with the original's field names; numberOfDays is JSON text, so a test can send 3,
     // 1.5, null or "3" (a string).
     private static String holdBody(String bookId, String numberOfDays) {
