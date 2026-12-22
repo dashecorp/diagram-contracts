@@ -128,6 +128,47 @@ final class LendingBookTest {
         }
     }
 
+    // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold (copy state table: a hold for a checked-out
+    // copy leaves it unchanged and finds no duplicate; a canceled or expired hold changes only a copy that is on hold):
+    // a checked-out copy stays checked out by its holder through another patron's hold, a cancel and an expiry, and
+    // nothing is published (S17).
+    @Test
+    @DisplayName("S17: a checked-out copy ignores a hold, a cancel and an expiry")
+    void s17ACheckedOutCopyIgnoresAHoldACancelAndAnExpiry() {
+        try (LendingRig rig = LendingRig.open()) {
+            rig.addBook("book-1");
+            rig.deliverPlacedOnHold("patron-A", 5000L, "book-1");
+            rig.deliverToBook("BookCheckedOut", "checkout-A", LendingRig.payload("bookId", "book-1", "patronId", "patron-A"));
+
+            rig.deliverPlacedOnHold("patron-B", 6000L, "book-1");
+            rig.assertBook("book-1", BookState.CHECKED_OUT, "patron-A");
+
+            rig.deliverToBook("BookHoldCanceled", "cancel-A", LendingRig.payload("bookId", "book-1", "patronId", "patron-A"));
+            rig.assertBook("book-1", BookState.CHECKED_OUT, "patron-A");
+
+            rig.deliverToBook("BookHoldExpired", "expire-A", LendingRig.payload("bookId", "book-1", "patronId", "patron-A"));
+            rig.assertBook("book-1", BookState.CHECKED_OUT, "patron-A");
+            Assertions.assertTrue(rig.events().isEmpty());
+        }
+    }
+
+    // Doc: docs/architecture/events.md#events-and-their-payloads (`till` is null for an open-ended hold) and
+    // docs/architecture/faces.md#lending (find a copy: its state, holder and hold end): a BookPlacedOnHold with a null
+    // till puts the copy on hold by that patron with no end (S16).
+    @Test
+    @DisplayName("S16: an open-ended BookPlacedOnHold puts the copy on hold with no end")
+    void s16AnOpenEndedBookPlacedOnHoldPutsTheCopyOnHoldWithNoEnd() {
+        try (LendingRig rig = LendingRig.open()) {
+            rig.addBook("book-1");
+            rig.deliverPlacedOnHold("patron-A", null, "book-1");
+
+            LendingBook book = rig.lending.findBook(LendingRig.book("book-1")).orElseThrow();
+            Assertions.assertEquals(BookState.ON_HOLD, book.state());
+            Assertions.assertEquals(Optional.of(LendingRig.patron("patron-A")), book.holder());
+            Assertions.assertTrue(book.till().isEmpty());
+        }
+    }
+
     // Doc: docs/domain/event-storming.md#process-placing-a-book-on-hold (copy state table, "on hold by the same
     // patron: unchanged") and docs/java-reference/README.md S18 ("same patron twice -> nothing"): a repeat hold by the
     // holder publishes nothing and keeps the hold.
@@ -147,12 +188,14 @@ final class LendingBookTest {
     // Doc: docs/architecture/events.md#events-and-their-payloads and #envelope-rules: another patron's BookPlacedOnHold
     // on a held copy makes the book component publish one BookDuplicateHoldFound (aggregate: the copy; first: the
     // holder, second: the other patron, with the branch); a handler's event carries the cause's correlation id and the
-    // cause's event id as its causation id, and its own distinct event id (S18).
+    // cause's event id as its causation id, and its own distinct event id (S18). The copy is at branch-2 while both
+    // holds name branch-1, because the event's branch is the copy's own as the book component stores it
+    // (events.md#events-and-their-payloads, rules for these rows), not the branch of the hold that arrived.
     @Test
     @DisplayName("Event delivery: a duplicate hold appends exactly one outbox row from the book component")
     void eventDeliveryADuplicateHoldAppendsExactlyOneOutboxRowFromTheBookComponent() {
         try (LendingRig rig = LendingRig.open()) {
-            rig.addBook("book-1");
+            rig.addBook("book-1", "Circulating", "branch-2");
             rig.deliverPlacedOnHold("patron-A", 5000L, "book-1");
             Assertions.assertTrue(rig.log.isEmpty());
 
@@ -173,7 +216,7 @@ final class LendingBookTest {
                     "bookId", "book-1",
                     "firstPatronId", "patron-A",
                     "secondPatronId", "patron-B",
-                    "libraryBranchId", "branch-1"),
+                    "libraryBranchId", "branch-2"),
                 event.payload());
             rig.assertBook("book-1", BookState.ON_HOLD, "patron-A");
         }
@@ -224,16 +267,17 @@ final class LendingBookTest {
         }
     }
 
-    // Doc: docs/architecture/events.md#handlers-and-their-ids (handler rules): a BookPlacedOnHold that lacks a field the
-    // handler reads (`bookId` or `patronId`, events.md#events-and-their-payloads) is a malformed-event error naming
-    // that field, with one field missing at a time.
+    // Doc: docs/architecture/events.md#handlers-and-their-ids (handler rules, and the table of the fields each handler
+    // reads: `book.on-placed-on-hold` reads `bookId`, `patronId`, `libraryBranchId` and `till`): a BookPlacedOnHold
+    // that lacks one of the three ids is a malformed-event error naming that field, with one field missing at a time.
+    // The branch is read although the book component does not use it.
     @Test
-    @DisplayName("Handler rule: a BookPlacedOnHold missing bookId or patronId is malformed on that field")
-    void handlerRuleABookPlacedOnHoldMissingBookIdOrPatronIdIsMalformedOnThatField() {
+    @DisplayName("Handler rule: a BookPlacedOnHold missing bookId, patronId or libraryBranchId is malformed on that field")
+    void handlerRuleABookPlacedOnHoldMissingBookIdPatronIdOrLibraryBranchIdIsMalformedOnThatField() {
         try (LendingRig rig = LendingRig.open()) {
             rig.addBook("book-1");
             RegisteredHandler handler = rig.handlerOf("BookPlacedOnHold", "book");
-            for (String missing : List.of("bookId", "patronId")) {
+            for (String missing : List.of("bookId", "patronId", "libraryBranchId")) {
                 Map<String, Object> payload = new HashMap<>();
                 payload.put("bookId", "book-1");
                 payload.put("patronId", "patron-A");

@@ -12,7 +12,7 @@
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
-      "sha256": "4e5e6622d1a125926c2cb1186b96615da96ba0340ab977689fd8e66e3fd49e72"
+      "sha256": "4e3b5cf7e4a197d76cab7fd7259bd1d9ac4daf93f07e5ef2248516d31d9784c0"
     },
     {
       "path": "src/main/library.commons/module-info.java",
@@ -63,6 +63,10 @@
     {
       "path": "src/test/library/tests/catalogue/FailingAppendOutbox.java",
       "sha256": "11e2e956176a484207732c68b0504537d48c27f7d4a039d11e9b1a11bb107e76"
+    },
+    {
+      "path": "src/test/library/tests/commons/AggregateRootIsStaleTest.java",
+      "sha256": "5d8ac8fa4662422d72623f9ac13a511fdfdece60872b5d5724cdba43517842ef"
     },
     {
       "path": "src/test/library/tests/commons/BusTest.java",
@@ -142,7 +146,7 @@
     },
     {
       "path": "src/test/library/tests/lending/LendingBookTest.java",
-      "sha256": "d1d52129bf4feb9e72e3bdf25b3448c06468280cff4368cad64124e68a6cb8a3"
+      "sha256": "1fbca8356fd963035b95b71968a4dab1011f29963af91fee40dd6f6df19b2af8"
     },
     {
       "path": "src/test/library/tests/lending/LendingDuplicateHoldTest.java",
