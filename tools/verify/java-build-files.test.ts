@@ -79,7 +79,9 @@ test('ADR 0009: the repository\'s apps/java passes every pre-JDK gate, and its j
   const tree = path.join(repo, JAVA_ROOT)
   assert.deepEqual(checkRepositoryJava(tree, contracts), [])
   const generated = repositoryJavacFiles(tree)
-  assert.deepEqual(generated, Object.keys(MODULES).sort())
+  // The list holds every module's module-info.java and, since the first worker job, the modules' own sources.
+  assert.deepEqual(generated.filter(file => file.endsWith('/module-info.java')), Object.keys(MODULES).sort())
+  assert.ok(generated.every(file => file.startsWith('src/main/library.') && file.endsWith('.java')))
   assert.equal(readFileSync(path.join(tree, LIST), 'utf8'), listOf(generated))
 })
 

@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "c3811cb113c7926177b167bcb9c67f90799197240d05b5825e7767d98ae6a098"
+      "sha256": "1aa763b12f68cdd26805a3779a754c15c71afd30a32d27bae6f4d3d414105213"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
@@ -31,6 +31,38 @@
     {
       "path": "src/test/library/SkeletonTest.java",
       "sha256": "105fd8f80edec207215ea6d9843e83be066fb36f0d35b74c3f9cf68c707845ac"
+    },
+    {
+      "path": "src/test/library/tests/commons/BusTest.java",
+      "sha256": "65a64560f3ecebfe01b2058a6def763aef7778becddb96eccb370deb559ece76"
+    },
+    {
+      "path": "src/test/library/tests/commons/DirectTransaction.java",
+      "sha256": "d4ff353757b1644469684beb8b190e07b7fdde4018a61e9dc05beff20750d40e"
+    },
+    {
+      "path": "src/test/library/tests/commons/EventSamples.java",
+      "sha256": "5e9399e6cdc7d89ada4c634277ba1e79c904e9a3c5e1ab4b5fc184ddcb29c429"
+    },
+    {
+      "path": "src/test/library/tests/commons/EventsTest.java",
+      "sha256": "456a6d871893602e022eaad5d57845fbe8a36569f03b06a9f8c015cb530ca358"
+    },
+    {
+      "path": "src/test/library/tests/commons/LibraryBranchIdTest.java",
+      "sha256": "27278a7deb884fc6d64bf6632153a35f87dca1c4d72e624af6d736a5ed7f768a"
+    },
+    {
+      "path": "src/test/library/tests/commons/RecordingOutbox.java",
+      "sha256": "afaf596b34b52d868c397607915a2d800721356a9eef1d9ad86d7811028978e9"
+    },
+    {
+      "path": "src/test/library/tests/commons/ResultTest.java",
+      "sha256": "55fb1730f8d69138e2d57b5fb355c59dbe3008e5a0f9d2ab22863dd08f2074e3"
+    },
+    {
+      "path": "src/test/library/tests/commons/SilentReceipts.java",
+      "sha256": "5780b5750833fc92b7569741d700420e500e886a2b5af18b456d6b6a09a9c297"
     }
   ],
   "jdkModules": [

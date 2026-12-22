@@ -28,7 +28,7 @@ export function loadRepositoryConfig(repo: string) {
 const reviewedNotes: Readonly<Record<string, string>> = {
   'java-layers.json': 'd89069052660ae868a08a4c3f1f7f25ac9463131af4eb2b5c90f648960f0e098',
   'java-classes.json': 'eb34016113243d4672a3c5964a68b86ea9c719d262c48f6372c5b5765340f603',
-  'java-build.json': '7449094cce0992a2d7212d3e0286e552a85051fce6806f86774843f438a87254',
+  'java-build.json': 'e70829e04b7d69efcd15422a198378f91ea5097ac8863ec603aaf51247c906f4',
   'parity-exceptions.json': '40d540e99f3a2e8e5c28fd53c10919ba11a571c6609db6c0dc5667ce7784c0dd',
   'rule-notes.json': '3c8087f2d86cd3587a048b22db1f31913bf0bf66de7dc4acc4c03cdec973844f',
 }

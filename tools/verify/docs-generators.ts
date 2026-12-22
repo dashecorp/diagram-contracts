@@ -63,11 +63,13 @@ function leadingNumber(cell: string | undefined, label: string): number {
 
 const WORKER_RECORDS = 'docs/experiments/worker-records.md'
 /** Every phase of the records: its summary row and the ledger and first-pass rows that belong to it. The README
- * quotes J07 and P9; P2 is listed so that every row belongs to exactly one phase. */
+ * quotes J07 and P9, and P10's summary row is checked against its rows as theirs are; P2 is listed so that every row
+ * belongs to exactly one phase. */
 const PHASES = [
   { phase: /^P2 /, jobs: /^J0[2-6](?!\d)/ },
   { phase: /^J07 /, jobs: /^J07-/ },
   { phase: /^P9 /, jobs: /^(?:P9\b|C# )/ },
+  { phase: /^P10 /, jobs: /^P10-/ },
 ]
 const QUOTED_PHASES = PHASES.slice(1)
 
@@ -81,7 +83,7 @@ function oneEach(rows: Record<string, string>[], column: string, pattern: (phase
   }
 }
 
-/** The phase summary's rows the README quotes, each checked against the rows it was summed from: jobs and rework
+/** The phase summary's rows of J07, P9 and P10 (the README quotes the first two), each checked against the rows it was summed from: jobs and rework
  * (fix and sweep rows) and requests and cost from the job ledger, first-pass lines from the first-pass table, the
  * rate per 100 lines from its own columns. Only "Findings above P3" is a reviewer's count and is taken as typed. */
 export function workerPhases(repo: string) {
