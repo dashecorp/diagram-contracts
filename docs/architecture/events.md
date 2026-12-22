@@ -117,7 +117,8 @@ Rules for these rows:
   copy's branch). It is not published for an invalid hold length or an unknown patron.
 - `BookHoldCanceled` is published today only by the compensation for a duplicate hold, with `reason` `duplicate`
   (see the [duplicate-hold flow](flows/duplicate-hold.md)); the value `patron` is reserved for a cancellation by
-  the patron, which no app publishes yet.
+  the patron, which no app publishes yet. Its `libraryBranchId` is the branch of the hold that was removed, as
+  the patron's own record holds it.
 - `BookDuplicateHoldFound` is published by the copy's book component when a hold arrives for a copy another patron
   already holds. Its `firstPatronId` is the holder and its `secondPatronId` the patron whose hold arrived; its
   `libraryBranchId` is the copy's branch as the book component stores it, not the branch of the hold that arrived.

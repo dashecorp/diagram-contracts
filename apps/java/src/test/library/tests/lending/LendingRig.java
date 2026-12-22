@@ -16,13 +16,19 @@ import library.commons.ModulePortSet;
 import library.commons.OutboxEntry;
 import library.commons.Publisher;
 import library.commons.RegisteredHandler;
+import library.commons.Result;
 import library.lending.Lending;
 import library.lending.LendingDatabase;
 import library.lending.LendingDependencies;
 import library.lending.LendingModule;
 import library.lending.book.BookState;
 import library.lending.book.LendingBook;
+import library.lending.patron.BookPlacedOnHold;
+import library.lending.patron.CreatePatronInput;
 import library.lending.patron.PatronId;
+import library.lending.patron.PatronType;
+import library.lending.patron.PlaceOnHoldInput;
+import library.lending.patron.PlaceOnHoldRejection;
 import org.junit.jupiter.api.Assertions;
 
 // Lead-owned test helper: lending alone, over its own in-memory database, wired as a lending-only app (docs/architecture/faces.md#lending)
@@ -32,9 +38,9 @@ import org.junit.jupiter.api.Assertions;
 // delivers what was appended. Each test closes its rig with try-with-resources, because tests may not use lifecycle
 // hooks.
 //
-// STAGED (#411, stage 1 of 3): only the book component is built, so the bus is sealed with the database's manifest
-// cut down to the book's six handlers (what every component publishes is kept whole). The helpers that need the
-// patron's commands come back with stage 2, and the last stage seals with the database's own manifest.
+// STAGED (#411, stage 2 of 3): the book and the patron components are built, so the bus is sealed with the
+// database's manifest cut down to their seven handlers (what every component publishes is kept whole). The last
+// stage seals with the database's own manifest.
 final class LendingRig implements AutoCloseable {
 
     static final long START = 1000L;
@@ -86,9 +92,11 @@ final class LendingRig implements AutoCloseable {
     }
 
     // The manifest of the components built so far: everything the database's manifest publishes, and the handlers
-    // of the book component only.
+    // of the book and the patron components only.
     private static Manifest stagedManifest(Manifest full) {
-        return new Manifest(full.publishes(), Map.of("book", full.handles().get("book")));
+        return new Manifest(
+            full.publishes(),
+            Map.of("book", full.handles().get("book"), "patron", full.handles().get("patron")));
     }
 
     // Value objects from text, checked to be valid.
@@ -130,6 +138,14 @@ final class LendingRig implements AutoCloseable {
     // The payload of BookCheckedOut, BookReturned, BookHoldExpired and OverdueCheckoutRegistered.
     static Map<String, Object> bookPatronBranchPayload(String book, String patron, String branch) {
         return payload("bookId", book, "patronId", patron, "libraryBranchId", branch);
+    }
+
+    PatronId createPatron(PatronType type) {
+        return lending.createPatron(new CreatePatronInput(type)).patronId();
+    }
+
+    Result<BookPlacedOnHold, PlaceOnHoldRejection> placeHold(PatronId patron, String bookId, Long holdDays) {
+        return lending.placeOnHold(new PlaceOnHoldInput(patron, book(bookId), holdDays));
     }
 
     // Adds an available copy to lending's book component by handing it a BookInstanceAddedToCatalogue event, as
@@ -176,6 +192,23 @@ final class LendingRig implements AutoCloseable {
             }
         }
         throw new AssertionError("no lending/" + component + " handler for " + type);
+    }
+
+    // Places the patron's holds of 7 days on the books, adding each as an available copy first, and checks each was
+    // placed. No delivery runs, so the book component still lists each copy as available.
+    void holdBooks(PatronId patron, String... bookIds) {
+        for (String bookId : bookIds) {
+            addBook(bookId);
+            Result<BookPlacedOnHold, PlaceOnHoldRejection> result = placeHold(patron, bookId, 7L);
+            Assertions.assertTrue(result.isOk(), "expected a hold for " + bookId);
+        }
+    }
+
+    // Gives the patron the number of overdue checkouts at the branch, through the test-only seam on the face.
+    void addOverdue(PatronId patron, int count, String branchId) {
+        for (int index = 0; index < count; index++) {
+            lending.registerOverdueCheckout(patron, book("overdue-" + index), branch(branchId));
+        }
     }
 
     // Publishes an event as the lending patron component (for events no command produces yet), in one transaction,

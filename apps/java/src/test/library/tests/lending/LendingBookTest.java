@@ -13,6 +13,8 @@ import library.commons.RegisteredHandler;
 import library.lending.book.BookState;
 import library.lending.book.LendingBook;
 import library.lending.patron.BookForHold;
+import library.lending.patron.PatronId;
+import library.lending.patron.PatronType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,8 +22,7 @@ import org.junit.jupiter.api.Test;
 // Scenarios S3, S16, S17 and S18 (docs/java-reference/README.md#scenarios-the-port-must-reproduce): the book component
 // keeps each copy's state and follows the events it receives. Each event is handed straight to the book handler for its
 // type (no delivery), and a copy's state is read through the lending face (docs/architecture/faces.md#lending): findBook
-// and its three book queries. Copy versions and the stale-save case (S20) stay behind the face. The test of the three
-// book queries after holds placed through the face comes with the patron's commands (#411, stage 2).
+// and its three book queries. Copy versions and the stale-save case (S20) stay behind the face.
 final class LendingBookTest {
 
     // Doc: docs/architecture/flows/add-book-instance.md: a BookInstanceAddedToCatalogue makes the copy available at the
@@ -247,6 +248,47 @@ final class LendingBookTest {
                 Assertions.assertEquals(missing, error.field());
             }
             rig.assertBook("book-1", BookState.AVAILABLE, null);
+        }
+    }
+
+    // Doc: docs/architecture/faces.md#lending (find an available copy; find a copy on hold by a patron; find a
+    // checked-out copy of a patron): each answers the copy only in its state and, for the last two, only for that
+    // patron. Two copies are held by one patron (placed through the face, delivered), one of them is then checked out,
+    // a third is untouched.
+    @Test
+    @DisplayName("The lending face answers the three book queries")
+    void theLendingFaceAnswersTheThreeBookQueries() {
+        try (LendingRig rig = LendingRig.open()) {
+            PatronId patron = rig.createPatron(PatronType.REGULAR);
+            rig.addBook("book-1");
+            rig.addBook("book-2");
+            rig.addBook("book-3");
+            Assertions.assertTrue(rig.placeHold(patron, "book-1", 7L).isOk(), "expected the hold on book-1");
+            Assertions.assertTrue(rig.placeHold(patron, "book-2", 7L).isOk(), "expected the hold on book-2");
+            rig.pump.drain();
+            rig.publishAsPatron(
+                "BookCheckedOut",
+                patron.value(),
+                LendingRig.bookPatronBranchPayload("book-1", patron.value(), "branch-1"));
+
+            BookForHold bookOne = new BookForHold(
+                LendingRig.book("book-1"), LendingRig.bookType("Circulating"), LendingRig.branch("branch-1"));
+            BookForHold bookTwo = new BookForHold(
+                LendingRig.book("book-2"), LendingRig.bookType("Circulating"), LendingRig.branch("branch-1"));
+            BookForHold bookThree = new BookForHold(
+                LendingRig.book("book-3"), LendingRig.bookType("Circulating"), LendingRig.branch("branch-1"));
+            PatronId other = LendingRig.patron("patron-other");
+            Assertions.assertEquals(Optional.of(bookThree), rig.lending.findAvailableBook(LendingRig.book("book-3")));
+            Assertions.assertTrue(rig.lending.findAvailableBook(LendingRig.book("book-2")).isEmpty());
+            Assertions.assertTrue(rig.lending.findAvailableBook(LendingRig.book("missing")).isEmpty());
+            Assertions.assertEquals(
+                Optional.of(bookTwo), rig.lending.findBookOnHold(LendingRig.book("book-2"), patron));
+            Assertions.assertTrue(rig.lending.findBookOnHold(LendingRig.book("book-2"), other).isEmpty());
+            Assertions.assertTrue(rig.lending.findBookOnHold(LendingRig.book("book-1"), patron).isEmpty());
+            Assertions.assertEquals(
+                Optional.of(bookOne), rig.lending.findCheckedOutBook(LendingRig.book("book-1"), patron));
+            Assertions.assertTrue(rig.lending.findCheckedOutBook(LendingRig.book("book-1"), other).isEmpty());
+            Assertions.assertTrue(rig.lending.findCheckedOutBook(LendingRig.book("book-2"), patron).isEmpty());
         }
     }
 }
