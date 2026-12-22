@@ -8,11 +8,11 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "358c41a0a70bc15bd4785568ab63c061d267ed63a3d631ce15c93743e72647df"
+      "sha256": "83a92919e7f3dc4ee83478de68d9d14ac89aeea72535aae60c46718a516a22c7"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
-      "sha256": "46a9b393f980dce77aa9a6f5049788a997a41265a97a660419cc06ff36050aba"
+      "sha256": "4e3b5cf7e4a197d76cab7fd7259bd1d9ac4daf93f07e5ef2248516d31d9784c0"
     },
     {
       "path": "src/main/library.commons/module-info.java",
@@ -63,6 +63,10 @@
     {
       "path": "src/test/library/tests/catalogue/FailingAppendOutbox.java",
       "sha256": "11e2e956176a484207732c68b0504537d48c27f7d4a039d11e9b1a11bb107e76"
+    },
+    {
+      "path": "src/test/library/tests/commons/AggregateRootIsStaleTest.java",
+      "sha256": "5d8ac8fa4662422d72623f9ac13a511fdfdece60872b5d5724cdba43517842ef"
     },
     {
       "path": "src/test/library/tests/commons/BusTest.java",
@@ -139,6 +143,54 @@
     {
       "path": "src/test/library/tests/dispatcher/MemoryTransaction.java",
       "sha256": "dca0cdad6257bde1a91069442518fdb96b9d1298845864687709c557415de152"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingBookTest.java",
+      "sha256": "1fbca8356fd963035b95b71968a4dab1011f29963af91fee40dd6f6df19b2af8"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingDailySheetTest.java",
+      "sha256": "bec0298f169d2dbceaf5e73fb712cb0caa5313d32a645a66bce5c0a508638070"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingDuplicateHoldTest.java",
+      "sha256": "389b8954b3e5b314bec377e6ddc9507f756d3e8c41c5f272a4f8ba449b5d540f"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingFlowTest.java",
+      "sha256": "59545a572cb56f9fb7b682f57e76688696519b444f9ac11318fa4be07b40315b"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingIds.java",
+      "sha256": "daf7bd5a2c38689698c36c14e4b4625cca3fa14de6cfbd9e09c69b2a4ade6323"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingPatronTest.java",
+      "sha256": "343d3c4644aaef8c75d7eeb8c21a8b9000f5f85fd36696a5b7ce18736e7e0156"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingRecordingOutbox.java",
+      "sha256": "61adf3d6ac925b3de0904b5ccf5714fed115e8f5f54af6af6a9b2b7361431d7c"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingRig.java",
+      "sha256": "4203f38f25892fabc66c24f72aecefbfd67d759e114f2b827bcabbd4dfed28c6"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingTestPump.java",
+      "sha256": "ce015c77ec3cdf72fc9676f9d67f93d0e26005a1a96f857e433a71db5d0b69fd"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingWiringTest.java",
+      "sha256": "0d52c4e88185f67b8d538b188660ae52486b30477caee8baab0325b743836248"
+    },
+    {
+      "path": "src/test/library/tests/lending/LibraryRig.java",
+      "sha256": "61d592a90f22eee4303d68178f7bdd58c818f66425436014baf8f4d94b9bf5fc"
+    },
+    {
+      "path": "src/test/library/tests/lending/MovableClock.java",
+      "sha256": "cb158bae696fde87a571e74dc4ddd401e455e7b6aaa74e0dfd1b3a6dce45e7de"
     },
     {
       "path": "src/test/library/tests/stores/LendingStoreDispatchTest.java",

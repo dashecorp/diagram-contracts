@@ -117,9 +117,11 @@ Rules for these rows:
   copy's branch). It is not published for an invalid hold length or an unknown patron.
 - `BookHoldCanceled` is published today only by the compensation for a duplicate hold, with `reason` `duplicate`
   (see the [duplicate-hold flow](flows/duplicate-hold.md)); the value `patron` is reserved for a cancellation by
-  the patron, which no app publishes yet.
+  the patron, which no app publishes yet. Its `libraryBranchId` is the branch of the hold that was removed, as
+  the patron's own record holds it.
 - `BookDuplicateHoldFound` is published by the copy's book component when a hold arrives for a copy another patron
-  already holds. Its `firstPatronId` is the holder and its `secondPatronId` the patron whose hold arrived.
+  already holds. Its `firstPatronId` is the holder and its `secondPatronId` the patron whose hold arrived; its
+  `libraryBranchId` is the copy's branch as the book component stores it, not the branch of the hold that arrived.
 
 No app publishes `BookCheckedOut`, `BookReturned`, `BookHoldExpired`, `OverdueCheckoutRegistered`,
 `BookHoldCancelingFailed` or `BookCheckingOutFailed` yet; the manifest lists them for patron, so the bus would
@@ -165,3 +167,13 @@ Handler rules, the same in both apps:
   or fails its own check (a blank id, an unknown copy type), fails with a malformed-event error naming the field.
   It never ignores the event.
 - A copy added in the catalogue is available in lending only after its event is delivered.
+- A handler reads exactly the fields of its row below, and a field it does not read may be missing:
+
+| Handler | Fields it reads |
+|---|---|
+| `book.on-instance-added` | `bookId`, `bookType`, `libraryBranchId` |
+| `book.on-placed-on-hold`, `dailysheet.on-placed-on-hold` | `bookId`, `patronId`, `libraryBranchId`, `till` |
+| `book.on-hold-canceled`, `book.on-hold-expired`, `book.on-checked-out`, `book.on-returned` | `bookId`, `patronId` |
+| `dailysheet.on-hold-canceled`, `dailysheet.on-hold-expired`, `dailysheet.on-returned`, `dailysheet.on-overdue-registered` | `bookId`, `patronId` |
+| `dailysheet.on-checked-out` | `bookId`, `patronId`, `libraryBranchId` |
+| `patron.on-duplicate-hold-found` | `bookId`, `firstPatronId`, `secondPatronId`, `libraryBranchId` |

@@ -37,7 +37,14 @@ each was adopted, then the fourth approved.
 the diagram lacks (as the project references do in ADR 0008); besides them, a module may require only the JDK and
 library modules pinned for it in `tools/verify/config/java-build.json` (`java.sql`, `jdk.httpserver`,
 `org.xerial.sqlitejdbc`, D32). Lending's components are packages, each with its face in
-its root package; layers are sub-packages (`domain`, `application`, `infrastructure`, `web`). `module-info.java` is
+its root package; layers are sub-packages (`domain`, `application`, `infrastructure`, `web`). A layer may name the
+types of its own root package except the entry point and the face class: the face's values, records and enums, its
+rejection types and the ports it declares. In that root the entry point wires the layers
+and is the only class that names `infrastructure`; in a lending component no other class of the root names a layer,
+and in the catalogue the face class holds its use cases, so it names `application` too. The layer edges of the
+[layers page](../architecture/layers.md) hold between the sub-packages. A component names another component only
+by its root package, and the module's root names only its components' root packages (checked by reading until the
+Java edge gates exist). `module-info.java` is
 allow-listed: no `requires transitive` or `static`, no `opens`; an export names the module's own package and, when it
 is qualified, only modules with an edge to the exporting module. The module files use qualified exports only: with
 `-Xlint:all -Werror` and no `requires transitive`, `javac`'s `exports` lint fails the build as soon as a public
@@ -61,7 +68,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406, the catalogue tests since #408, the store tests of lending's database since #410). Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406, the catalogue tests since #408, the store tests of lending's database since #410, the lending tests since #412). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):

@@ -60,7 +60,9 @@ Ports a module hands the bus (all in `ModulePorts`): a **manifest** (the events 
 handles), an **outbox store** (append, due, mark sent, failed, dead letter), a **receipt store** (has, record) and a
 **transaction**. [The stores are held to one contract](../runtime.md#the-stores-held-to-one-contract). The errors
 the face names are: wiring (lists every problem), publisher (an event the manifest does not list), malformed event
-(names the field), validation (names the field) and duplicate receipt (names the event and the handler).
+(names the field), validation (names the field), duplicate receipt (names the event and the handler) and stale
+aggregate (names the kind of aggregate, `Book` or `Patron`, and its id: a store throws it for a
+[save from an old version](../runtime.md#concurrency-two-different-tests)).
 
 Behind the commons face, and tested through the modules that use them: the SQLite adapters, the SQL capability, row
 reading, the table list and the flow recorder (D106: only the small face is tested directly).
@@ -161,7 +163,7 @@ a result is `Result<T, E>`.
 | Publisher | `Publisher.publish(DomainEvent)`; identity `PublisherIdentity(module, component)`; stored as `OutboxEntry(event, publisher)` |
 | Dispatcher | `Dispatcher.create(bus, clock, maxAttempts)` (the clock is a `LongSupplier`) and `int dispatchOnce()` |
 | Ports | `ModulePorts` (interface), `ModulePortSet(manifest, outbox, receipts, transaction)`, `Manifest(publishes, handles)` (maps from a component to its event types), `OutboxStore`, `OutboxRow(seq, event, publisher, attempts)` (`attempts` is a map from a handler id to its latest attempt), `ReceiptStore`, `Transaction` (`call(Supplier)`, `run(Runnable)`); `HandlerRegistration(handlerId, module, component, type)`, `RegisteredHandler(handlerId, module, component, type, handler)` |
-| Errors | `WiringError` (`problems()`), `PublisherError`, `DuplicateReceiptError(eventId, handlerId)` |
+| Errors | `WiringError` (`problems()`), `PublisherError`, `DuplicateReceiptError(eventId, handlerId)`, `AggregateRootIsStale(aggregateType, aggregateId)` |
 | The SQL capability (behind the face; named for the catalogue's test seam) | `OwnerSql.run(statement, values...)` returning `SqlResult(rows, changes)`: each `?` in the statement takes the next value, and a value is text, a `Long` or null; `rows` is a `List` of `Map`s from a column name to text, a `Long` or null, and `changes` is a `long`; error `SqlCapabilityError` |
 
 ### library.catalogue (package `library.catalogue`)
