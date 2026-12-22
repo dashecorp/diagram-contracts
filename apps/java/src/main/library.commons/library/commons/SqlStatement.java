@@ -39,6 +39,7 @@ final class SqlStatement {
             throw new SqlCapabilityError("empty statement is refused");
         }
         validateKind(tokens.get(0));
+        validateTableNames(tokens, ownedTables);
         int placeholders = countPlaceholders(tokens);
         validateTables(tokens, ownedTables);
         return new SqlStatement(placeholders);
@@ -49,13 +50,36 @@ final class SqlStatement {
             throw new SqlCapabilityError("statement must start with SELECT, INSERT, UPDATE or DELETE");
         }
         String word = first.text();
-        if (word.equalsIgnoreCase("SELECT")
-                || word.equalsIgnoreCase("INSERT")
-                || word.equalsIgnoreCase("UPDATE")
-                || word.equalsIgnoreCase("DELETE")) {
+        if (sameWord(word, "SELECT")
+                || sameWord(word, "INSERT")
+                || sameWord(word, "UPDATE")
+                || sameWord(word, "DELETE")) {
             return;
         }
         throw new SqlCapabilityError("statement kind is refused: " + word);
+    }
+
+    // faces.md, The SQL capability; data.md, the diagram: a word that names a table of the data
+    // page its owner does not own is refused wherever it stands, in any case of its letters.
+    private static void validateTableNames(List<Token> tokens, Set<String> ownedTables) {
+        for (Token token : tokens) {
+            if (token.kind() == Kind.WORD && isForeignTable(token.text(), ownedTables)) {
+                throw new SqlCapabilityError("table is not owned by this capability: " + token.text());
+            }
+        }
+    }
+
+    private static boolean isForeignTable(String word, Set<String> ownedTables) {
+        return isDiagramTable(word) && !isOwned(word, ownedTables);
+    }
+
+    private static boolean isDiagramTable(String word) {
+        for (String table : DiagramTables.tables()) {
+            if (sameWord(word, table)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int countPlaceholders(List<Token> tokens) {
@@ -148,17 +172,15 @@ final class SqlStatement {
             return false;
         }
         String word = token.text();
-        return word.equalsIgnoreCase("WHERE")
-                || word.equalsIgnoreCase("GROUP")
-                || word.equalsIgnoreCase("ORDER")
-                || word.equalsIgnoreCase("HAVING")
-                || word.equalsIgnoreCase("LIMIT")
-                || word.equalsIgnoreCase("OFFSET")
-                || word.equalsIgnoreCase("WINDOW")
-                || word.equalsIgnoreCase("RETURNING")
-                || word.equalsIgnoreCase("UNION")
-                || word.equalsIgnoreCase("EXCEPT")
-                || word.equalsIgnoreCase("INTERSECT");
+        return sameWord(word, "WHERE")
+                || sameWord(word, "GROUP")
+                || sameWord(word, "ORDER")
+                || sameWord(word, "HAVING")
+                || sameWord(word, "LIMIT")
+                || sameWord(word, "RETURNING")
+                || sameWord(word, "UNION")
+                || sameWord(word, "EXCEPT")
+                || sameWord(word, "INTERSECT");
     }
 
     private static int consumeTable(List<Token> tokens, int index, int end,
@@ -188,7 +210,7 @@ final class SqlStatement {
 
     private static boolean isOwned(String name, Set<String> ownedTables) {
         for (String table : ownedTables) {
-            if (name.equalsIgnoreCase(table)) {
+            if (sameWord(name, table)) {
                 return true;
             }
         }
@@ -214,14 +236,14 @@ final class SqlStatement {
 
     private static boolean isReserved(String word) {
         String[] reserved = {
-            "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "OFFSET", "JOIN", "INNER", "LEFT",
+            "WHERE", "GROUP", "ORDER", "HAVING", "LIMIT", "JOIN", "INNER", "LEFT",
             "RIGHT", "FULL", "CROSS", "NATURAL", "OUTER", "ON", "USING", "UNION", "EXCEPT",
-            "INTERSECT", "WINDOW", "RETURNING", "SET", "VALUES", "SELECT", "FROM", "AS", "AND",
+            "INTERSECT", "RETURNING", "SET", "VALUES", "SELECT", "FROM", "AS", "AND",
             "OR", "NOT", "NULL", "IN", "INTO", "UPDATE", "DELETE", "INSERT", "WHEN", "THEN",
             "ELSE", "END", "BY", "ASC", "DESC", "EXISTS", "CASE"
         };
         for (String keyword : reserved) {
-            if (word.equalsIgnoreCase(keyword)) {
+            if (sameWord(word, keyword)) {
                 return true;
             }
         }
@@ -234,6 +256,9 @@ final class SqlStatement {
         int length = text.length();
         while (index < length) {
             char current = text.charAt(index);
+            if (current > 0x7F) {
+                throw new SqlCapabilityError("statement text cannot be analysed at position " + index);
+            }
             if (Character.isWhitespace(current)) {
                 index++;
             } else if (current == '\'') {
@@ -263,7 +288,7 @@ final class SqlStatement {
             } else if (current == '"' || current == '`' || current == '[') {
                 throw new SqlCapabilityError("quoted identifiers are refused");
             } else if (current == '?') {
-                if (index + 1 < length && Character.isDigit(text.charAt(index + 1))) {
+                if (index + 1 < length && isAsciiDigit(text.charAt(index + 1))) {
                     throw new SqlCapabilityError("numbered placeholders are refused");
                 }
                 index++;
@@ -278,11 +303,11 @@ final class SqlStatement {
                     index++;
                 }
                 tokens.add(new Token(Kind.WORD, text.substring(start, index)));
-            } else if (Character.isDigit(current)) {
+            } else if (isAsciiDigit(current)) {
                 int start = index;
                 index++;
                 while (index < length
-                        && (Character.isDigit(text.charAt(index)) || text.charAt(index) == '.')) {
+                        && (isAsciiDigit(text.charAt(index)) || text.charAt(index) == '.')) {
                     index++;
                 }
                 tokens.add(new Token(Kind.NUMBER, text.substring(start, index)));
@@ -296,12 +321,37 @@ final class SqlStatement {
         return tokens;
     }
 
+    private static boolean isAsciiLetter(char value) {
+        return (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z');
+    }
+
+    private static boolean isAsciiDigit(char value) {
+        return value >= '0' && value <= '9';
+    }
+
     private static boolean isWordStart(char value) {
-        return Character.isLetter(value) || value == '_';
+        return isAsciiLetter(value) || value == '_';
     }
 
     private static boolean isWordPart(char value) {
-        return Character.isLetterOrDigit(value) || value == '_' || value == '$';
+        return isAsciiLetter(value) || isAsciiDigit(value) || value == '_';
+    }
+
+    private static String lowerAscii(String text) {
+        char[] letters = text.toCharArray();
+        for (int index = 0; index < letters.length; index++) {
+            char letter = letters[index];
+            if (letter >= 'A' && letter <= 'Z') {
+                letters[index] = (char) (letter + ('a' - 'A'));
+            }
+        }
+        return new String(letters);
+    }
+
+    private static boolean sameWord(String left, String right) {
+        String loweredLeft = lowerAscii(left);
+        String loweredRight = lowerAscii(right);
+        return loweredLeft.equals(loweredRight);
     }
 
     private static boolean isSymbolChar(char value) {
@@ -309,7 +359,7 @@ final class SqlStatement {
     }
 
     private static boolean isKeyword(Token token, String word) {
-        return token.kind() == Kind.WORD && token.text().equalsIgnoreCase(word);
+        return token.kind() == Kind.WORD && sameWord(token.text(), word);
     }
 
     private static boolean isSymbol(Token token, String symbol) {
