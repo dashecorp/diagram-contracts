@@ -8,7 +8,7 @@
     "infrastructure": ["java/sql/Connection", "java/sql/PreparedStatement", "java/sql/ResultSet", "java/sql/SQLException", "java/sql/Statement", "java/sql/Types"],
     "web": ["com/sun/net/httpserver/HttpExchange", "com/sun/net/httpserver/HttpHandler", "com/sun/net/httpserver/Headers", "java/io/IOException", "java/io/InputStream", "java/io/OutputStream", "java/net/URI", "java/nio/charset/StandardCharsets", "java/nio/charset/Charset"],
     "face": [],
-    "commons": ["java/sql/Connection", "java/sql/PreparedStatement", "java/sql/ResultSet", "java/sql/SQLException", "java/sql/Statement", "java/sql/Types", "java/sql/DriverManager", "java/time/Clock"],
+    "commons": ["java/sql/Connection", "java/sql/PreparedStatement", "java/sql/ResultSet", "java/sql/ResultSetMetaData", "java/sql/SQLException", "java/sql/Statement", "java/sql/Types", "java/sql/DriverManager", "java/time/Clock"],
     "main": ["com/sun/net/httpserver/HttpExchange", "com/sun/net/httpserver/HttpHandler", "com/sun/net/httpserver/Headers", "java/io/IOException", "java/io/InputStream", "java/io/OutputStream", "java/net/URI", "java/nio/charset/StandardCharsets", "java/nio/charset/Charset", "com/sun/net/httpserver/HttpServer", "com/sun/net/httpserver/HttpContext", "java/net/InetSocketAddress", "java/io/UncheckedIOException", "java/time/Clock"]
   }
 }
