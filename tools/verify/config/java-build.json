@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "5eaa31ac8f1fc0d5da181f7688f369760ea7592e2b717e78fa0596fd928f7960"
+      "sha256": "358c41a0a70bc15bd4785568ab63c061d267ed63a3d631ce15c93743e72647df"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
@@ -150,7 +150,7 @@
     },
     {
       "path": "src/test/library/tests/stores/LendingStoreReceiptsTest.java",
-      "sha256": "ac181758bf2cfb966513826bda89d859684ad79434a474f2def9015b51cbd33b"
+      "sha256": "df43431e5c6ec7da2c93877630660c65029d807cd94430b7aaf5f8bbb754eba5"
     },
     {
       "path": "src/test/library/tests/stores/LendingStoreSamples.java",

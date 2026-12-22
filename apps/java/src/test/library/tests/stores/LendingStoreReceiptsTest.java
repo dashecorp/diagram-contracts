@@ -56,6 +56,23 @@ final class LendingStoreReceiptsTest {
         }
     }
 
+    // Doc: docs/runtime.md#the-stores-held-to-one-contract: the SQLite store maps its primary-key error to
+    // DuplicateReceiptError, and only that one. A receipt with no event id is refused by the table for another
+    // reason, so it is a failure of the database, not a duplicate receipt, and nothing is recorded.
+    @Test
+    @DisplayName("a record the table refuses for another reason is not a duplicate receipt")
+    void aRecordTheTableRefusesForAnotherReasonIsNotADuplicateReceipt() {
+        try (LendingDatabase database = LendingDatabase.openInMemory()) {
+            ReceiptStore receipts = database.ports().receipts();
+
+            RuntimeException thrown = Assertions.assertThrows(
+                RuntimeException.class, () -> receipts.record(null, "book.on-placed-on-hold"));
+
+            Assertions.assertFalse(thrown instanceof DuplicateReceiptError, thrown.toString());
+            Assertions.assertFalse(receipts.has("event-1", "book.on-placed-on-hold"));
+        }
+    }
+
     // Doc: docs/runtime.md#event-delivery: a handler records its receipt in the same transaction as its effects, so
     // a receipt recorded by work that fails is rolled back with it, and the work's own error reaches the caller.
     @Test
