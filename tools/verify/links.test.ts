@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { checkLinks } from './links.ts'
+import { checkLinks, linkedPages } from './links.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 const fixture = path.join(import.meta.dirname, 'fixtures/links')
@@ -106,7 +106,7 @@ test('DOCS-links reports by default, fails on request and rejects unknown argume
     const report = runCli(root)
     assert.equal(report.status, 0, report.stderr)
     assert.deepEqual(report.stdout.trimEnd().split(/\r?\n/), [
-      'LINKS: reads 3 page(s); page set from the default page set (no docs-kit.config.json)',
+      'LINKS: reads 3 page(s); page set from the default page set (no docs-kit.config.json), the other root pages and brain/',
       ...expected.map(problem => `LINKS [DOCS-links] ${problem}`),
       `LINKS: ${expected.length} broken link(s) (report-only)`,
     ])
@@ -123,12 +123,68 @@ test('DOCS-links reports by default, fails on request and rejects unknown argume
     writeFileSync(readme, '[Good](docs/good.md#good)\n')
     const good = runCli(root, '--fail')
     assert.equal(good.status, 0, good.stderr)
-    assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), ['LINKS: reads 2 page(s); page set from the default page set (no docs-kit.config.json)', 'LINKS: 0 broken link(s)'])
+    assert.deepEqual(good.stdout.trimEnd().split(/\r?\n/), ['LINKS: reads 2 page(s); page set from the default page set (no docs-kit.config.json), the other root pages and brain/', 'LINKS: 0 broken link(s)'])
   })
 })
 
 test('DOCS-links returns repository-relative findings for the real docs tree', () => {
   const problems = checkLinks(repo)
   assert.ok(Array.isArray(problems))
-  assert.ok(problems.every(problem => typeof problem === 'string' && /^(?:README\.md|docs\/.+):\d+: /.test(problem)))
+  assert.ok(problems.every(problem => typeof problem === 'string' && /^(?:[A-Z]+\.md|(?:brain|docs)\/.+):\d+: /.test(problem)))
+})
+
+test('issue #424: the link check also reads the brain pages and the other root pages, for files and heading anchors', () => {
+  withTempRepo(root => {
+    for (const folder of ['docs', 'brain/records', 'brain/sources']) mkdirSync(path.join(root, folder), { recursive: true })
+    writeFileSync(path.join(root, 'README.md'), '# Fixture\n')
+    writeFileSync(path.join(root, 'docs/page.md'), '# Page\n\n## A heading\n')
+    writeFileSync(path.join(root, 'AGENTS.md'), [
+      '[Good](docs/page.md#a-heading)',
+      '[No heading](docs/page.md#absent)',
+      '[No file](docs/gone.md)',
+    ].join('\n'))
+    writeFileSync(path.join(root, 'brain/records/record.md'), [
+      '---', 'id: record', '---', '', '# Record', '',
+      '[Source](../sources/source.md#evidence)',
+      '[No heading](../../README.md#absent)',
+    ].join('\n'))
+    writeFileSync(path.join(root, 'brain/sources/source.md'), [
+      '# Source', '', '## Evidence', '',
+      '[Page](../../docs/page.md#a-heading)',
+      '[No file](../../docs/gone.md#a-heading)',
+      '[No heading](../../docs/page.md#absent)',
+    ].join('\n'))
+    assert.deepEqual(linkedPages(root), ['AGENTS.md', 'README.md', 'brain/records/record.md', 'brain/sources/source.md', 'docs/page.md'])
+    assert.deepEqual(checkLinks(root), [
+      'AGENTS.md:2: docs/page.md#absent: missing anchor',
+      'AGENTS.md:3: docs/gone.md: missing file',
+      'brain/records/record.md:8: ../../README.md#absent: missing anchor',
+      'brain/sources/source.md:6: ../../docs/gone.md#a-heading: missing file',
+      'brain/sources/source.md:7: ../../docs/page.md#absent: missing anchor',
+    ])
+  })
+})
+
+test('issue #424: a repository with no brain folder reads its root pages, and a linked brain folder is not followed', () => {
+  withTempRepo(root => {
+    writeFileSync(path.join(root, 'README.md'), '# Fixture\n')
+    writeFileSync(path.join(root, 'SECURITY.md'), '[No heading](README.md#absent)\n')
+    assert.deepEqual(linkedPages(root), ['README.md', 'SECURITY.md'])
+    assert.deepEqual(checkLinks(root), ['SECURITY.md:1: README.md#absent: missing anchor'])
+    withTempRepo(outside => {
+      writeFileSync(path.join(outside, 'page.md'), '[No file](gone.md)\n')
+      symlinkSync(outside, path.join(root, 'brain'), 'dir')
+      assert.deepEqual(linkedPages(root), ['README.md', 'SECURITY.md'])
+      assert.deepEqual(checkLinks(root), ['SECURITY.md:1: README.md#absent: missing anchor'])
+    })
+  })
+})
+
+test('issue #424: in this repository the link check reads the root pages and the brain, besides the page set', () => {
+  const pages = linkedPages(repo)
+  for (const page of ['AGENTS.md', 'PRINCIPLES.md', 'README.md', 'SECURITY.md', 'brain/MAP.md', 'brain/README.md']) {
+    assert.ok(pages.includes(page), page)
+  }
+  for (const folder of ['brain/records/', 'brain/sources/', 'docs/']) assert.ok(pages.some(page => page.startsWith(folder)), folder)
+  assert.deepEqual(pages, [...new Set(pages)].sort())
 })
