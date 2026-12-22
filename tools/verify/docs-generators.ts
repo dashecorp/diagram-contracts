@@ -83,7 +83,7 @@ function oneEach(rows: Record<string, string>[], column: string, pattern: (phase
   }
 }
 
-/** The phase summary's rows of J07, P9 and P10 (the README quotes the first two), each checked against the rows it was summed from: jobs and rework
+/** The phase summary's rows of J07, P9 and P10 (the README quotes all three), each checked against the rows it was summed from: jobs and rework
  * (fix and sweep rows) and requests and cost from the job ledger, first-pass lines from the first-pass table, the
  * rate per 100 lines from its own columns. Only "Findings above P3" is a reviewer's count and is taken as typed. */
 export function workerPhases(repo: string) {
@@ -130,11 +130,15 @@ export function workerPhases(repo: string) {
 
 export const generators = new Map<string, (repo: string) => string>([
   ['worker-evidence', repo => {
-    const [j07, p9] = workerPhases(repo)
-    if (!j07 || !p9) throw new Error('internal: two quoted phases')
+    const [j07, p9, p10] = workerPhases(repo)
+    if (!j07 || !p9 || !p10) throw new Error('internal: three quoted phases')
+    const count = (lines: number) => lines.toLocaleString('en-US')
     const j07Findings = j07.findings === 0 ? 'had no finding above P3' : `had ${j07.findings} finding(s) above P3`
     return `Across the J07 jobs so far, ${j07.lines} worker lines ${j07Findings} at their first review, for USD ` +
-      `${j07.cost.toFixed(2)} of model requests; across the C# port (P9), ${p9.per100.toFixed(2)} findings per 100 lines.`
+      `${j07.cost.toFixed(2)} of model requests; across the C# port (P9), ${p9.findings} findings above P3 in ` +
+      `${count(p9.lines)} lines (${p9.per100.toFixed(2)} per 100); across the Java app (P10), which the worker built from ` +
+      `the docs, the lead's tests and the lead's briefs without seeing another app's code, ${p10.findings} in ` +
+      `${count(p10.lines)} lines (${p10.per100.toFixed(2)} per 100), for USD ${p10.cost.toFixed(2)}.`
   }],
   ['rule-kinds', ruleKinds],
   // Issue #282: the verification README's gate list and its list of what CI runs.
