@@ -61,7 +61,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406, the catalogue tests since #408). Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406, the catalogue tests since #408, the store tests of lending's database since #410). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):
