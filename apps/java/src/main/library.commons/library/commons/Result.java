@@ -1,5 +1,7 @@
 package library.commons;
 
+import java.util.Objects;
+
 // Faces.md commons: a result is the value or the rejection, never both.
 public final class Result<T, E> {
 
@@ -37,5 +39,26 @@ public final class Result<T, E> {
             throw new IllegalStateException("ok result has no error");
         }
         return error;
+    }
+
+    // Faces.md commons: "Two values of the same type with the same text are the same value, so results that hold them
+    // compare by their contents." Two ok results compare by value, two errors by rejection, and ok never equals failed.
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof Result<?, ?> that)) {
+            return false;
+        }
+        if (ok != that.ok) {
+            return false;
+        }
+        return ok ? Objects.equals(value, that.value) : Objects.equals(error, that.error);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(ok, ok ? value : error);
     }
 }
