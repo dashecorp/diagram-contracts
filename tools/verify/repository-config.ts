@@ -26,11 +26,11 @@ export function loadRepositoryConfig(repo: string) {
 }
 
 const reviewedNotes: Readonly<Record<string, string>> = {
-  'java-layers.json': 'd89069052660ae868a08a4c3f1f7f25ac9463131af4eb2b5c90f648960f0e098',
+  'java-layers.json': 'e9b3ee09f31b50ec4ff568d71d1a6e99082c676006a896ad7e19d0f2a6ed2bc9',
   'java-classes.json': 'eb34016113243d4672a3c5964a68b86ea9c719d262c48f6372c5b5765340f603',
-  'java-build.json': '59ee288ed466c4399289530d1c42598a2f4a5db1c9b1d834a5deea0c55f72136',
+  'java-build.json': '8c3bb358622046b824df0cada3416ef32e5f4e1f89608e690fc78d0bd7a2f9bc',
   'parity-exceptions.json': '40d540e99f3a2e8e5c28fd53c10919ba11a571c6609db6c0dc5667ce7784c0dd',
-  'rule-notes.json': '3c8087f2d86cd3587a048b22db1f31913bf0bf66de7dc4acc4c03cdec973844f',
+  'rule-notes.json': '245dcf4a47eadcd5a8804c6c4c73520ebe6a3a04a6f7769166d0fc98c7ce68df',
 }
 
 /** All production gate settings come from reviewed bytes in the verifier's own checkout. */

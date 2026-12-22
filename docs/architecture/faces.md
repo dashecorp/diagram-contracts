@@ -31,7 +31,8 @@ Conventions, the same in every module:
   below, is not part of a use case, and no other module may use it.
   The test seams are new with the Java tests (D107, D109): Node and C# do not have them on their faces today, and
   their tests read the same state through the module's database or its internal repositories instead (`findBook`
-  and `instancesOf` by SQL, a copy's state through the book repository, overdue checkouts by inserting rows).
+  and `instancesOf` by SQL, a copy's state through the book repository, overdue checkouts by inserting rows), and
+  they test the SQL capability directly, where the Java tests reach it through the catalogue's database (D124).
 - Every event a module publishes or handles, with its payload and handler ids, is in [events](events.md); this page
   does not repeat them.
 
@@ -64,6 +65,17 @@ the face names are: wiring (lists every problem), publisher (an event the manife
 Behind the commons face, and tested through the modules that use them: the SQLite adapters, the SQL capability, row
 reading, the table list and the flow recorder (D106: only the small face is tested directly).
 
+**The SQL capability.** A module's database factory hands each owner of the [data page](data.md) a capability, and
+the owner's SQL runs only through it. The capability runs one statement at a time on the owner's own tables, with the
+values bound to the statement and never written into its text, and gives the rows and the number of rows changed. It
+refuses, with a capability error, a statement that names another owner's table or a table the data page does not
+list, `ATTACH`, `PRAGMA`, a quoted identifier, two statements in one text, the word `ROLLBACK` (a statement such as
+`INSERT OR ROLLBACK` would end the caller's transaction, and what the caller wrote after it would stay), a read of
+the connection's counters (`changes()`, `total_changes()`, `last_insert_rowid()`, which count other owners' writes
+too), and any statement it cannot analyse; a refused statement does not run. A statement it accepts reaches the
+database as it was written. A failure of the database itself, such as a broken constraint or a column that does not
+exist, is not a capability error.
+
 ## catalogue
 
 Publishes `BookInstanceAddedToCatalogue`; handles nothing. Takes: its own database, the bus, the clock and an id
@@ -75,9 +87,11 @@ supplier.
 | AddBookInstance | ISBN, copy type, library branch | the copy, and the event is published | invalid input naming `isbn`, `bookType` or `libraryBranchId`; unknown ISBN, naming the ISBN; nothing is stored or published |
 | Find a book (**test seam**) | ISBN | the book, or none | |
 | Instances of a book (**test seam**) | ISBN | the stored copies of that ISBN | |
+| The SQL capability (**test seam**) | none | the catalogue's [SQL capability](#commons), on the catalogue's database | a statement the capability refuses fails with a capability error |
 
 The two read queries are test seams: they let a test check that a rejected command stored nothing; the use cases
-need neither.
+need neither. The third seam is on the catalogue's database, not on the use cases: it lets a test check what the SQL
+capability runs and refuses, which no use case can reach (D124).
 
 ## lending
 
@@ -148,6 +162,7 @@ a result is `Result<T, E>`.
 | Dispatcher | `Dispatcher.create(bus, clock, maxAttempts)` (the clock is a `LongSupplier`) and `int dispatchOnce()` |
 | Ports | `ModulePorts` (interface), `ModulePortSet(manifest, outbox, receipts, transaction)`, `Manifest(publishes, handles)` (maps from a component to its event types), `OutboxStore`, `OutboxRow(seq, event, publisher, attempts)` (`attempts` is a map from a handler id to its latest attempt), `ReceiptStore`, `Transaction` (`call(Supplier)`, `run(Runnable)`); `HandlerRegistration(handlerId, module, component, type)`, `RegisteredHandler(handlerId, module, component, type, handler)` |
 | Errors | `WiringError` (`problems()`), `PublisherError`, `DuplicateReceiptError(eventId, handlerId)` |
+| The SQL capability (behind the face; named for the catalogue's test seam) | `OwnerSql.run(statement, values...)` returning `SqlResult(rows, changes)`: each `?` in the statement takes the next value, and a value is text, a `Long` or null; `rows` is a `List` of `Map`s from a column name to text, a `Long` or null, and `changes` is a `long`; error `SqlCapabilityError` |
 
 ### library.catalogue (package `library.catalogue`)
 
@@ -159,6 +174,7 @@ a result is `Result<T, E>`.
 | Values | `BookId`, `Isbn`, `BookType` (`Circulating`, `Restricted`): each `of(String)` returning `Result`, with `value()` |
 | Find a book (test seam) | `Catalogue.findBook(isbn)` returning `Optional<Book>` |
 | Instances of a book (test seam) | `Catalogue.instancesOf(isbn)` returning `List<BookInstance>` |
+| The SQL capability (test seam) | `CatalogueDatabase.sql()` returning `OwnerSql` |
 
 ### library.lending (packages `library.lending`, `.patron`, `.book`, `.dailysheet`)
 

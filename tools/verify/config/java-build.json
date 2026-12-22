@@ -8,15 +8,15 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "9ade87e51ba79c19d6d680e8a135acc047ee19d20b80f1a8f45e9e1d370997e8"
+      "sha256": "c6d2eccde8f747035ae7a1122eb36a7d612b929eb417f87d7ddca2347aa2f032"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
-      "sha256": "bb8c3ee1e31398f5ed87b8240de56197d91e8b18ae812ea381ecaa277a583b97"
+      "sha256": "46a9b393f980dce77aa9a6f5049788a997a41265a97a660419cc06ff36050aba"
     },
     {
       "path": "src/main/library.commons/module-info.java",
-      "sha256": "176c3a56d9fba87bd8a911b4e30f816a75a02899f5d46a3f08e3b6c79bd71cf9"
+      "sha256": "b3e01ee5148570ce710a593c46117ccd90ee1181d1c4791ccf0860880289fb31"
     },
     {
       "path": "src/main/library.lending/module-info.java",
@@ -107,6 +107,26 @@
     {
       "path": "src/test/library/tests/dispatcher/MemoryTransaction.java",
       "sha256": "dca0cdad6257bde1a91069442518fdb96b9d1298845864687709c557415de152"
+    },
+    {
+      "path": "src/test/library/tests/stores/SqlCapabilityTest.java",
+      "sha256": "b3a7137d73ce05ea8a36dd476aa97422da3205222500c3cae7c59dbb76b82283"
+    },
+    {
+      "path": "src/test/library/tests/stores/StoreOutboxTest.java",
+      "sha256": "139a2726f258653641094a33acf45a973fffeaada77b1e713013bd5252378067"
+    },
+    {
+      "path": "src/test/library/tests/stores/StorePortsTest.java",
+      "sha256": "7798fa1280bc336ab4a1fb7dc5daece98ad6a789c3076270bbc2799733fa79fe"
+    },
+    {
+      "path": "src/test/library/tests/stores/StoreSamples.java",
+      "sha256": "3a6fc70f9c5bcde0fdde47b1466d8265b23f0d031c60621b4f813e6933fd50a8"
+    },
+    {
+      "path": "src/test/library/tests/stores/StoreTransactionTest.java",
+      "sha256": "9c8af78f400375862dca89eb3689b49d367f04b83def319b183eb1009dad9923"
     }
   ],
   "jdkModules": [

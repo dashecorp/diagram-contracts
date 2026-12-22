@@ -38,8 +38,11 @@ the diagram lacks (as the project references do in ADR 0008); besides them, a mo
 library modules pinned for it in `tools/verify/config/java-build.json` (`java.sql`, `jdk.httpserver`,
 `org.xerial.sqlitejdbc`, D32). Lending's components are packages, each with its face in
 its root package; layers are sub-packages (`domain`, `application`, `infrastructure`, `web`). `module-info.java` is
-allow-listed: no `requires transitive` or `static`, no `opens`, qualified exports for the database factories. Plain
-`javac`, `jar` and the JUnit console, no build tool (D24).
+allow-listed: no `requires transitive` or `static`, no `opens`; an export names the module's own package and, when it
+is qualified, only modules with an edge to the exporting module. The module files use qualified exports only: with
+`-Xlint:all -Werror` and no `requires transitive`, `javac`'s `exports` lint fails the build as soon as a public
+signature in a plainly exported package names another module's type, and a qualified export is not checked that way
+(#405, tried with the pinned JDK). Plain `javac`, `jar` and the JUnit console, no build tool (D24).
 
 **No javac plugins.** The reader and every `javac` run (main and test compiles included) get `-proc:none`, an
 explicit empty `-classpath` and `--processor-path` outside the checkout, and a working directory outside the tree. A
@@ -58,7 +61,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402). Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):
@@ -85,7 +88,11 @@ mismatch.
 - *Classes:* no type name in both `out/main` and `out/test`, and no main class outside the app's own package roots.
 - *SQL, files, events:* SQL only through the owning module's capability, the driver only in commons (as
   `CS-sql-placement`); files only in the composition root's flow-log writer (D50), tests read only; events and SQL in
-  shapes the extractor can read, so indirection cannot hide an edge (G3, G4).
+  shapes the extractor can read, so indirection cannot hide an edge (G3, G4). For SQL that shape is one plain string
+  literal for each statement, with the table's name written in it: at a call of the capability, or in a module's
+  database factory for its schema and for the statements of its stores. No statement is built from parts, and commons
+  holds no statement that names a table: a store gets its statements from the factory of the module that owns the
+  table (#405).
 - *Threads:* none in app code: no parallel streams, async `CompletableFuture`, `Timer`, shutdown hooks, `Cleaner` or
   `finalize`. One grant, as in `tools/verify/config/dotnet-build.json`: the composition root may name
   the exact `HttpServer` types for the HTTP host's listener. `Thread`, `Executors` and `setExecutor` are refused
