@@ -45,7 +45,11 @@ How it is enforced, in two places:
 
 Notes: `catalogue_book_instance` stores `book_type` and `library_branch_id`, which the original
 does not persist. `patrons` and `books` carry a `version` column (the original versions Book only,
-F10). `patronprofile` owns no table. In PostgreSQL (P7) the same diagram becomes one schema and one
+F10): a new row has version 0, and every change stores the version it read plus 1 and is written only where the
+stored version is still the one it read; a change that finds another version is refused as stale and the stored row
+stays ([concurrency](../runtime.md#concurrency-two-different-tests)). An owner that cannot read a stored row back
+(a state or status it does not know, an id its value type refuses) fails with an error; it never substitutes a
+default. `patronprofile` owns no table. In PostgreSQL (P7) the same diagram becomes one schema and one
 role per module, and the database enforces it.
 
 Schemas today: each factory creates its tables with `CREATE TABLE IF NOT EXISTS`, and every test and
