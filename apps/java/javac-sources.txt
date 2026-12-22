@@ -14,6 +14,7 @@ src/main/library.commons/library/commons/ModulePorts.java
 src/main/library.commons/library/commons/OutboxCodec.java
 src/main/library.commons/library/commons/OutboxEntry.java
 src/main/library.commons/library/commons/OutboxRow.java
+src/main/library.commons/library/commons/OutboxStatements.java
 src/main/library.commons/library/commons/OutboxStore.java
 src/main/library.commons/library/commons/OwnerSql.java
 src/main/library.commons/library/commons/Publisher.java
