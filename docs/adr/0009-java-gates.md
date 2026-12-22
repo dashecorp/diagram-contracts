@@ -68,7 +68,7 @@ mismatch.
 
 - the build files: each `module-info.java`, the fixed `javac` and `java` command lines, the javac file list, a
   `.gitignore` if any (D31), and the Java test count in `tools/verify/expected-tests.json` (D29);
-- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406, the catalogue tests since #408, the store tests of lending's database since #410, the lending tests since #412). Every Java test is lead-written, so D29's
+- the whole test tree: the Java root's `src/test` holds exactly the pinned files (the smoke test, and the lead's tests of each part from the pull request that builds it: the commons tests since #399, the dispatcher tests since #402, the store tests since #406, the catalogue tests since #408, the store tests of lending's database since #410, the lending tests since #412, the tests of the hold route and of main since #414). Every Java test is lead-written, so D29's
   flow for worker-added tests does not apply.
 
 **Gates before any JDK command** (each with a broken fixture and a negative control):
@@ -108,6 +108,26 @@ mismatch.
   `finalize`. One grant, as in `tools/verify/config/dotnet-build.json`: the composition root may name
   the exact `HttpServer` types for the HTTP host's listener. `Thread`, `Executors` and `setExecutor` are refused
   everywhere.
+
+**Flow recordings (G5).** The Java app records a flow as the Node app does ([flow recordings](../verification/flow-recordings.md)).
+Main holds the app's one `FlowRecorder` and hands it to both modules and to the dispatcher; it records nothing until
+`recordFlow` names a flow. A record is made where the message happens:
+
+| Message | Recorded by | When |
+|---|---|---|
+| A command from outside: `AddBook`, `AddBookInstance` (receiver `catalogue`), `CreatePatron`, `PlaceOnHold` (receiver `patron`), sender `actor` | the module's face | as the command arrives, before its transaction, so a rejected command is in the log |
+| `POST /profiles/{patronId}/holds`, `actor` to `patronprofile` | the route | as the request reaches it, before the patron id or the body is checked, so a malformed request is in the log |
+| `PlaceOnHold`, `patronprofile` to `patron` | lending's root, where it gives the route its way to place a hold | each time the route calls the command, before its transaction |
+| `FindAvailableBook`, `patron` to `book` | lending's root, where it gives the patron the book's answer | each time the hold command asks; the same query through the face is not recorded |
+| `CancelDuplicateHold`, `patron` to `patron` | the patron's handler of `BookDuplicateHoldFound` | as the handler starts, also when it then finds nothing to cancel |
+| A delivery (kind `event`): the publishing component to the handler's component, the event's type, the event's id as publication | the dispatcher | inside the handler's transaction, after the receipt check and before the handler runs |
+
+`library.main.FlowLog` is the one class that names a file type (D50; its grant in `java-layers.json` holds
+`FileAttribute` since #414, because creating a directory names it). It writes `java/<flow>.jsonl` below the directory main
+was given, one JSON object per line with the keys of the recordings page in its order, and reads a log back for the
+test seam. The lead's tests record the three pilot flows into `/tmp/library-flow-logs` and use directories below it
+for logs of their own, because the worker VM's test run may write nowhere else. No CI step compares the Java
+recordings with the diagrams yet: that step changes the workflow and is a pull request of its own (D118).
 
 **Test runs.** The class path puts main before test (`out/main:out/test`). `--illegal-native-access=deny`, with native
 access and `--add-modules` for `org.xerial.sqlitejdbc` only (D32's JNDI and rowset refusals kept), and

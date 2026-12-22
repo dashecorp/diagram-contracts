@@ -36,8 +36,8 @@ Both apps give a handler up to 5 attempts at an event: `MAXIMUM_DELIVERY_ATTEMPT
 first, second, third and fourth failures its own next attempt is due 100, 200, 400 and 800 ms later, and a failure at
 attempt 5 dead-letters the event. These numbers are the only part of this page held for the C# port; every other
 statement is asserted by a Node test. The Java app gives the same 5 attempts with the same delays (D104, its tests
-written first): its dispatcher holds the first delay and the doubling since #402, the number 5 comes with its
-composition root, and no check reads the Java constants yet. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+written first): its dispatcher holds the first delay and the doubling since #402, its composition root passes the
+number 5 since #414, and no check reads the Java constants yet. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 
 ## Commons: bus, outbox, dispatcher
 

@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 import library.catalogue.BookId;
 import library.commons.DomainEvent;
 import library.commons.Events;
+import library.commons.FlowMessage;
+import library.commons.FlowRecorder;
 import library.commons.LibraryBranchId;
 import library.commons.Publisher;
 import library.lending.patron.Hold;
@@ -22,6 +24,8 @@ public final class BookDuplicateHoldFoundHandler {
 
     private static final String BOOK_HOLD_CANCELED = "BookHoldCanceled";
     private static final String REASON_DUPLICATE = "duplicate";
+    private static final String PATRON = "patron";
+    private static final String CANCEL_DUPLICATE_HOLD = "CancelDuplicateHold";
     private static final String FIELD_BOOK_ID = "bookId";
     private static final String FIELD_FIRST_PATRON_ID = "firstPatronId";
     private static final String FIELD_SECOND_PATRON_ID = "secondPatronId";
@@ -33,13 +37,19 @@ public final class BookDuplicateHoldFoundHandler {
     private final Publisher publisher;
     private final LongSupplier clock;
     private final Supplier<String> ids;
+    private final FlowRecorder recorder;
 
     public BookDuplicateHoldFoundHandler(
-            PatronStore store, Publisher publisher, LongSupplier clock, Supplier<String> ids) {
+            PatronStore store,
+            Publisher publisher,
+            LongSupplier clock,
+            Supplier<String> ids,
+            FlowRecorder recorder) {
         this.store = store;
         this.publisher = publisher;
         this.clock = clock;
         this.ids = ids;
+        this.recorder = recorder;
     }
 
     public void handle(DomainEvent event) {
@@ -48,6 +58,9 @@ public final class BookDuplicateHoldFoundHandler {
         PatronId secondPatronId =
                 Events.eventField(event, FIELD_SECOND_PATRON_ID, PatronId::of);
         Events.eventField(event, FIELD_LIBRARY_BRANCH_ID, LibraryBranchId::of);
+        // docs/adr/0009-java-gates.md "Flow recordings (G5)": record the cancellation after reading
+        // the fields and before looking for the patron, so a missing patron is still recorded.
+        recorder.record(FlowMessage.call(PATRON, PATRON, CANCEL_DUPLICATE_HOLD));
         Optional<Patron> found = store.findBy(secondPatronId);
         if (found.isEmpty()) {
             return;

@@ -19,25 +19,35 @@ public final class Dispatcher {
     private final Bus bus;
     private final LongSupplier clock;
     private final int maxAttempts;
+    private final FlowRecorder recorder;
 
-    private Dispatcher(Bus bus, LongSupplier clock, int maxAttempts) {
+    private Dispatcher(Bus bus, LongSupplier clock, int maxAttempts, FlowRecorder recorder) {
         this.bus = bus;
         this.clock = clock;
         this.maxAttempts = maxAttempts;
+        this.recorder = recorder;
     }
 
     // runtime.md, nothing dispatches before seal(): refusing an unsealed bus keeps a pass from
     // marking rows before seal() has checked the wiring.
     public static Dispatcher create(Bus bus, LongSupplier clock, int maxAttempts) {
+        return create(bus, clock, maxAttempts, FlowRecorder.none());
+    }
+
+    // docs/adr/0009-java-gates.md "Flow recordings (G5)": the app gives its dispatcher the one
+    // recorder; a dispatcher created without one records nothing.
+    public static Dispatcher create(
+            Bus bus, LongSupplier clock, int maxAttempts, FlowRecorder recorder) {
         Objects.requireNonNull(bus, "bus");
         Objects.requireNonNull(clock, "clock");
+        Objects.requireNonNull(recorder, "recorder");
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts must be at least 1");
         }
         if (!bus.isSealed()) {
             throw new IllegalStateException("bus is not sealed");
         }
-        return new Dispatcher(bus, clock, maxAttempts);
+        return new Dispatcher(bus, clock, maxAttempts, recorder);
     }
 
     // runtime.md, Dispatch; runtime.md, Ordering is per publishing aggregate: the clock is read
@@ -125,6 +135,13 @@ public final class Dispatcher {
                 if (handlerPorts.receipts().has(event.eventId(), handler.handlerId())) {
                     return false;
                 }
+                // docs/adr/0009-java-gates.md "Flow recordings (G5)": a delivery is recorded inside
+                // the handler's transaction after the receipt check and before the handler runs.
+                recorder.record(FlowMessage.delivery(
+                        row.publisher().component(),
+                        handler.component(),
+                        event.type(),
+                        event.eventId()));
                 handler.handler().accept(event);
                 handlerPorts.receipts().record(event.eventId(), handler.handlerId());
                 return true;
