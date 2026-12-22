@@ -124,7 +124,7 @@ order, with the members of each object type; it is generated from the face and i
 - **Payload values.** A payload value is text, a whole number within plus or minus 2^53 - 1, or null. Making an event
   or publishing one with any other value is refused, and the event keeps its own copy of the payload it was made
   from, so a later change to the caller's map does not reach it ([envelope rules](architecture/events.md#envelope-rules)).
-  C# enforces this and the Java app must; Node does not yet (#387), and only its reading side is asserted here: a
+  C# and Java enforce this; Node does not yet (#387), and only its reading side is asserted here: a
   payload field that is a fraction is malformed when read. <!-- verified-by: apps/node/test/commons/event.test.ts > nullableIntegerField accepts null and safe integers, rejects anything else -->
 - **Reading event fields.** `eventField` reads a payload field that must be text and runs the given parser on that
   text. A field that is missing, is not text, or is text the parser refuses is a `MalformedEvent` that names the
@@ -132,7 +132,10 @@ order, with the members of each object type; it is generated from the face and i
 - `nullableIntegerField` returns null for a null field and the number for a whole number. A field that is missing, is
   text, or is a fractional number is a `MalformedEvent` naming the field: a missing field is malformed, not null. <!-- verified-by: apps/node/test/commons/event.test.ts > nullableIntegerField accepts null and safe integers, rejects anything else -->
 - `trimmedNonEmpty` trims the surrounding whitespace of a text and refuses a text that is empty after trimming, so the
-  ids built with it (`bookId`, `libraryBranchId`) are stored trimmed and a whitespace-only id is refused. <!-- verified-by: apps/node/test/lending/book.test.ts > Q7: libraryBranchIdOf and bookIdOf trim and reject whitespace-only input -->
+  ids built with it (`bookId`, `libraryBranchId`) are stored trimmed and a whitespace-only id is refused.
+  Whitespace is exactly the 25 characters of Unicode's `White_Space` set, listed on the
+  [faces page](architecture/faces.md#commons), in every app (D122): a non-breaking space is trimmed, and U+FEFF and
+  U+001C are not whitespace and stay. <!-- verified-by: apps/node/test/lending/book.test.ts > Q7: libraryBranchIdOf and bookIdOf trim and reject whitespace-only input --> <!-- verified-by: apps/node/test/commons/result.test.ts > trimmedNonEmpty removes exactly the characters of Unicode's White_Space set -->
 - **Publisher identity.** `publisherFor(module, component)` returns `publish(event)`, which throws `PublisherError`
   unless the module's manifest lists `event.type` under that component's `publishes`. Otherwise it appends the event
   and its publisher to that module's outbox, inside the caller's transaction. Module and component names are looked

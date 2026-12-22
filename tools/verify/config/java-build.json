@@ -46,7 +46,7 @@
     },
     {
       "path": "src/test/library/tests/commons/EventsTest.java",
-      "sha256": "456a6d871893602e022eaad5d57845fbe8a36569f03b06a9f8c015cb530ca358"
+      "sha256": "8ed340eab5baae78ebf30d26f3b1cc27525937be13641b71b275c8a56a88437b"
     },
     {
       "path": "src/test/library/tests/commons/LibraryBranchIdTest.java",
@@ -58,7 +58,7 @@
     },
     {
       "path": "src/test/library/tests/commons/ResultTest.java",
-      "sha256": "55fb1730f8d69138e2d57b5fb355c59dbe3008e5a0f9d2ab22863dd08f2074e3"
+      "sha256": "24697250c4ad5907f2178a7795ad20b619e4bcd21d68a7dc042fbbcfe36d7444"
     },
     {
       "path": "src/test/library/tests/commons/SilentReceipts.java",

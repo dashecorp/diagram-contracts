@@ -1,6 +1,5 @@
 package library.commons;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -22,7 +21,7 @@ public final class Events {
             long occurredAt,
             String correlationId,
             String causationId) {
-        Map<String, Object> copiedPayload = copyCheckedPayload(payload);
+        validatePayload(payload);
         return new DomainEvent(
                 eventId,
                 type,
@@ -31,7 +30,7 @@ public final class Events {
                 aggregateId,
                 causationId,
                 correlationId,
-                copiedPayload);
+                payload);
     }
 
     // Rule 6: a missing, non-text or parser-refused field is malformed and names the field.
@@ -78,11 +77,6 @@ public final class Events {
         for (String field : payload.keySet()) {
             validatePayloadValue(field, payload.get(field));
         }
-    }
-
-    private static Map<String, Object> copyCheckedPayload(Map<String, Object> payload) {
-        validatePayload(payload);
-        return new LinkedHashMap<>(payload);
     }
 
     private static void validatePayloadValue(String field, Object value) {

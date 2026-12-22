@@ -9,7 +9,24 @@ public sealed record DomainEvent(
     string? CausationId,
     string CorrelationId,
     // A payload value is a string, a long or null, nothing else; the outbox stores and restores exactly these.
-    IReadOnlyDictionary<string, object?> Payload);
+    IReadOnlyDictionary<string, object?> Payload)
+{
+    // D123: an event is a fact. However it was built (made, restored from an outbox row, copied with `with`),
+    // it holds its own read-only copy of its payload: neither the dictionary it was given nor a cast can change it.
+    private readonly IReadOnlyDictionary<string, object?> _payload = ReadOnlyCopy(Payload);
+
+    public IReadOnlyDictionary<string, object?> Payload
+    {
+        get => _payload;
+        init => _payload = ReadOnlyCopy(value);
+    }
+
+    private static IReadOnlyDictionary<string, object?> ReadOnlyCopy(IReadOnlyDictionary<string, object?> payload)
+    {
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<string, object?>(
+            new Dictionary<string, object?>(payload, StringComparer.Ordinal));
+    }
+}
 
 public sealed record Manifest(
     IReadOnlyDictionary<string, IReadOnlyList<string>> Publishes,

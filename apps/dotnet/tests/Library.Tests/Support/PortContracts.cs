@@ -258,9 +258,11 @@ public abstract class OutboxContract
         Assert.AreNotSame(entry.Event.Payload, firstRow.Event.Payload);
         Assert.IsFalse(firstRow.Event.Payload.ContainsKey("mutated"));
 
+        // D123: the payload of the event a row hands out refuses a change, also through a cast.
         IDictionary<string, object?> firstRowPayload =
             (IDictionary<string, object?>)firstRow.Event.Payload;
-        firstRowPayload["mutated-after-due"] = "mutated-after-due";
+        Assert.ThrowsExactly<NotSupportedException>(
+            () => { firstRowPayload["mutated-after-due"] = "mutated-after-due"; });
 
         OutboxRow secondRow = outbox.Due(0)[0];
         Assert.AreNotSame(firstRow.Event.Payload, secondRow.Event.Payload);
