@@ -49,7 +49,7 @@ a product team reuses instead of writing ([runtime](docs/runtime.md)).
 Whether rules and tests-first make a low-cost model (DeepSeek) write code we keep (D19):
 
 <!-- generated:worker-evidence -->
-Across the J07 jobs so far, 552 worker lines had no finding above P3 at their first review, for USD 1.18 of model requests; across the C# port (P9), 0.37 findings per 100 lines; across the Java app (P10), which the worker built without seeing another app's code, 0.19, for USD 5.70.
+Across the J07 jobs so far, 552 worker lines had no finding above P3 at their first review, for USD 1.18 of model requests; across the C# port (P9), 20 findings above P3 in 5,367 lines (0.37 per 100); across the Java app (P10), which the worker built from the docs, the lead's tests and the lead's briefs without seeing another app's code, 14 in 7,307 lines (0.19 per 100), for USD 5.70.
 <!-- /generated:worker-evidence -->
 
 The per-phase summary, its baseline and every job are in [the worker page](docs/experiments/worker.md#summary-per-phase).

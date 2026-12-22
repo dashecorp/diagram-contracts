@@ -474,7 +474,7 @@ test('item 4: the README evidence block fails all.ts when it is stale or its rec
     [pass, (block: string) => wrap(block.replace('552', '553')),
       ['DOCS-blocks README.md:3: stale generated block "worker-evidence"; run node tools/verify/generated-blocks.ts --write']],
     // #420: the block also quotes the Java app (P10), so a stale Java figure fails as a stale J07 one does.
-    [pass, (block: string) => wrap(block.replace(', 0.19, for USD 5.70.', ', 0.20, for USD 5.70.')),
+    [pass, (block: string) => wrap(block.replace('lines (0.19 per 100), for USD 5.70.', 'lines (0.20 per 100), for USD 5.70.')),
       ['DOCS-blocks README.md:3: stale generated block "worker-evidence"; run node tools/verify/generated-blocks.ts --write']],
     [(text: string) => text.replace('| J07 (J07-3, J07-4) | 2 (0) | 72 | 1.18 |', '| J07 (J07-3, J07-4) | 2 (0) | 72 | 1.20 |'), wrap,
       ['DOCS-blocks README.md:3: generator "worker-evidence" failed: docs/experiments/worker-records.md "J07 (J07-3, J07-4)": cost is 1.2, but its rows sum to 1.18']],
@@ -508,7 +508,7 @@ test('item 4: the worker evidence is summed from the ledger and first-pass rows 
     { jobs: '24 (11)', requests: 295, cost: 5.7, lines: 7307, findings: 14, per100: 0.19 },
   ])
   assert.match(generators.get('worker-evidence')?.(repo) ?? '',
-    /; across the C# port \(P9\), 0\.37 findings per 100 lines; across the Java app \(P10\), which the worker built without seeing another app's code, 0\.19, for USD 5\.70\.$/)
+    /; across the C# port \(P9\), 20 findings above P3 in 5,367 lines \(0\.37 per 100\); across the Java app \(P10\), which the worker built from the docs, the lead's tests and the lead's briefs without seeing another app's code, 14 in 7,307 lines \(0\.19 per 100\), for USD 5\.70\.$/)
   assert.throws(() => tableUnder('# Page\n', 'Job ledger', 'x.md'), /^Error: x\.md: no "## Job ledger" section$/)
   assert.throws(() => tableUnder('## Job ledger\n\nText.\n\n## Next\n\n| a |\n|---|\n| 1 |\n', 'Job ledger', 'x.md'),
     /^Error: x\.md: no table under "## Job ledger"$/)

@@ -46,7 +46,7 @@ For the cost and outcome of an individual attempt, use the [job ledger](worker-r
 | J07 · HTTP and flow recordings | 2 | 0 | 1.18 | 0.59 |
 | P10 · Java app | 24 | 11 | 5.70 | 0.24 |
 
-These are historical gateway costs for worker requests. They exclude the lead’s time. J07’s C# recorder ported a design already reviewed in Node, so its lower rework count cannot establish which model performs better. P10's worker saw no code of another app; the P9 and P10 jobs used the same model. [Phase totals and counting method](worker-records.md#summary-per-phase) · [The Java experiment's result](worker-records.md#the-java-experiments-result) · [Briefing the worker](worker-briefs.md)
+These are historical gateway costs for worker requests. They exclude the lead’s time. J07’s C# recorder ported a design already reviewed in Node, so its lower rework count cannot establish which model performs better. P10's worker saw no code of another app, and it did read the lead's briefs, which quoted the runtime page's rules; the P9 and P10 jobs used the same model. [Phase totals and counting method](worker-records.md#summary-per-phase) · [The Java experiment's result](worker-records.md#the-java-experiments-result) · [Briefing the worker](worker-briefs.md)
 
 ## First-pass quality
 
