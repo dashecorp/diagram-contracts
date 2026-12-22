@@ -3,7 +3,7 @@ title: Verification
 kind: reference
 status: current
 owner: lead
-describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/docs-kit/docs-kit.ts, tools/docs-kit/lock.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, tools/verify/docs-kit-plugin.ts, tools/verify/docs-checks.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
+describes: [tools/verify/engine/rule-register.ts, tools/verify/all.ts, tools/docs-kit/ci-workflow.ts, tools/docs-kit/standard.ts, tools/docs-kit/plugin.ts, tools/docs-kit/scope.ts, tools/docs-kit/evidence.ts, tools/docs-kit/guides.ts, tools/docs-kit/docs-kit.ts, tools/docs-kit/lock.ts, tools/verify/docs-standard.ts, tools/verify/docs-plugin.ts, tools/verify/docs-generators.ts, tools/verify/docs-guide-checks.ts, tools/verify/docs-guides.ts, tools/verify/docs-evidence.ts, tools/verify/docs-scope.ts, tools/verify/docs-kit-plugin.ts, tools/verify/docs-checks.ts, tools/verify/repository-links.ts, scripts/check-brain.py, scripts/ci/policy-mutations.mjs, .github/workflows/ci.yml, .github/workflows/brain-release.yml]
 enforced_by: [DOCS-verified, DOCS-blocks, DOCS-guide]
 ---
 
@@ -176,7 +176,13 @@ The step "Docs checks" runs the six always-on docs checks with
 [`tools/verify/docs-checks.ts`](../../tools/verify/docs-checks.ts) and `--fail`: it runs the same six checks as the
 kit's report command, with this repository's plugin, prints the same lines and exits 1 on any finding, so the step
 fails (issue #319; the step since issue #321). Overdue reviews stay report-only; the weekly freshness workflow lists
-them. <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: docs-checks.ts prints exactly what the kit report prints after its version line --> <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: with --fail a finding of any of the six fails the run; without it the same finding is only listed -->
+them. <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: docs-checks.ts prints what the kit report prints after its version line, but for the pages the link check reads (issue #424) --> <!-- verified-by: tools/verify/docs-checks.test.ts > issue #319: with --fail a finding of any of the six fails the run; without it the same finding is only listed -->
+
+One of the six reads more pages here than in the kit's report. The link check
+([`tools/verify/repository-links.ts`](../../tools/verify/repository-links.ts)) reads the page set, every other Markdown page at the
+repository root and every page under `brain/`, so a link to a missing file or to a missing heading fails the step
+wherever it is written in those pages (issue #424). Its first line names the pages it read. The pages under
+`starter/` and the README pages under `brain-site/` and `tools/docs-kit/` are not read. <!-- verified-by: tools/verify/repository-links.test.ts > issue #424: the link check also reads the brain pages and the other root pages, for files and heading anchors --> <!-- verified-by: tools/verify/repository-links.test.ts > issue #424: in this repository the link check reads the root pages and the brain, besides the page set --> <!-- verified-by: tools/verify/docs-checks.test.ts > issue #424: with --fail a broken link in a brain page or another root page fails the run; without it the finding is only listed -->
 
 ## Docs Standard
 

@@ -418,8 +418,8 @@
     },
     {
       "id": "DOCS-links",
-      "summary": "Relative Markdown links in docs/ and the root README resolve to repository paths and Markdown anchors",
-      "motivatedBy": "issue #196; report-only first; fails CI since issue #321"
+      "summary": "Relative Markdown links in docs/, brain/ and the Markdown pages at the repository root resolve to repository paths and Markdown anchors",
+      "motivatedBy": "issue #196; report-only first; fails CI since issue #321; brain/ and the root pages besides the README since issue #424"
     },
     {
       "id": "DOCS-decisions",
