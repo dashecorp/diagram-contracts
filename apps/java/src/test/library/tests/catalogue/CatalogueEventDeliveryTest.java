@@ -67,9 +67,10 @@ final class CatalogueEventDeliveryTest {
         try (CatalogueRig rig = CatalogueRig.open(new FailingAppendOutbox())) {
             rig.addSampleBook();
 
-            Assertions.assertThrows(
-                RuntimeException.class,
+            IllegalStateException thrown = Assertions.assertThrows(
+                IllegalStateException.class,
                 () -> rig.catalogue.addBookInstance(new AddBookInstanceInput("123456789X", "Circulating", "branch-1")));
+            Assertions.assertEquals(FailingAppendOutbox.MESSAGE, thrown.getMessage());
 
             Assertions.assertTrue(rig.catalogue.instancesOf("123456789X").isEmpty());
         }

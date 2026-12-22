@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Test;
 
 // Scenario S1 (docs/java-reference/README.md#scenarios-the-port-must-reproduce): a book's title, author and ISBN are
 // checked before it is stored. Rows are read through the catalogue's findBook query (a test seam of
-// docs/architecture/faces.md#catalogue), not through SQL.
+// docs/architecture/faces.md#catalogue); where that query cannot tell (an ISBN it would not look up, a title that
+// reads like SQL) the rows are counted through the SQL test seam.
 final class CatalogueBookTest {
 
     // Doc: docs/architecture/flows/add-book-instance.md#inputs-and-rejections: a valid AddBook stores the book, with
@@ -47,8 +48,11 @@ final class CatalogueBookTest {
 
                 Assertions.assertFalse(result.isOk(), isbn);
                 Assertions.assertEquals("isbn", result.error().field(), isbn);
-                Assertions.assertTrue(rig.catalogue.findBook(isbn).isEmpty(), isbn);
             }
+            // findBook finds nothing for a text that is no ISBN, whatever is stored, so the rows are counted.
+            Assertions.assertEquals(
+                List.of(Map.of("total", 0L)),
+                rig.database.sql().run("SELECT COUNT(*) AS total FROM catalogue_book").rows());
         }
     }
 

@@ -34,11 +34,11 @@
     },
     {
       "path": "src/test/library/tests/catalogue/CatalogueBookTest.java",
-      "sha256": "f8146b9d5430d9dadf58f479716a19e96edb11106f73cff858e06c2f9df41ffd"
+      "sha256": "9fed3a9431ba64a720a0bc8ef7cbe0c35035c6b6907add2df1b3915e830435f3"
     },
     {
       "path": "src/test/library/tests/catalogue/CatalogueEventDeliveryTest.java",
-      "sha256": "5db6e9e9b4fb00bc5b904139f8c69225d10adf1c040805658a5e6329c75c7858"
+      "sha256": "1b18bd651acc1d54a40bd98e609f2c11bce17b5e4d39dfa180fab963a026e2a1"
     },
     {
       "path": "src/test/library/tests/catalogue/CatalogueInstanceTest.java",
@@ -51,6 +51,10 @@
     {
       "path": "src/test/library/tests/catalogue/CatalogueRig.java",
       "sha256": "ce5d367cf4bd6024f16acbb401e9cadf15936a7a2825718c34c8d20563db38b4"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/CatalogueValuesTest.java",
+      "sha256": "5b1c5e9f53fbebe9f9edaf96aaa9fa0ec10dc845f09df9a7bc7ef9cc3f5a0d23"
     },
     {
       "path": "src/test/library/tests/catalogue/CountingIds.java",
