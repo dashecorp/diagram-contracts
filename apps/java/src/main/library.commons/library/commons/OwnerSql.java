@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-// Faces.md, The SQL capability: one owner's capability over its own tables and shared connection.
+// faces.md, The SQL capability: one owner's capability over its own tables and shared connection.
 public final class OwnerSql {
 
     private final Connection connection;
@@ -23,8 +23,8 @@ public final class OwnerSql {
         this.ownedTables = Set.copyOf(ownedTables);
     }
 
-    // Faces.md, The SQL capability; runtime.md rules 3 and values-bound: the text is analysed before the
-    // database sees it, every ? takes the next text, Long or null value, and a refused statement does not run.
+    // faces.md, The SQL capability; faces.md, Java names: the text is analysed before the database
+    // sees it, every ? takes the next text, Long or null value, and a refused statement does not run.
     public SqlResult run(String statement, Object... values) {
         SqlStatement analysed = SqlStatement.analyse(statement, ownedTables);
         if (values == null) {
@@ -40,7 +40,7 @@ public final class OwnerSql {
                 throw new SqlCapabilityError("value " + (index + 1) + " is not text, a Long or null");
             }
         }
-        try (PreparedStatement prepared = connection.prepareStatement(analysed.executable())) {
+        try (PreparedStatement prepared = connection.prepareStatement(statement)) {
             for (int index = 0; index < values.length; index++) {
                 bind(prepared, index + 1, values[index]);
             }
@@ -51,7 +51,7 @@ public final class OwnerSql {
             }
             return new SqlResult(List.of(), Math.max(0L, (long) prepared.getUpdateCount()));
         } catch (SQLException failure) {
-            throw new SqlCapabilityError("statement failed: " + failure.getMessage(), failure);
+            throw new IllegalStateException("statement failed: " + failure.getMessage(), failure);
         }
     }
 
@@ -65,7 +65,7 @@ public final class OwnerSql {
         }
     }
 
-    // Faces.md, Java names: a row's whole number is a Long, never the driver's Integer; each column is
+    // faces.md, Java names: a row's whole number is a Long, never the driver's Integer; each column is
     // named by its label and holds text, a Long or null.
     private static List<Map<String, Object>> readRows(ResultSet rows) throws SQLException {
         ResultSetMetaData meta = rows.getMetaData();
@@ -97,6 +97,6 @@ public final class OwnerSql {
         if (value instanceof Byte whole) {
             return Long.valueOf(whole.longValue());
         }
-        throw new SqlCapabilityError("unsupported column value type");
+        throw new IllegalStateException("unsupported column value type");
     }
 }
