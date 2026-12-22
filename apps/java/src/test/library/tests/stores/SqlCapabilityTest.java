@@ -185,6 +185,13 @@ final class SqlCapabilityTest {
             Assertions.assertThrows(
                 SqlCapabilityError.class,
                 () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book, pragma_table_list"));
+            // The table a statement writes: after INTO, after UPDATE at the start, and after DELETE FROM. SQLite keeps
+            // sqlite_sequence for the outbox's counting sequence, and it would run each of these.
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", "x", 1L));
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("UPDATE sqlite_sequence SET seq = 0"));
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("DELETE FROM sqlite_sequence"));
         }
     }
 
@@ -295,8 +302,8 @@ final class SqlCapabilityTest {
 
     // Doc: the capability refuses a read of the connection's counters, which count other owners' writes too.
     @Test
-    @DisplayName("the capability refuses the connection's counters")
-    void theCapabilityRefusesTheConnectionsCounters() {
+    @DisplayName("the capability refuses connection counters")
+    void theCapabilityRefusesConnectionCounters() {
         try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
             OwnerSql sql = database.sql();
             database.ports().outbox().append(StoreSamples.entry("event-1"));
