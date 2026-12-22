@@ -9,7 +9,7 @@ import test from 'node:test'
 
 import { docsChecks, runDocsChecks } from './docs-checks.ts'
 import { docsPlugin } from './docs-kit-plugin.ts'
-import { linkedPages } from './links.ts'
+import { linkedPages } from './repository-links.ts'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 

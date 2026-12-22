@@ -1,6 +1,7 @@
 // Issue #319: the six always-on docs checks the kit's `report` command runs (front matter, links, decision records,
 // generated blocks and prose line numbers, review dates, diagrams), as one command with this repository's plugin.
-// Without arguments it prints what `docs-kit.ts report` prints after its version line and exits 0. With `--fail` it
+// Without arguments it prints what `docs-kit.ts report` prints after its version line and exits 0, but for the link
+// check's first line: here that check also reads the other root pages and brain/ (repository-links.ts, issue #424). With `--fail` it
 // exits 1 when any of the six finds a problem, so ci.yml can make its report-only docs step fail by changing that
 // step's command alone. Overdue reviews stay report-only either way: the weekly freshness workflow lists them.
 // Plain Node, no package (ADR 0002).
@@ -13,17 +14,19 @@ import { runDocsCheck, type DocsCheck } from '../docs-kit/docs-check.ts'
 import { freshnessCheck } from '../docs-kit/freshness.ts'
 import { frontmatterCheck } from '../docs-kit/frontmatter.ts'
 import { generatedBlocksCheck } from '../docs-kit/generated-blocks.ts'
-import { linksCheck } from '../docs-kit/links.ts'
 import type { DocsPlugin } from '../docs-kit/plugin.ts'
 import { docsPlugin } from './docs-kit-plugin.ts'
+import { linksCheck } from './repository-links.ts'
 
 const USAGE = 'Usage: node tools/verify/docs-checks.ts [--fail]'
 
-/** The six checks in the order the kit's `report` runs them, with the plugin's generators and contract reader. */
+/** The six checks in the order the kit's `report` runs them, with the plugin's generators and contract reader. The
+ * link check is this repository's (repository-links.ts, issue #424): the kit's check over the page set, the other root pages and
+ * brain/. */
 export function docsChecks(repo: string, plugin: DocsPlugin): DocsCheck[] {
   const reader: ContractReader = plugin.contractReader ?? (() => ({ line: 1, message: UNRECOGNIZED_CONTRACT }))
   const commands = new Set(Object.keys(kitConfig(repo).standard?.generatedCommands ?? {}))
-  return [frontmatterCheck, linksCheck, decisionsCheck, generatedBlocksCheck(plugin.generated.source, commands),
+  return [frontmatterCheck, linksCheck(repo), decisionsCheck, generatedBlocksCheck(plugin.generated.source, commands),
     freshnessCheck(reader), diagramsCheck(reader)]
 }
 
