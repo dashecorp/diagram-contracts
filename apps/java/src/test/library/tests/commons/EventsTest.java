@@ -258,7 +258,7 @@ final class EventsTest {
         Assertions.assertEquals(9007199254740991L, Events.MAX_SAFE_INTEGER);
     }
 
-    // Doc: docs/architecture/events.md#envelope-rules: An event is a fact: its payload cannot be changed after the event is made, and an attempt to change it fails (D123); docs/architecture/faces.md#java-names: the payload map is unmodifiable.
+    // Doc: docs/architecture/events.md#envelope-rules: An event is a fact: its payload cannot be changed after the event is made, and an attempt to change it fails (D123), however the event was built; docs/architecture/faces.md#java-names: every DomainEvent holds its own unmodifiable copy of the payload map.
     @Test
     @DisplayName("an event's payload cannot be changed after the event is made")
     void anEventsPayloadCannotBeChangedAfterTheEventIsMade() {
@@ -273,6 +273,18 @@ final class EventsTest {
         Assertions.assertThrows(UnsupportedOperationException.class, () -> made.payload().clear());
 
         Assertions.assertEquals(Map.of("bookId", "book-1"), made.payload());
+
+        // The same holds for an event built directly, as an outbox does when it reads a row back: its own copy,
+        // which a later change to the given map does not reach, and which refuses a change.
+        Map<String, Object> source = new HashMap<>();
+        source.put("bookId", "book-1");
+        DomainEvent built =
+            new DomainEvent("event-2", "BookPlacedOnHold", 1, 1000L, "book-1", null, "correlation-1", source);
+        source.put("bookId", "book-2");
+        Assertions.assertEquals(Map.of("bookId", "book-1"), built.payload());
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> built.payload().put("bookId", "book-3"));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> built.payload().clear());
+        Assertions.assertEquals(Map.of("bookId", "book-1"), built.payload());
     }
 
     private static Result<String, ValidationError> bookIdField(String text) {

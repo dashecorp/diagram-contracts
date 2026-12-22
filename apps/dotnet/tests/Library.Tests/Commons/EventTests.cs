@@ -150,6 +150,22 @@ public sealed class EventTests
 
         Assert.AreEqual(1, made.Payload.Count);
         Assert.AreEqual("book-1", made.Payload["bookId"]);
+
+        // The same holds for an event built directly, as an outbox does when it reads a row back, and for a copy.
+        Dictionary<string, object?> given = new Dictionary<string, object?> { ["bookId"] = "book-1" };
+        DomainEvent built = EventWith(given);
+        given["bookId"] = "book-2";
+        Assert.AreEqual("book-1", built.Payload["bookId"]);
+        IDictionary<string, object?> builtWritable = (IDictionary<string, object?>)built.Payload;
+        Assert.ThrowsExactly<NotSupportedException>(() => { builtWritable["bookId"] = "book-3"; });
+
+        Dictionary<string, object?> replacement = new Dictionary<string, object?> { ["bookId"] = "book-4" };
+        DomainEvent copied = built with { Payload = replacement };
+        replacement["bookId"] = "book-5";
+        Assert.AreEqual("book-4", copied.Payload["bookId"]);
+        IDictionary<string, object?> copiedWritable = (IDictionary<string, object?>)copied.Payload;
+        Assert.ThrowsExactly<NotSupportedException>(() => { copiedWritable.Clear(); });
+        Assert.AreEqual("book-1", built.Payload["bookId"]);
     }
 
     private static void AssertNewEventRefuses(string field, object? value)

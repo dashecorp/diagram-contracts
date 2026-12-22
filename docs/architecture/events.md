@@ -86,8 +86,9 @@ These rules hold in every app: the same event has the same envelope in Node and 
   afterwards does not change the event. This is what keeps the events stored by every app identical. The C# and Java
   apps enforce it; Node does not yet (#387).
 - An event is a fact: its payload cannot be changed after the event is made, and an attempt to change it fails
-  (D123). The C# and Java apps refuse the change when it is tried; Node marks the payload read-only for its compiler
-  only (#387).
+  (D123). In the C# and Java apps every event holds its own read-only copy of its payload, however the event was
+  built (made, read back from an outbox, or handed to a handler), so the change is refused when it is tried; Node
+  marks the payload read-only for its compiler only (#387).
 - A handler's id is its receipt key: a receipt is recorded per `(eventId, handlerId)` in the handler's own
   module (see [Event delivery](../runtime.md#event-delivery)).
 

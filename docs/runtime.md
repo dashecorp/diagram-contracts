@@ -124,9 +124,8 @@ order, with the members of each object type; it is generated from the face and i
 - **Payload values.** A payload value is text, a whole number within plus or minus 2^53 - 1, or null. Making an event
   or publishing one with any other value is refused, and the event keeps its own copy of the payload it was made
   from, so a later change to the caller's map does not reach it ([envelope rules](architecture/events.md#envelope-rules)).
-  C# enforces this and the Java app must; Node does not yet (#387), and only its reading side is asserted here: a
-  payload field that is a fraction is malformed when read. The payload of a made event cannot be changed either
-  (D123): C# and Java refuse the change when it is tried, Node only marks it read-only for its compiler (#387). <!-- verified-by: apps/node/test/commons/event.test.ts > nullableIntegerField accepts null and safe integers, rejects anything else -->
+  C# and Java enforce this; Node does not yet (#387), and only its reading side is asserted here: a
+  payload field that is a fraction is malformed when read. <!-- verified-by: apps/node/test/commons/event.test.ts > nullableIntegerField accepts null and safe integers, rejects anything else -->
 - **Reading event fields.** `eventField` reads a payload field that must be text and runs the given parser on that
   text. A field that is missing, is not text, or is text the parser refuses is a `MalformedEvent` that names the
   field; it is never read as empty or skipped. <!-- verified-by: apps/node/test/commons/event.test.ts > eventField returns the parsed value of a good field --> <!-- verified-by: apps/node/test/commons/event.test.ts > eventField throws MalformedEvent naming a missing field --> <!-- verified-by: apps/node/test/commons/event.test.ts > eventField throws MalformedEvent naming a non-string field --> <!-- verified-by: apps/node/test/commons/event.test.ts > eventField throws MalformedEvent naming a field whose parse fails -->

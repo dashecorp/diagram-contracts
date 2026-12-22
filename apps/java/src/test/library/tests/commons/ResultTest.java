@@ -107,10 +107,12 @@ final class ResultTest {
         }
         // Named, because each platform's own trim gets at least one of them wrong.
         for (int kept : new int[] {0x001C, 0x001F, 0x180E, 0x200B, 0x2060, 0xFEFF}) {
-            Assertions.assertFalse(whitespace.contains(kept));
+            String text = (char) kept + "book-1" + (char) kept;
+            Assertions.assertEquals(text, Results.trimmedNonEmpty("bookId", text).value(), "U+" + Integer.toHexString(kept));
         }
         for (int trimmed : new int[] {0x0085, 0x00A0, 0x2007, 0x202F}) {
-            Assertions.assertTrue(whitespace.contains(trimmed));
+            String text = (char) trimmed + "book-1" + (char) trimmed;
+            Assertions.assertEquals("book-1", Results.trimmedNonEmpty("bookId", text).value(), "U+" + Integer.toHexString(trimmed));
         }
 
         String noBreakSpace = String.valueOf((char) 0x00A0);

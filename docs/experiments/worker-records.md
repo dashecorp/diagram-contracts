@@ -114,7 +114,7 @@ The P10 row was added on 2026-12-22 and is updated by hand after each Java job.
 | P2 (J02 to J06) | 30 (16) | 1,224 (and 6 plans) | 20.16 | 0.67 | 4,902 (J06 only) | 25 | 0.51 | 44 |
 | P9 (the C# port) | 13 (7) | 333 | 5.61 | 0.43 | 5,367 | 20 | 0.37 | 6 |
 | J07 (J07-3, J07-4) | 2 (0) | 72 | 1.18 | 0.59 | 552 | 0 | 0 | 6 |
-| P10 (the Java app, so far P10-1a and P10-1b) | 5 (3) | 53 | 0.72 | 0.14 | 832 | 2 | 0.24 | 0 (one empty file deleted) |
+| P10 (the Java app, so far P10-1a, P10-1b and the rules fixes) | 5 (3) | 53 | 0.72 | 0.14 | 832 | 2 | 0.24 | 0 (one empty file deleted) |
 
 **Baseline.** No like-for-like baseline exists yet. The nearest is J07-2 against J07-4: the Node flow
 recorder (J07-2) was written by an Opus agent and needed eight fresh review rounds, most of them on

@@ -57,12 +57,14 @@ public sealed class ResultTests
         // Named, because each platform's own trim gets at least one of them wrong.
         foreach (int kept in new int[] { 0x001C, 0x001F, 0x180E, 0x200B, 0x2060, 0xFEFF })
         {
-            Assert.IsFalse(whitespace.Contains(kept));
+            string text = (char)kept + "book-1" + (char)kept;
+            Assert.AreEqual(text, Results.TrimmedNonEmpty("bookId", text).Value, $"U+{kept:X4} stays");
         }
 
         foreach (int trimmed in new int[] { 0x0085, 0x00A0, 0x2007, 0x202F })
         {
-            Assert.IsTrue(whitespace.Contains(trimmed));
+            string text = (char)trimmed + "book-1" + (char)trimmed;
+            Assert.AreEqual("book-1", Results.TrimmedNonEmpty("bookId", text).Value, $"U+{trimmed:X4} is trimmed");
         }
 
         Result<string, ValidationError> inside = Results.TrimmedNonEmpty("title", "\u00A0 The\u00A0Hobbit \u0085");

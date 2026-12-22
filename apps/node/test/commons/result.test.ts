@@ -37,8 +37,14 @@ test("trimmedNonEmpty removes exactly the characters of Unicode's White_Space se
     assert.equal(alone.ok, !isWhitespace, `a text of only U+${unit.toString(16)}`)
   }
   // Named, because each platform's own trim gets at least one of them wrong.
-  for (const kept of [0x001c, 0x001f, 0x180e, 0x200b, 0x2060, 0xfeff]) assert.equal(whitespace.has(kept), false)
-  for (const trimmed of [0x0085, 0x00a0, 0x2007, 0x202f]) assert.ok(whitespace.has(trimmed))
+  for (const kept of [0x001c, 0x001f, 0x180e, 0x200b, 0x2060, 0xfeff]) {
+    const text = String.fromCharCode(kept) + 'book-1' + String.fromCharCode(kept)
+    assert.deepEqual(trimmedNonEmpty('bookId', text), { ok: true, value: text }, `U+${kept.toString(16)} stays`)
+  }
+  for (const trimmed of [0x0085, 0x00a0, 0x2007, 0x202f]) {
+    const text = String.fromCharCode(trimmed) + 'book-1' + String.fromCharCode(trimmed)
+    assert.deepEqual(trimmedNonEmpty('bookId', text), { ok: true, value: 'book-1' }, `U+${trimmed.toString(16)} is trimmed`)
+  }
 
   const inside = trimmedNonEmpty('title', '\u00a0 The\u00a0Hobbit \u0085')
   assert.ok(inside.ok)
