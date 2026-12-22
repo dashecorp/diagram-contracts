@@ -30,7 +30,10 @@ src/main/library.commons/library/commons/Dispatcher.java
 src/main/library.commons/library/commons/DomainEvent.java
 src/main/library.commons/library/commons/DuplicateReceiptError.java
 src/main/library.commons/library/commons/Events.java
+src/main/library.commons/library/commons/FlowMessage.java
+src/main/library.commons/library/commons/FlowRecorder.java
 src/main/library.commons/library/commons/HandlerRegistration.java
+src/main/library.commons/library/commons/JsonText.java
 src/main/library.commons/library/commons/LibraryBranchId.java
 src/main/library.commons/library/commons/MalformedEvent.java
 src/main/library.commons/library/commons/Manifest.java
@@ -145,6 +148,8 @@ src/main/library.lending/library/lending/patronprofile/web/JsonString.java
 src/main/library.lending/library/lending/patronprofile/web/JsonValue.java
 src/main/library.lending/module-info.java
 src/main/library.main/library/main/Drain.java
+src/main/library.main/library/main/FlowLog.java
+src/main/library.main/library/main/FlowLogRecorder.java
 src/main/library.main/library/main/HttpExchangeAdapter.java
 src/main/library.main/library/main/HttpRequest.java
 src/main/library.main/library/main/HttpResponse.java
