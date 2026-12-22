@@ -14,7 +14,8 @@ import library.lending.patron.PatronId;
 
 // events.md, Handlers and their ids: book.on-placed-on-hold reads exactly bookId, patronId, libraryBranchId and till.
 // event-storming.md, Process: placing a book on hold (copy state table): a hold on another patron's copy
-// is unchanged and publishes one duplicate-hold event; handlers open no transaction and record no receipt (runtime.md).
+// is unchanged and publishes one duplicate-hold event; the dispatcher opens the transaction and records
+// the receipt (docs/runtime.md "Event delivery").
 public final class BookPlacedOnHoldHandler {
 
     private final BookStore store;
@@ -33,6 +34,7 @@ public final class BookPlacedOnHoldHandler {
     public void handle(DomainEvent event) {
         BookId bookId = Events.eventField(event, "bookId", BookId::of);
         PatronId patronId = Events.eventField(event, "patronId", PatronId::of);
+        // events.md, Handlers and their ids: libraryBranchId is read only to refuse an event without it.
         Events.eventField(event, "libraryBranchId", LibraryBranchId::of);
         Long till = Events.nullableIntegerField(event, "till");
         Optional<BookCopy> found = store.findBy(bookId);

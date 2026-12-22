@@ -4,13 +4,13 @@ import java.util.Map;
 import java.util.Optional;
 import library.catalogue.BookId;
 import library.catalogue.BookType;
+import library.commons.AggregateRootIsStale;
 import library.commons.LibraryBranchId;
 import library.commons.OwnerSql;
 import library.commons.Results;
 import library.commons.SqlResult;
 import library.lending.book.BookState;
 import library.lending.book.application.BookStore;
-import library.lending.book.application.StaleBookCopyException;
 import library.lending.book.domain.BookCopy;
 import library.lending.patron.PatronId;
 
@@ -66,7 +66,7 @@ public final class SqlBookStore implements BookStore {
     }
 
     // docs/runtime.md "Concurrency: two different tests": an update names the version it read and stores
-    // that version plus one; a save with an old version changes no row and is rejected as stale.
+    // that version plus one; a save with an old version changes no row and throws the shared stale error.
     @Override
     public void save(BookCopy copy) {
         long nextVersion = copy.version() + VERSION_STEP;
@@ -82,7 +82,7 @@ public final class SqlBookStore implements BookStore {
                 copy.bookId().value(),
                 copy.version());
         if (result.changes() == 0) {
-            throw new StaleBookCopyException(copy.bookId().value());
+            throw new AggregateRootIsStale("Book", copy.bookId().value());
         }
     }
 
