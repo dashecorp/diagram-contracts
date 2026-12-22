@@ -158,6 +158,33 @@ final class SqlCapabilityTest {
             Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM nowhere"));
             Assertions.assertThrows(
                 SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM sqlite_master"));
+            // A table on no list is refused in every table position, not only right after FROM. SQLite's own schema
+            // tables exist in every database, so the database would run most of these statements if they reached it.
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book, sqlite_master"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book JOIN sqlite_master"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book JOIN catalogue_book_instance, sqlite_schema"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book WHERE 1 IN sqlite_master"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book offset, sqlite_master"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book window, sqlite_master"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book WHERE EXISTS (SELECT 1 FROM sqlite_sequence)"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("INSERT INTO catalogue_book SELECT * FROM sqlite_master"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book, pragma_table_list"));
         }
     }
 
@@ -237,6 +264,51 @@ final class SqlCapabilityTest {
 
             Assertions.assertEquals(
                 List.of(Map.of("total", 0L)), sql.run("SELECT COUNT(*) AS total FROM catalogue_book").rows());
+        }
+    }
+
+    // Doc: the capability refuses the word ROLLBACK: a statement such as INSERT OR ROLLBACK would end the caller's
+    // transaction, and what the caller wrote after it would stay. Refused, the statement does not run, and the
+    // transaction around it commits what it wrote before and after.
+    @Test
+    @DisplayName("the capability refuses ROLLBACK in a statement")
+    void theCapabilityRefusesRollbackInAStatement() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+            OutboxStore outbox = database.ports().outbox();
+            outbox.append(StoreSamples.entry("event-1"));
+
+            database.ports().transaction().run(() -> {
+                outbox.append(StoreSamples.entry("event-2"));
+                Assertions.assertThrows(
+                    SqlCapabilityError.class,
+                    () -> sql.run("INSERT OR ROLLBACK INTO catalogue_outbox SELECT * FROM catalogue_outbox"));
+                Assertions.assertThrows(
+                    SqlCapabilityError.class,
+                    () -> sql.run("insert or rollback into catalogue_outbox select * from catalogue_outbox"));
+                outbox.append(StoreSamples.entry("event-3"));
+            });
+
+            Assertions.assertEquals(List.of("event-1", "event-2", "event-3"), StoreSamples.ids(outbox.due(0L)));
+        }
+    }
+
+    // Doc: the capability refuses a read of the connection's counters, which count other owners' writes too.
+    @Test
+    @DisplayName("the capability refuses the connection's counters")
+    void theCapabilityRefusesTheConnectionsCounters() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+            database.ports().outbox().append(StoreSamples.entry("event-1"));
+
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT changes() AS counted FROM catalogue_outbox"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT total_changes() AS counted FROM catalogue_outbox"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT last_insert_rowid() AS counted FROM catalogue_outbox"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT CHANGES () AS counted FROM catalogue_outbox"));
         }
     }
 

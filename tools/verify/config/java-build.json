@@ -110,7 +110,7 @@
     },
     {
       "path": "src/test/library/tests/stores/SqlCapabilityTest.java",
-      "sha256": "631bbc40590b1bf04647381c85fd0aa6a88c68e1b3cef346fff9270837ac45cb"
+      "sha256": "ea5c1fa2df60a02a2d7eb8630e8a0613c2cb31d9f58e924ac08988b8ccd3a4e5"
     },
     {
       "path": "src/test/library/tests/stores/StoreOutboxTest.java",
@@ -126,7 +126,7 @@
     },
     {
       "path": "src/test/library/tests/stores/StoreTransactionTest.java",
-      "sha256": "34475f10367e213fd86dfde4c87aa0f9ad90e548bd80059a4c948740fae11cd7"
+      "sha256": "9c8af78f400375862dca89eb3689b49d367f04b83def319b183eb1009dad9923"
     }
   ],
   "jdkModules": [
