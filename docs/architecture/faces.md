@@ -200,10 +200,10 @@ a result is `Result<T, E>`.
 
 | Neutral row | Java |
 |---|---|
-| Create the app | `LibraryMain.create(new LibraryDependencies(catalogueDatabase, lendingDatabase, clock, ids, flowLogDirectory))`; the two locations are text (`":memory:"` for an in-memory database), `flowLogDirectory` is text or null; the result is a `LibraryApp` (`AutoCloseable`) |
+| Create the app | `LibraryMain.create(new LibraryDependencies(catalogueDatabase, lendingDatabase, clock, ids, flowLogDirectory))`; the two locations are text (`":memory:"` for an in-memory database), `flowLogDirectory` is text or null; the result is a `LibraryApp` (`AutoCloseable`); a location other than `":memory:"` is refused until the file database is built |
 | The catalogue and lending faces | `LibraryApp.catalogue()`, `LibraryApp.lending()` |
 | Drain | `LibraryApp.drain()`; `Drain.untilSettled(IntSupplier pass, List<OutboxStore> outboxes, int maxPasses)` is the loop it uses |
 | Record a flow | `LibraryApp.recordFlow(flow)` |
-| HTTP | `LibraryApp.http(new HttpRequest(method, path, body))` returning `HttpResponse(status, body)`; `LibraryApp.httpHandler()` adapts it to the JDK's `com.sun.net.httpserver.HttpHandler` for a listener |
+| HTTP | `LibraryApp.http(new HttpRequest(method, path, body))` returning `HttpResponse(status, body)`; `path` is the request's path as sent, not decoded; `LibraryApp.httpHandler()` adapts it to the JDK's `com.sun.net.httpserver.HttpHandler` for a listener, which is where the body's size limit of [the HTTP route](flows/place-on-hold.md#the-http-route) is kept |
 | Flow log text (test seam) | `LibraryApp.flowLogText(flow)` |
 | Close | `LibraryApp.close()` |

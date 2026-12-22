@@ -90,5 +90,7 @@ text) and optionally `numberOfDays`. The answers are the same in both apps; the 
   the book.
 - A path that is not this route answers 404, and another method on the route answers 405 (S23 in the
   [Java reference](../../java-reference/README.md)). The text of those two reasons is not part of the contract.
+- A listener reads at most 65,536 bytes of a request body. A larger body is answered 413 with
+  `{"reason":"request body too large"}` and does not reach the route.
 - The [flow recording](../../verification/flow-recordings.md) of this page checks the message sequence; the answers in
   the table are checked through the route itself, without a socket.

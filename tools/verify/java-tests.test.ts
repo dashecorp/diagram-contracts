@@ -48,7 +48,7 @@ test('ADR 0009: only the last summary counts, it must be whole, and nothing may 
 
 test('ADR 0009: the Java count comes from expected-tests.json and must be a positive integer (D29)', () => {
   const pinned = readFileSync(path.join(import.meta.dirname, 'expected-tests.json'), 'utf8')
-  assert.equal(expectedJavaTests(pinned), 209)
+  assert.equal(expectedJavaTests(pinned), 223)
   for (const java of ['null', '0', '1.5', '"2"', '-1']) {
     assert.throws(() => expectedJavaTests(`{"dotnet": 239, "java": ${java}}`), /no Java test count/)
   }
