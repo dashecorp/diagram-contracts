@@ -88,7 +88,11 @@ mismatch.
 - *Classes:* no type name in both `out/main` and `out/test`, and no main class outside the app's own package roots.
 - *SQL, files, events:* SQL only through the owning module's capability, the driver only in commons (as
   `CS-sql-placement`); files only in the composition root's flow-log writer (D50), tests read only; events and SQL in
-  shapes the extractor can read, so indirection cannot hide an edge (G3, G4).
+  shapes the extractor can read, so indirection cannot hide an edge (G3, G4). For SQL that shape is one plain string
+  literal for each statement, with the table's name written in it: at a call of the capability, or in a module's
+  database factory for its schema and for the statements of its stores. No statement is built from parts, and commons
+  holds no statement that names a table: a store gets its statements from the factory of the module that owns the
+  table (#405).
 - *Threads:* none in app code: no parallel streams, async `CompletableFuture`, `Timer`, shutdown hooks, `Cleaner` or
   `finalize`. One grant, as in `tools/verify/config/dotnet-build.json`: the composition root may name
   the exact `HttpServer` types for the HTTP host's listener. `Thread`, `Executors` and `setExecutor` are refused
