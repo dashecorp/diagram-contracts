@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "c3811cb113c7926177b167bcb9c67f90799197240d05b5825e7767d98ae6a098"
+      "sha256": "1aa763b12f68cdd26805a3779a754c15c71afd30a32d27bae6f4d3d414105213"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
@@ -58,7 +58,7 @@
     },
     {
       "path": "src/test/library/tests/commons/ResultTest.java",
-      "sha256": "7cf25f9fe6b7ae46bff55d203cde0321b2d1e58aeda8c78bc8f641b40a8c1774"
+      "sha256": "55fb1730f8d69138e2d57b5fb355c59dbe3008e5a0f9d2ab22863dd08f2074e3"
     },
     {
       "path": "src/test/library/tests/commons/SilentReceipts.java",

@@ -98,4 +98,22 @@ final class ResultTest {
         Assertions.assertFalse(result.isOk());
         Assertions.assertEquals("title", result.error().field());
     }
+
+    // Doc: docs/architecture/faces.md#module-faces: results that hold the same values compare by their contents.
+    @Test
+    @DisplayName("results with the same contents are equal, and an ok result differs from a failed one")
+    void resultsCompareByTheirContents() {
+        Result<String, ValidationError> first = Result.ok("book-1");
+        Result<String, ValidationError> second = Result.ok("book-1");
+        Result<String, ValidationError> other = Result.ok("book-2");
+        Result<String, ValidationError> failed = Result.err(new ValidationError("bookId", "rejected"));
+        Result<String, ValidationError> failedAgain = Result.err(new ValidationError("bookId", "rejected"));
+
+        Assertions.assertEquals(first, second);
+        Assertions.assertEquals(first.hashCode(), second.hashCode());
+        Assertions.assertNotEquals(first, other);
+        Assertions.assertEquals(failed, failedAgain);
+        Assertions.assertEquals(failed.hashCode(), failedAgain.hashCode());
+        Assertions.assertNotEquals(first, failed);
+    }
 }
