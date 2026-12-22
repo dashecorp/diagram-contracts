@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "5eaa31ac8f1fc0d5da181f7688f369760ea7592e2b717e78fa0596fd928f7960"
+      "sha256": "358c41a0a70bc15bd4785568ab63c061d267ed63a3d631ce15c93743e72647df"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
@@ -20,7 +20,7 @@
     },
     {
       "path": "src/main/library.lending/module-info.java",
-      "sha256": "883c1a84a144624b68697bb4bfc1ab6d1c44861a248278f922dddb01a141e22c"
+      "sha256": "5585d3b04195e074198bcc00e7c1ad32a09b7abbc23f93635f3da27b98701909"
     },
     {
       "path": "src/main/library.main/module-info.java",
@@ -139,6 +139,22 @@
     {
       "path": "src/test/library/tests/dispatcher/MemoryTransaction.java",
       "sha256": "dca0cdad6257bde1a91069442518fdb96b9d1298845864687709c557415de152"
+    },
+    {
+      "path": "src/test/library/tests/stores/LendingStoreDispatchTest.java",
+      "sha256": "247b647d6be4b0e8b7cfe26dd1dc0492c63566541742da478d332b9ff7add17c"
+    },
+    {
+      "path": "src/test/library/tests/stores/LendingStorePortsTest.java",
+      "sha256": "9222920f9e8ec874d57a672378486c96a2f4c47e07db72a9b246c7116a969576"
+    },
+    {
+      "path": "src/test/library/tests/stores/LendingStoreReceiptsTest.java",
+      "sha256": "df43431e5c6ec7da2c93877630660c65029d807cd94430b7aaf5f8bbb754eba5"
+    },
+    {
+      "path": "src/test/library/tests/stores/LendingStoreSamples.java",
+      "sha256": "afe64016b400470755247f4100db0b930e3a5e168c249f4e8666b74d817c0ecc"
     },
     {
       "path": "src/test/library/tests/stores/SqlCapabilityTest.java",

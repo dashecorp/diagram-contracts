@@ -44,6 +44,7 @@ src/main/library.commons/library/commons/OwnerSql.java
 src/main/library.commons/library/commons/Publisher.java
 src/main/library.commons/library/commons/PublisherError.java
 src/main/library.commons/library/commons/PublisherIdentity.java
+src/main/library.commons/library/commons/ReceiptStatements.java
 src/main/library.commons/library/commons/ReceiptStore.java
 src/main/library.commons/library/commons/RefusingReceiptStore.java
 src/main/library.commons/library/commons/RegisteredHandler.java
@@ -54,10 +55,12 @@ src/main/library.commons/library/commons/SqlResult.java
 src/main/library.commons/library/commons/SqlStatement.java
 src/main/library.commons/library/commons/SqliteDatabase.java
 src/main/library.commons/library/commons/SqliteOutboxStore.java
+src/main/library.commons/library/commons/SqliteReceiptStore.java
 src/main/library.commons/library/commons/SqliteTransaction.java
 src/main/library.commons/library/commons/Transaction.java
 src/main/library.commons/library/commons/ValidationError.java
 src/main/library.commons/library/commons/WiringError.java
 src/main/library.commons/module-info.java
+src/main/library.lending/library/lending/LendingDatabase.java
 src/main/library.lending/module-info.java
 src/main/library.main/module-info.java
