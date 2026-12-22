@@ -107,6 +107,26 @@
     {
       "path": "src/test/library/tests/dispatcher/MemoryTransaction.java",
       "sha256": "dca0cdad6257bde1a91069442518fdb96b9d1298845864687709c557415de152"
+    },
+    {
+      "path": "src/test/library/tests/stores/SqlCapabilityTest.java",
+      "sha256": "3600a5a86d54f5613bc44d426d9e0bbe97cce0107b193b62c23f9ec999b369d6"
+    },
+    {
+      "path": "src/test/library/tests/stores/StoreOutboxTest.java",
+      "sha256": "139a2726f258653641094a33acf45a973fffeaada77b1e713013bd5252378067"
+    },
+    {
+      "path": "src/test/library/tests/stores/StorePortsTest.java",
+      "sha256": "7798fa1280bc336ab4a1fb7dc5daece98ad6a789c3076270bbc2799733fa79fe"
+    },
+    {
+      "path": "src/test/library/tests/stores/StoreSamples.java",
+      "sha256": "3a6fc70f9c5bcde0fdde47b1466d8265b23f0d031c60621b4f813e6933fd50a8"
+    },
+    {
+      "path": "src/test/library/tests/stores/StoreTransactionTest.java",
+      "sha256": "9c8af78f400375862dca89eb3689b49d367f04b83def319b183eb1009dad9923"
     }
   ],
   "jdkModules": [

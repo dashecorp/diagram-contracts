@@ -1,0 +1,186 @@
+package library.tests.stores;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import library.catalogue.CatalogueDatabase;
+import library.commons.OutboxStore;
+import library.commons.OwnerSql;
+import library.commons.SqlCapabilityError;
+import library.commons.SqlResult;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+// The SQL capability, reached through the test seam on the catalogue's database (docs/architecture/faces.md#catalogue,
+// D124). Every test cites the rule it enforces, in docs/architecture/faces.md#commons ("The SQL capability") unless it
+// names another page. The catalogue owns catalogue_book, catalogue_book_instance and catalogue_outbox
+// (docs/architecture/data.md); the statements name no column, because the columns are the Java app's own. A row is
+// put in the outbox through the outbox store, so a statement has something to count.
+final class SqlCapabilityTest {
+
+    // Doc: the capability runs one statement on the owner's own tables and gives the rows and the number of rows
+    // changed; docs/architecture/faces.md#java-names: OwnerSql.run gives SqlResult(rows, changes), a whole number in a
+    // row is a Long, and changes is a long.
+    @Test
+    @DisplayName("the capability runs a statement on the catalogue's own tables and gives rows and changes")
+    void theCapabilityRunsAStatementOnTheCataloguesOwnTablesAndGivesRowsAndChanges() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+            OutboxStore outbox = database.ports().outbox();
+
+            SqlResult books = sql.run("SELECT COUNT(*) AS total FROM catalogue_book");
+            Assertions.assertEquals(List.of(Map.of("total", 0L)), books.rows());
+            Assertions.assertEquals(0L, books.changes());
+            Assertions.assertEquals(
+                List.of(Map.of("total", 0L)), sql.run("SELECT COUNT(*) AS total FROM catalogue_book_instance").rows());
+
+            outbox.append(StoreSamples.entry("event-1"));
+            outbox.append(StoreSamples.entry("event-2"));
+            Assertions.assertEquals(
+                List.of(Map.of("total", 2L)), sql.run("SELECT COUNT(*) AS total FROM catalogue_outbox").rows());
+
+            Assertions.assertEquals(
+                List.of(Map.of("total", 0L)),
+                sql.run("SELECT COUNT(*) AS total FROM catalogue_book JOIN catalogue_book_instance").rows());
+            Assertions.assertEquals(
+                List.of(Map.of("total", 0L)),
+                sql.run("SELECT COUNT(*) AS total FROM catalogue_outbox WHERE EXISTS (SELECT 1 FROM catalogue_book)")
+                    .rows());
+
+            SqlResult deleted = sql.run("DELETE FROM catalogue_outbox");
+            Assertions.assertEquals(List.of(), deleted.rows());
+            Assertions.assertEquals(2L, deleted.changes());
+            Assertions.assertEquals(List.of(), StoreSamples.ids(outbox.due(0L)));
+        }
+    }
+
+    // Doc: the values are bound to the statement and never written into its text;
+    // docs/architecture/faces.md#java-names: each ? takes the next value, and a value is text, a Long or null.
+    @Test
+    @DisplayName("values are bound, not spliced into the statement text")
+    void valuesAreBoundNotSplicedIntoTheStatementText() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+            database.ports().outbox().append(StoreSamples.entry("event-1"));
+            String hostile = "x' OR 1=1; DELETE FROM catalogue_outbox -- what?";
+
+            SqlResult echoed =
+                sql.run("SELECT ? AS echoed, ? AS number, ? AS nothing FROM catalogue_outbox", hostile, 42L, null);
+
+            Map<String, Object> expected = new HashMap<>();
+            expected.put("echoed", hostile);
+            expected.put("number", 42L);
+            expected.put("nothing", null);
+            Assertions.assertEquals(List.of(expected), echoed.rows());
+            Assertions.assertEquals(
+                List.of(Map.of("total", 1L)), sql.run("SELECT COUNT(*) AS total FROM catalogue_outbox").rows());
+        }
+    }
+
+    // Doc: the capability refuses a statement that names another owner's table, wherever the statement names it
+    // (docs/architecture/data.md: patrons, patron_holds, books, lending_outbox and lending_receipts are lending's).
+    // SQLite reads a single-quoted text in a table position as the table itself, so that form names the table too.
+    @Test
+    @DisplayName("the capability refuses another owner's table")
+    void theCapabilityRefusesAnotherOwnersTable() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM patrons"));
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("DELETE FROM books"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book, lending_outbox"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book JOIN patron_holds"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book WHERE EXISTS (SELECT 1 FROM patrons)"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("INSERT INTO lending_receipts SELECT * FROM catalogue_outbox"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM 'patrons'"));
+        }
+    }
+
+    // Doc: the capability refuses a statement that names a table the data page does not list; SQLite's own schema
+    // table is not on that page.
+    @Test
+    @DisplayName("the capability refuses a table the data page does not list")
+    void theCapabilityRefusesATableTheDataPageDoesNotList() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM nowhere"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM sqlite_master"));
+        }
+    }
+
+    // Doc: the capability refuses ATTACH, whether the file is written in the text or bound as a value.
+    @Test
+    @DisplayName("the capability refuses ATTACH")
+    void theCapabilityRefusesAttach() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("ATTACH DATABASE ':memory:' AS other"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("ATTACH DATABASE ? AS other", ":memory:"));
+        }
+    }
+
+    // Doc: the capability refuses PRAGMA.
+    @Test
+    @DisplayName("the capability refuses PRAGMA")
+    void theCapabilityRefusesPragma() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("PRAGMA user_version"));
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("PRAGMA table_info(catalogue_book)"));
+        }
+    }
+
+    // Doc: the capability refuses a quoted identifier. SQLite reads double quotes, backticks and square brackets as
+    // identifier quotes, so each would name a table the capability could not check.
+    @Test
+    @DisplayName("the capability refuses a quoted identifier")
+    void theCapabilityRefusesAQuotedIdentifier() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM \"catalogue_book\""));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM `catalogue_book`"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM [catalogue_book]"));
+        }
+    }
+
+    // Doc: the capability refuses two statements in one text, and a refused statement does not run: the row the
+    // first statement would delete is still there.
+    @Test
+    @DisplayName("the capability refuses two statements")
+    void theCapabilityRefusesTwoStatements() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+            OutboxStore outbox = database.ports().outbox();
+            outbox.append(StoreSamples.entry("event-1"));
+
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("DELETE FROM catalogue_outbox; DELETE FROM catalogue_book"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT 1 AS one FROM catalogue_book; SELECT 2 AS two FROM catalogue_book"));
+
+            Assertions.assertEquals(List.of("event-1"), StoreSamples.ids(outbox.due(0L)));
+        }
+    }
+}
