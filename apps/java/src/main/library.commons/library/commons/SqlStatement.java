@@ -8,6 +8,12 @@ import java.util.Set;
 // SQLite sees it. Anything the analyser cannot read with certainty is refused.
 final class SqlStatement {
 
+    private static final String ROLLBACK = "ROLLBACK";
+    private static final String CHANGES = "changes";
+    private static final String TOTAL_CHANGES = "total_changes";
+    private static final String LAST_INSERT_ROWID = "last_insert_rowid";
+    private static final char SEMICOLON = ';';
+
     private final int placeholders;
 
     private SqlStatement(int placeholders) {
@@ -23,21 +29,11 @@ final class SqlStatement {
             throw new SqlCapabilityError("statement is required");
         }
         List<Token> tokens = tokenise(text);
-        int semicolon = -1;
-        for (int index = 0; index < tokens.size(); index++) {
-            if (isSymbol(tokens.get(index), ";")) {
-                if (semicolon >= 0 || index != tokens.size() - 1) {
-                    throw new SqlCapabilityError("two statements in one text are refused");
-                }
-                semicolon = index;
-            }
-        }
-        if (semicolon >= 0) {
-            tokens.remove(semicolon);
-        }
         if (tokens.isEmpty()) {
             throw new SqlCapabilityError("empty statement is refused");
         }
+        validateNoRollback(tokens);
+        validateNoConnectionCounters(tokens);
         validateKind(tokens.get(0));
         validateTableNames(tokens, ownedTables);
         int placeholders = countPlaceholders(tokens);
@@ -57,6 +53,39 @@ final class SqlStatement {
             return;
         }
         throw new SqlCapabilityError("statement kind is refused: " + word);
+    }
+
+    // faces.md, The SQL capability: the word ROLLBACK is refused wherever it stands, in any
+    // case of its letters, before the database sees the statement.
+    private static void validateNoRollback(List<Token> tokens) {
+        for (Token token : tokens) {
+            if (token.kind() == Kind.WORD && sameWord(token.text(), ROLLBACK)) {
+                throw new SqlCapabilityError("the word ROLLBACK is refused");
+            }
+        }
+    }
+
+    // faces.md, The SQL capability: a read of the connection's counters counts other owners'
+    // writes too, so each counter function is refused wherever its word stands, in any case of
+    // its letters, when the next token is an opening parenthesis.
+    private static void validateNoConnectionCounters(List<Token> tokens) {
+        for (int index = 0; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.kind() != Kind.WORD || !isConnectionCounter(token.text())) {
+                continue;
+            }
+            int next = index + 1;
+            if (next < tokens.size() && isSymbol(tokens.get(next), "(")) {
+                throw new SqlCapabilityError(
+                        "the connection's counters are refused: " + token.text());
+            }
+        }
+    }
+
+    private static boolean isConnectionCounter(String word) {
+        return sameWord(word, CHANGES)
+                || sameWord(word, TOTAL_CHANGES)
+                || sameWord(word, LAST_INSERT_ROWID);
     }
 
     // faces.md, The SQL capability; data.md, the diagram: a word that names a table of the data
@@ -287,6 +316,8 @@ final class SqlStatement {
                 tokens.add(new Token(Kind.TEXT, value.toString()));
             } else if (current == '"' || current == '`' || current == '[') {
                 throw new SqlCapabilityError("quoted identifiers are refused");
+            } else if (current == SEMICOLON) {
+                throw new SqlCapabilityError("a statement holds no semicolon");
             } else if (current == '?') {
                 if (index + 1 < length && isAsciiDigit(text.charAt(index + 1))) {
                     throw new SqlCapabilityError("numbered placeholders are refused");
