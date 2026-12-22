@@ -92,7 +92,11 @@ mismatch.
   literal for each statement, with the table's name written in it: at a call of the capability, or in a module's
   database factory for its schema and for the statements of its stores. No statement is built from parts, and commons
   holds no statement that names a table: a store gets its statements from the factory of the module that owns the
-  table (#405).
+  table (#405). Only a module's database factory (`CatalogueDatabase`, `LendingDatabase`) opens the commons database
+  and asks it for a store or a capability; a component gets its capability from its module's entry point and never
+  holds the database. Lending's factory hands out one capability for each component that owns tables, with exactly
+  that component's tables of the [data page](../architecture/data.md), and none for the module's own outbox,
+  receipts and dead letters (#409). Until the Java data gate exists, this paragraph is checked by reading.
 - *Threads:* none in app code: no parallel streams, async `CompletableFuture`, `Timer`, shutdown hooks, `Cleaner` or
   `finalize`. One grant, as in `tools/verify/config/dotnet-build.json`: the composition root may name
   the exact `HttpServer` types for the HTTP host's listener. `Thread`, `Executors` and `setExecutor` are refused
