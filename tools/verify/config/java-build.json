@@ -12,11 +12,11 @@
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
-      "sha256": "bb8c3ee1e31398f5ed87b8240de56197d91e8b18ae812ea381ecaa277a583b97"
+      "sha256": "46a9b393f980dce77aa9a6f5049788a997a41265a97a660419cc06ff36050aba"
     },
     {
       "path": "src/main/library.commons/module-info.java",
-      "sha256": "176c3a56d9fba87bd8a911b4e30f816a75a02899f5d46a3f08e3b6c79bd71cf9"
+      "sha256": "b3e01ee5148570ce710a593c46117ccd90ee1181d1c4791ccf0860880289fb31"
     },
     {
       "path": "src/main/library.lending/module-info.java",

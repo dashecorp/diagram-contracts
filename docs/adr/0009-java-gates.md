@@ -38,8 +38,11 @@ the diagram lacks (as the project references do in ADR 0008); besides them, a mo
 library modules pinned for it in `tools/verify/config/java-build.json` (`java.sql`, `jdk.httpserver`,
 `org.xerial.sqlitejdbc`, D32). Lending's components are packages, each with its face in
 its root package; layers are sub-packages (`domain`, `application`, `infrastructure`, `web`). `module-info.java` is
-allow-listed: no `requires transitive` or `static`, no `opens`, qualified exports for the database factories. Plain
-`javac`, `jar` and the JUnit console, no build tool (D24).
+allow-listed: no `requires transitive` or `static`, no `opens`; an export names the module's own package and, when it
+is qualified, only modules with an edge to the exporting module. The module files use qualified exports only: with
+`-Xlint:all -Werror` and no `requires transitive`, `javac`'s `exports` lint fails the build as soon as a public
+signature in a plainly exported package names another module's type, and a qualified export is not checked that way
+(#405, tried with the pinned JDK). Plain `javac`, `jar` and the JUnit console, no build tool (D24).
 
 **No javac plugins.** The reader and every `javac` run (main and test compiles included) get `-proc:none`, an
 explicit empty `-classpath` and `--processor-path` outside the checkout, and a working directory outside the tree. A
