@@ -94,6 +94,7 @@ Updated by hand after each job. Cost is what the gateway accounted for the job's
 | P10-1b build | #402 | 8 | 0.122 | one round (8 of 15 steps): it read the rules, the tests and their doubles, wrote the one class and ran the check once; all 70 tests green on the first run | Lead read every line: none above P3 (D1: the retry delay doubles with no bound; D2: comments cite the brief's rule numbers, which this repository does not hold; D3: `create` refuses a null argument and a maximum below 1, which no doc row states and no test pins). Fresh review: REQUEST CHANGES, F1 (P2: after a dead letter the event's later handlers still ran, where the Node and C# apps stop; the docs, the tests and the brief were all silent, and the lead's read missed it), F3 (P3: the next attempt time came from the start of the pass, as the brief had said, not from the failure); eight more P3 | - |
 | P10-1b fix | #402 | 5 | 0.044 | one round (5 of 15 steps); 72 green | F1 and F3, against the lead's two new tests (the runtime page states both rules first, and the Node and C# apps get the same two tests); D2 for this class. The lead read the diff: nothing more | - |
 | P10-1 rules fix | #404 | 9 | 0.056 | one round (9 of 15 steps); 74 green on its second run of the check | Two rules the Java port found the docs silent on, each stated in the docs first and pinned by a test in every app that enforces it (#401, D122: a required text loses exactly Unicode's `White_Space` characters; #403, D123: an event's payload cannot be changed). The lead read the diff: nothing above P3 | The fact reader refused line-break characters written as Unicode escapes inside char literals; fixed in the same round |
+| P10-1 rules fix 2 | #404 | 5 | 0.032 | one round (5 of 15 steps); 74 green on its first run of the check | The fresh review's finding on the payload rule: it held only for an event made through the make-an-event face, not for one built directly, as an outbox does when it reads a row back. The docs and the lead's test were widened first; the event record now makes its own unmodifiable copy. The lead read the diff: nothing above P3 | - |
 
 **J02 totals:** 38 worker requests, USD 0.31; 2 accepted worker patches (build, fix) plus 1 reviewer commit (5 fixtures, 1 fix). Follow-ups: #9 (type-checking for G7), #10 (G5 comparison rule).
 
@@ -114,7 +115,7 @@ The P10 row was added on 2026-12-22 and is updated by hand after each Java job.
 | P2 (J02 to J06) | 30 (16) | 1,224 (and 6 plans) | 20.16 | 0.67 | 4,902 (J06 only) | 25 | 0.51 | 44 |
 | P9 (the C# port) | 13 (7) | 333 | 5.61 | 0.43 | 5,367 | 20 | 0.37 | 6 |
 | J07 (J07-3, J07-4) | 2 (0) | 72 | 1.18 | 0.59 | 552 | 0 | 0 | 6 |
-| P10 (the Java app, so far P10-1a, P10-1b and the rules fixes) | 5 (3) | 53 | 0.72 | 0.14 | 832 | 2 | 0.24 | 0 (one empty file deleted) |
+| P10 (the Java app, so far P10-1a, P10-1b and the rules fixes) | 6 (4) | 58 | 0.75 | 0.13 | 832 | 2 | 0.24 | 0 (one empty file deleted) |
 
 **Baseline.** No like-for-like baseline exists yet. The nearest is J07-2 against J07-4: the Node flow
 recorder (J07-2) was written by an Opus agent and needed eight fresh review rounds, most of them on
