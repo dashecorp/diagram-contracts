@@ -69,8 +69,10 @@ reading, the table list and the flow recorder (D106: only the small face is test
 the owner's SQL runs only through it. The capability runs one statement at a time on the owner's own tables, with the
 values bound to the statement and never written into its text, and gives the rows and the number of rows changed. It
 refuses, with a capability error, a statement that names another owner's table or a table the data page does not
-list, `ATTACH`, `PRAGMA`, a quoted identifier, two statements in one text, and any statement it cannot analyse; a
-refused statement does not run. A statement it accepts reaches the database as it was written. A failure of the
+list, `ATTACH`, `PRAGMA`, a quoted identifier, two statements in one text, the word `ROLLBACK` (a statement such as
+`INSERT OR ROLLBACK` would end the caller's transaction, and what the caller wrote after it would stay), a read of
+the connection's counters (`changes()`, `total_changes()`, `last_insert_rowid()`, which count other owners' writes
+too), and any statement it cannot analyse; a refused statement does not run. A statement it accepts reaches the database as it was written. A failure of the
 database itself, such as a broken constraint or a column that does not exist, is not a capability error.
 
 ## catalogue

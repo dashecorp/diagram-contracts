@@ -35,8 +35,10 @@ flowchart LR
 How it is enforced, in two places:
 
 1. **One factory per module** opens its database and hands each owner a capability. Owners can run
-   SQL only through a tagged template (`` sql`...` ``); the capability tokenises every statement at
-   runtime and rejects `ATTACH`, unknown tables and tables of another owner.
+   SQL only through it, as a statement's text with its values apart (a tagged template,
+   `` sql`...` ``, where the language has one); the capability tokenises every statement at
+   runtime and rejects `ATTACH`, unknown tables and tables of another owner
+   ([the SQL capability](faces.md#commons)).
 2. **G4, statically:** no import of the platform's SQLite binding outside the factories, no `.exec(` or `.prepare(`
    outside them, and every tagged template is checked against this diagram. SQL G4 cannot analyse
    fails the gate.
