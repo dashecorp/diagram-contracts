@@ -1,10 +1,12 @@
 package library.lending;
 
 import library.commons.OwnerSql;
+import library.commons.Transaction;
 import library.lending.book.BookComponent;
+import library.lending.patron.PatronComponent;
 
-// faces.md, lending and Java names: the module entry point takes the book capability from the database,
-// gives it to BookComponent, and does not seal the bus.
+// docs/runtime.md "Event delivery": the module entry point creates both components and gives
+// lending the module's transaction; it does not seal the bus.
 public final class LendingModule {
 
     private LendingModule() {
@@ -14,6 +16,14 @@ public final class LendingModule {
         OwnerSql bookSql = dependencies.database().bookSql();
         BookComponent book = BookComponent.create(
                 bookSql, dependencies.bus(), dependencies.clock(), dependencies.ids());
-        return new Lending(book);
+        OwnerSql patronSql = dependencies.database().patronSql();
+        PatronComponent patron = PatronComponent.create(
+                patronSql,
+                dependencies.bus(),
+                dependencies.clock(),
+                dependencies.ids(),
+                book);
+        Transaction transaction = dependencies.database().ports().transaction();
+        return new Lending(book, patron, transaction);
     }
 }

@@ -1,20 +1,53 @@
 package library.lending;
 
+import java.util.List;
 import java.util.Optional;
 import library.catalogue.BookId;
+import library.commons.LibraryBranchId;
+import library.commons.Result;
+import library.commons.Transaction;
 import library.lending.book.BookComponent;
 import library.lending.book.LendingBook;
 import library.lending.patron.BookForHold;
+import library.lending.patron.BookPlacedOnHold;
+import library.lending.patron.CreatePatronInput;
+import library.lending.patron.Hold;
+import library.lending.patron.PatronComponent;
+import library.lending.patron.PatronCreated;
 import library.lending.patron.PatronId;
+import library.lending.patron.PlaceOnHoldInput;
+import library.lending.patron.PlaceOnHoldRejection;
 
-// faces.md, lending: for this stage the face offers the findBook test seam and the three copy queries;
-// its commands and sheet queries belong to later stages.
+// docs/runtime.md "Event delivery": each command and the test seam run in one module transaction;
+// a query opens none.
 public final class Lending {
 
     private final BookComponent book;
+    private final PatronComponent patron;
+    private final Transaction transaction;
 
-    Lending(BookComponent book) {
+    Lending(BookComponent book, PatronComponent patron, Transaction transaction) {
         this.book = book;
+        this.patron = patron;
+        this.transaction = transaction;
+    }
+
+    public PatronCreated createPatron(CreatePatronInput input) {
+        return transaction.call(() -> patron.createPatron(input));
+    }
+
+    public Result<BookPlacedOnHold, PlaceOnHoldRejection> placeOnHold(PlaceOnHoldInput input) {
+        return transaction.call(() -> patron.placeOnHold(input));
+    }
+
+    public List<Hold> patronHolds(PatronId patronId) {
+        return patron.patronHolds(patronId);
+    }
+
+    public void registerOverdueCheckout(
+            PatronId patronId, BookId bookId, LibraryBranchId libraryBranchId) {
+        transaction.run(() ->
+                patron.registerOverdueCheckout(patronId, bookId, libraryBranchId));
     }
 
     public Optional<LendingBook> findBook(BookId bookId) {
