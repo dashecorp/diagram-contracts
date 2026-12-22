@@ -608,9 +608,15 @@ jobs:
           junit native "$t/fx/NativeTest" /dev/shm/java-lib/native none
           refused native 1 '1 test(s) failed'
           grep -qF '=> java.lang.IllegalCallerException' "$t/native.out"
-          # The smoke test with no library at the pinned path: the driver falls back to extracting its own copy, which the
-          # noexec tmpfs refuses to map, so exactly its driver test fails. The JVM's log shows the extraction was tried.
-          junit nolib "$t/out/test" "$t/empty-native" none
+          # The smoke test alone, with no library at the pinned path: the driver falls back to extracting its own copy,
+          # which the noexec tmpfs refuses to map, so exactly its driver test fails. The JVM's log shows the extraction was
+          # tried. Alone, because the app's own tests open SQLite too since #406 (D125): the whole tree would fail in each
+          # of them. The copy keeps the main output beside the test class, where the smoke test's module check reads it.
+          mkdir "$t/nolib" "$t/nolib/test" "$t/nolib/test/library"
+          cp -R "$t/out/main" "$t/nolib/main"
+          cp "$t/out/test/library/SkeletonTest.class" "$t/nolib/test/library/"
+          chmod -R a+rX "$t/nolib"
+          junit nolib "$t/nolib/test" "$t/empty-native" none
           refused nolib 2 '1 test(s) failed'
           sed -n '/^Failures (1):$/,/^Test run finished/p' "$t/nolib.out" > "$t/nolib.failures"
           grep -qF ':thePinnedSqliteJdbcOpensAnInMemoryDatabase()' "$t/nolib.failures"
