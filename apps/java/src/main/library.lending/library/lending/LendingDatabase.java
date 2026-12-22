@@ -20,9 +20,6 @@ public final class LendingDatabase implements AutoCloseable {
     private static final String BOOKS_TABLE = "books";
     private static final String DAILYSHEET_HOLDS_TABLE = "dailysheet_holds";
     private static final String DAILYSHEET_CHECKOUTS_TABLE = "dailysheet_checkouts";
-    private static final String LENDING_OUTBOX_TABLE = "lending_outbox";
-    private static final String LENDING_RECEIPTS_TABLE = "lending_receipts";
-    private static final String LENDING_DEAD_LETTERS_TABLE = "lending_dead_letters";
 
     private static final String PATRON = "patron";
     private static final String BOOK = "book";
