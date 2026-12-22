@@ -69,7 +69,8 @@ reading, the table list and the flow recorder (D106: only the small face is test
 the owner's SQL runs only through it. The capability runs one statement at a time on the owner's own tables, with the
 values bound to the statement and never written into its text, and gives the rows and the number of rows changed. It
 refuses, with a capability error, a statement that names another owner's table or a table the data page does not
-list, `ATTACH`, `PRAGMA`, a quoted identifier, and two statements in one text; a refused statement does not run.
+list, `ATTACH`, `PRAGMA`, a quoted identifier, two statements in one text, and any statement it cannot analyse; a
+refused statement does not run.
 
 ## catalogue
 
