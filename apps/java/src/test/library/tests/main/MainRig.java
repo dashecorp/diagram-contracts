@@ -21,10 +21,12 @@ import library.main.LibraryMain;
 import org.junit.jupiter.api.Assertions;
 
 // Lead-owned test helper: the whole application as main wires it: both modules in memory, a clock that stands still at 1_000_000, ids "id-1", "id-2", ... and a flow
-// log directory the test chooses. The three pilot flow tests pass SHARED_FLOW_LOGS, the one directory CI compares with
-// the diagrams (J07-5, D45); every other test passes null (no directory) or a directory of its own, so no stray
-// recording reaches the compare step. Main writes the logs; no test reads, writes or deletes a file. Each test closes
-// its rig with try-with-resources, because tests may not use lifecycle hooks.
+// log directory the test chooses. The three pilot flow tests pass SHARED_FLOW_LOGS, the one directory the compare step
+// reads (J07-5, D45): main writes each log as java/<flow>.jsonl in it. Every other test passes null (no directory) or
+// ownFlowLogs(name), a directory of its own below the shared one, because a test run may write nowhere else; the
+// compare step reads only the java directory, so no stray recording reaches it. Main writes the logs; no test reads,
+// writes or deletes a file. Each test closes its rig with try-with-resources, because tests may not use lifecycle
+// hooks.
 final class MainRig implements AutoCloseable {
 
     static final String SHARED_FLOW_LOGS = "/tmp/library-flow-logs";
@@ -35,6 +37,11 @@ final class MainRig implements AutoCloseable {
 
     private MainRig(LibraryApp app) {
         this.app = app;
+    }
+
+    // A log directory of one test's own, below the shared one.
+    static String ownFlowLogs(String name) {
+        return SHARED_FLOW_LOGS + "/own/" + name;
     }
 
     static MainRig open(String flowLogDirectory) {

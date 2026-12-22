@@ -214,15 +214,19 @@
     },
     {
       "path": "src/test/library/tests/main/MainFlowTest.java",
-      "sha256": "95d3c7ed2ea26b0b245a1d00a088261cf4bb0fea264a4fb47b6d13df69c136ba"
+      "sha256": "93c7e45578a82a1241752406c7c07f1b2fa21db315da64a9a12f33c3e033a5b1"
     },
     {
       "path": "src/test/library/tests/main/MainHttpTest.java",
-      "sha256": "ea273821a9d7674397533db18a240821b3037b9b0f234d399e343e554c78f199"
+      "sha256": "c7482081727aa2633d5942cf5f5bc1baae13a511f659e3d2d4820d10462fc990"
+    },
+    {
+      "path": "src/test/library/tests/main/MainRecordFlowTest.java",
+      "sha256": "d63ce2f013c4b23bd7203438aae701cd71c52a3fd223164a9d72a1cb56d71334"
     },
     {
       "path": "src/test/library/tests/main/MainRig.java",
-      "sha256": "236fefedde18289c6655e871ce50d2ba6c2f7e7335db9cc084cfb779708ff56c"
+      "sha256": "7f4fdaed11dff82f268a67541cb465276eb8068d8960469f52e4044087c4893f"
     },
     {
       "path": "src/test/library/tests/main/NumberedIds.java",

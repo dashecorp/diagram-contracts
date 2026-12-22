@@ -81,6 +81,9 @@ node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs>
 ## How the evidence is produced
 
 - An HTTP request on a route is recorded from the request on; a request on no route is not recorded. <!-- verified-by: apps/node/test/lending/patronprofile.test.ts > J07-3: only a request on a route is recorded, from the request on -->
+- A call is recorded by the code that makes it, with the sender and the receiver the diagram names, and a delivery by
+  the dispatcher with the publishing component as sender, the handler's component as receiver and the event's id as
+  publication: each pilot flow's test holds the whole recording against its diagram. <!-- verified-by: apps/node/test/flows/add-book-instance.test.ts > S3/F6: a copy added to the catalogue becomes available in lending at the branch it was added to --> <!-- verified-by: apps/node/test/flows/place-on-hold.test.ts > S5/S16: a hold leaves the patron holding it, the book on hold by that patron, and the sheet showing it active --> <!-- verified-by: apps/node/test/flows/duplicate-hold.test.ts > S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled -->
 - The dispatcher records a delivery before it invokes the handler, records it again on a retry, and
   records nothing for an event whose receipt already exists or that no handler takes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > G5: the dispatcher records a delivery before its handler, again on a retry, and nothing for a held receipt or an unhandled event -->
 - Starting a recording creates the flow's log empty, and starting it again empties it. <!-- verified-by: apps/node/test/main.test.ts > G5/F5: recordFlow creates its flow's log empty at once, and empties it again when the flow is recorded again -->

@@ -161,7 +161,8 @@ a result is `Result<T, E>`.
 | Library branch id | `LibraryBranchId.of(String)` returning `Result`, and `value()` |
 | Bus | `Bus.create(Map<String, ModulePorts>)`, `subscribe(HandlerRegistration, Consumer<DomainEvent>)`, `seal()`, `isSealed()`, `publisherFor(module, component)` returning `Publisher`, `handlersFor(type)` returning `RegisteredHandler`s, `moduleNames()`, `ports(module)` |
 | Publisher | `Publisher.publish(DomainEvent)`; identity `PublisherIdentity(module, component)`; stored as `OutboxEntry(event, publisher)` |
-| Dispatcher | `Dispatcher.create(bus, clock, maxAttempts)` (the clock is a `LongSupplier`) and `int dispatchOnce()` |
+| Dispatcher | `Dispatcher.create(bus, clock, maxAttempts)` (the clock is a `LongSupplier`) and `int dispatchOnce()`; with a fourth argument, a `FlowRecorder`, it records each delivery |
+| The flow recorder (behind the face; main wires it) | `FlowRecorder.record(FlowMessage)`; a `FlowMessage` holds `sender`, `receiver`, `kind` (`call` or `event`), `name` and `publication`, the keys of a [flow recording](../verification/flow-recordings.md) without `flow` and `seq` |
 | Ports | `ModulePorts` (interface), `ModulePortSet(manifest, outbox, receipts, transaction)`, `Manifest(publishes, handles)` (maps from a component to its event types), `OutboxStore`, `OutboxRow(seq, event, publisher, attempts)` (`attempts` is a map from a handler id to its latest attempt), `ReceiptStore`, `Transaction` (`call(Supplier)`, `run(Runnable)`); `HandlerRegistration(handlerId, module, component, type)`, `RegisteredHandler(handlerId, module, component, type, handler)` |
 | Errors | `WiringError` (`problems()`), `PublisherError`, `DuplicateReceiptError(eventId, handlerId)`, `AggregateRootIsStale(aggregateType, aggregateId)` |
 | The SQL capability (behind the face; named for the catalogue's test seam) | `OwnerSql.run(statement, values...)` returning `SqlResult(rows, changes)`: each `?` in the statement takes the next value, and a value is text, a `Long` or null; `rows` is a `List` of `Map`s from a column name to text, a `Long` or null, and `changes` is a `long`; error `SqlCapabilityError` |
@@ -170,7 +171,7 @@ a result is `Result<T, E>`.
 
 | Neutral row | Java |
 |---|---|
-| Create the module | `CatalogueModule.create(new CatalogueDependencies(database, bus, clock, ids))`; `CatalogueDatabase.openInMemory()`, `ports()`, `close()`; the clock is a `LongSupplier`, the ids a `Supplier<String>` |
+| Create the module | `CatalogueModule.create(new CatalogueDependencies(database, bus, clock, ids))`, or with the app's `FlowRecorder` as a fifth component (without it nothing is recorded); `CatalogueDatabase.openInMemory()`, `ports()`, `close()`; the clock is a `LongSupplier`, the ids a `Supplier<String>` |
 | AddBook | `Catalogue.addBook(new AddBookInput(isbn, title, author))` returning `Result<Book, ValidationError>`; the input holds the three texts as given; `Book` has `id()` (a `BookId`), `isbn()` (an `Isbn`), `title()`, `author()` |
 | AddBookInstance | `Catalogue.addBookInstance(new AddBookInstanceInput(isbn, bookType, libraryBranchId))` returning `Result<BookInstance, AddBookInstanceRejection>`; the input holds the three texts as given; the rejection is `RejectedInput(error())` or `UnknownIsbn(isbn)`, which holds the ISBN as text; `BookInstance` has `id()` (a `BookId`), `isbn()` (an `Isbn`), `bookType()` (a `BookType`), `libraryBranchId()` (a `LibraryBranchId`) |
 | Values | `BookId`, `Isbn`, `BookType` (`Circulating`, `Restricted`): each `of(String)` returning `Result`, with `value()` |
@@ -182,7 +183,7 @@ a result is `Result<T, E>`.
 
 | Neutral row | Java |
 |---|---|
-| Create the module | `LendingModule.create(new LendingDependencies(database, bus, clock, ids))`; `LendingDatabase.openInMemory()`, `ports()`, `close()` |
+| Create the module | `LendingModule.create(new LendingDependencies(database, bus, clock, ids))`, or with the app's `FlowRecorder` as a fifth component (without it nothing is recorded); `LendingDatabase.openInMemory()`, `ports()`, `close()` |
 | CreatePatron | `Lending.createPatron(new CreatePatronInput(PatronType))`, whose result has `patronId()`; `PatronType` is `REGULAR` or `RESEARCHER` with `of(String)` and `value()` |
 | PlaceOnHold | `Lending.placeOnHold(new PlaceOnHoldInput(PatronId, BookId, Long holdDays))` returning `Result<BookPlacedOnHold, PlaceOnHoldRejection>`; `holdDays` is null for an open-ended hold; the rejection is `HoldRejection(reason)` or `RejectedHoldInput(error())`; `BookPlacedOnHold.till()` |
 | Place a hold over HTTP | `Lending.placeHttpHold(patronId, body)` returning `HoldHttpAnswer(status, body)` of the `patronprofile` component: both arguments are text as the request sent them, `status` is an `int` and `body` the answer's text, empty for 200; `PlaceOnHoldInput` takes a `Long`, so the route itself gives the 400 of the whole-number row to a `numberOfDays` no `Long` from 1 to 365 equals; reached through main's HTTP face |
@@ -203,7 +204,7 @@ a result is `Result<T, E>`.
 | Create the app | `LibraryMain.create(new LibraryDependencies(catalogueDatabase, lendingDatabase, clock, ids, flowLogDirectory))`; the two locations are text (`":memory:"` for an in-memory database), `flowLogDirectory` is text or null; the result is a `LibraryApp` (`AutoCloseable`); a location other than `":memory:"` is refused until the file database is built |
 | The catalogue and lending faces | `LibraryApp.catalogue()`, `LibraryApp.lending()` |
 | Drain | `LibraryApp.drain()`; `Drain.untilSettled(IntSupplier pass, List<OutboxStore> outboxes, int maxPasses)` is the loop it uses |
-| Record a flow | `LibraryApp.recordFlow(flow)` |
+| Record a flow | `LibraryApp.recordFlow(flow)`; the log is `<flowLogDirectory>/java/<flow>.jsonl`, and main's `FlowLog` is the only class that touches a file |
 | HTTP | `LibraryApp.http(new HttpRequest(method, path, body))` returning `HttpResponse(status, body)`; `path` is the request's path as sent, not decoded; `LibraryApp.httpHandler()` adapts it to the JDK's `com.sun.net.httpserver.HttpHandler` for a listener, which is where the body's size limit of [the HTTP route](flows/place-on-hold.md#the-http-route) is kept |
 | Flow log text (test seam) | `LibraryApp.flowLogText(flow)` |
 | Close | `LibraryApp.close()` |

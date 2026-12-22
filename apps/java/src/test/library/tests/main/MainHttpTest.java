@@ -154,5 +154,37 @@ final class MainHttpTest {
         }
     }
 
+    // Doc: docs/verification/flow-recordings.md#how-the-evidence-is-produced: a request on a route is recorded from the
+    // request on, and a request on no route is not. The 404 adds no line; the malformed hold adds one, with the fields
+    // of the key table (flow, seq from 1, sender actor, receiver patronprofile, kind call, the request as the diagram
+    // writes it, publication null). Read back through flowLogText in a directory of this test's own.
+    @Test
+    @DisplayName("G5: a request on the holds route is recorded from the request on, and a request on no route is not")
+    void g5ARequestOnTheHoldsRouteIsRecordedFromTheRequestOnAndARequestOnNoRouteIsNot() {
+        try (MainRig rig = MainRig.open(MainRig.ownFlowLogs("http-recorded"))) {
+            rig.addCopy("0321125215", "Restricted", "branch-1");
+            rig.app.drain();
+            PatronId patron = rig.createPatron(PatronType.REGULAR);
+
+            rig.app.recordFlow("place-on-hold");
+            rig.app.http(new HttpRequest("GET", "/nothing-here", ""));
+            rig.hold(patron.value(), "not json");
+            rig.app.drain();
+
+            String log = rig.app.flowLogText("place-on-hold");
+            Assertions.assertEquals(1L, log.lines().count(), log);
+            for (String field : List.of(
+                "\"flow\":\"place-on-hold\"",
+                "\"seq\":1",
+                "\"sender\":\"actor\"",
+                "\"receiver\":\"patronprofile\"",
+                "\"kind\":\"call\"",
+                "\"name\":\"POST /profiles/{patronId}/holds\"",
+                "\"publication\":null")) {
+                Assertions.assertTrue(log.contains(field), field + " in " + log);
+            }
+        }
+    }
+
     private record MalformedHold(String body, String reason) {}
 }
