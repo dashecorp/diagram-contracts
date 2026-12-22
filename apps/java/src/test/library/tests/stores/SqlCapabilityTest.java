@@ -66,12 +66,12 @@ final class SqlCapabilityTest {
             String hostile = "x' OR 1=1; DELETE FROM catalogue_outbox -- what?";
 
             SqlResult echoed =
-                sql.run("SELECT ? AS echoed, ? AS number, ? AS nothing FROM catalogue_outbox", hostile, 42L, null);
+                sql.run("SELECT ? AS echoed, ? AS number, ? AS absent FROM catalogue_outbox", hostile, 42L, null);
 
             Map<String, Object> expected = new HashMap<>();
             expected.put("echoed", hostile);
             expected.put("number", 42L);
-            expected.put("nothing", null);
+            expected.put("absent", null);
             Assertions.assertEquals(List.of(expected), echoed.rows());
             Assertions.assertEquals(
                 List.of(Map.of("total", 1L)), sql.run("SELECT COUNT(*) AS total FROM catalogue_outbox").rows());
@@ -103,6 +103,12 @@ final class SqlCapabilityTest {
                 () -> sql.run("INSERT INTO lending_receipts SELECT * FROM catalogue_outbox"));
             Assertions.assertThrows(
                 SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM 'patrons'"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book JOIN catalogue_book_instance, patrons"));
+            Assertions.assertThrows(
+                SqlCapabilityError.class,
+                () -> sql.run("SELECT COUNT(*) AS total FROM catalogue_book WHERE 1 IN patrons"));
         }
     }
 
@@ -160,6 +166,42 @@ final class SqlCapabilityTest {
                 SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM `catalogue_book`"));
             Assertions.assertThrows(
                 SqlCapabilityError.class, () -> sql.run("SELECT COUNT(*) AS total FROM [catalogue_book]"));
+        }
+    }
+
+    // Doc: the capability refuses any statement it cannot analyse, with a capability error: no text at all, and a
+    // text literal that never ends.
+    @Test
+    @DisplayName("the capability refuses a statement it cannot analyse")
+    void theCapabilityRefusesAStatementItCannotAnalyse() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run(""));
+            Assertions.assertThrows(SqlCapabilityError.class, () -> sql.run("   "));
+            Assertions.assertThrows(
+                SqlCapabilityError.class, () -> sql.run("SELECT 'open FROM catalogue_book"));
+        }
+    }
+
+    // Doc: a statement the capability accepts reaches the database as it was written, and a failure of the database
+    // itself is not a capability error. The capability cannot know a table's columns, and NOTHING is a reserved word
+    // of the pinned SQLite, so the database fails both statements; the capability still runs the next one.
+    @Test
+    @DisplayName("a failure of the database itself is not a capability error")
+    void aFailureOfTheDatabaseItselfIsNotACapabilityError() {
+        try (CatalogueDatabase database = CatalogueDatabase.openInMemory()) {
+            OwnerSql sql = database.sql();
+
+            RuntimeException unknownColumn = Assertions.assertThrows(
+                RuntimeException.class, () -> sql.run("SELECT no_such_column FROM catalogue_book"));
+            Assertions.assertFalse(unknownColumn instanceof SqlCapabilityError, unknownColumn.toString());
+            RuntimeException reservedWord = Assertions.assertThrows(
+                RuntimeException.class, () -> sql.run("SELECT 1 AS nothing FROM catalogue_outbox"));
+            Assertions.assertFalse(reservedWord instanceof SqlCapabilityError, reservedWord.toString());
+
+            Assertions.assertEquals(
+                List.of(Map.of("total", 0L)), sql.run("SELECT COUNT(*) AS total FROM catalogue_book").rows());
         }
     }
 
