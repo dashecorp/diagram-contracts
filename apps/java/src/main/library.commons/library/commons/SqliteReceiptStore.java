@@ -49,7 +49,11 @@ final class SqliteReceiptStore implements ReceiptStore {
             insert.setString(2, handlerId);
             insert.executeUpdate();
         } catch (SQLException failure) {
-            if ((failure.getErrorCode() & 0xFF) == SQLITE_CONSTRAINT) {
+            // docs/runtime.md, The stores, held to one contract: only the primary-key error of the same
+            // pair maps to DuplicateReceiptError; a constraint broken for another reason keeps its
+            // SQLException as the cause of an IllegalStateException.
+            if ((failure.getErrorCode() & 0xFF) == SQLITE_CONSTRAINT
+                    && has(eventId, handlerId)) {
                 throw new DuplicateReceiptError(eventId, handlerId);
             }
             throw new IllegalStateException(

@@ -50,25 +50,17 @@ public final class LendingDatabase implements AutoCloseable {
     private static final List<String> BOOK_TABLES = List.of(BOOKS_TABLE);
     private static final List<String> DAILYSHEET_TABLES = List.of(
             DAILYSHEET_HOLDS_TABLE, DAILYSHEET_CHECKOUTS_TABLE);
-    private static final List<String> OWNED_TABLES = List.of(
-            PATRONS_TABLE,
-            PATRON_HOLDS_TABLE,
-            PATRON_OVERDUE_CHECKOUTS_TABLE,
-            BOOKS_TABLE,
-            DAILYSHEET_HOLDS_TABLE,
-            DAILYSHEET_CHECKOUTS_TABLE,
-            LENDING_OUTBOX_TABLE,
-            LENDING_RECEIPTS_TABLE,
-            LENDING_DEAD_LETTERS_TABLE);
 
     // data.md, Notes and Daily sheet rows; events.md, Events and their payloads; faces.md, lending:
     // an id is TEXT, patrons and books carry a version, sheet rows are keyed by book and patron.
+    // data.md, How it is enforced: each component table gives every column a value, with no
+    // defaults, so a forgotten value fails instead of becoming a default.
     // adr 0009, SQL, files, events: each statement is one literal naming its own table.
     private static final String CREATE_PATRONS = """
             CREATE TABLE IF NOT EXISTS patrons (
                 id TEXT PRIMARY KEY,
                 patron_type TEXT NOT NULL,
-                version INTEGER NOT NULL DEFAULT 0
+                version INTEGER NOT NULL
             )
             """;
 
@@ -94,13 +86,12 @@ public final class LendingDatabase implements AutoCloseable {
     private static final String CREATE_BOOKS = """
             CREATE TABLE IF NOT EXISTS books (
                 id TEXT PRIMARY KEY,
-                isbn TEXT NOT NULL,
                 book_type TEXT NOT NULL,
                 library_branch_id TEXT NOT NULL,
-                state TEXT NOT NULL DEFAULT 'available',
+                state TEXT NOT NULL,
                 holder_id TEXT,
                 till INTEGER,
-                version INTEGER NOT NULL DEFAULT 0
+                version INTEGER NOT NULL
             )
             """;
 
@@ -233,7 +224,7 @@ public final class LendingDatabase implements AutoCloseable {
     // data.md, Schemas today: the module's factory creates its tables if they do not exist.
     // events.md, Handlers and their ids: the manifest lists lending's handlers and publishers.
     public static LendingDatabase openInMemory() {
-        SqliteDatabase database = SqliteDatabase.openInMemory(CREATE_STATEMENTS, OWNED_TABLES);
+        SqliteDatabase database = SqliteDatabase.openInMemory(CREATE_STATEMENTS, List.of());
         ModulePorts ports = new ModulePortSet(
                 manifest(),
                 database.outbox(OUTBOX_STATEMENTS),
