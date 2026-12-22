@@ -7,7 +7,7 @@ owner: lead
 
 # Briefing the worker
 
-Written by hand by the lead on 2026-12-22, after the [Java experiment](worker-records.md#the-java-experiments-result). These are the rules that experiment taught a lead who gives a low-cost model one bounded job at a time. Each rule names the jobs that taught it. A job's row in the [first-pass table](worker-records.md#first-pass-quality) holds the full account, and the [job ledger](worker-records.md#job-ledger) its requests and cost. No check holds this page.
+Written by hand by the lead on 2026-12-22, after the [Java experiment](worker-records.md#the-java-experiments-result). These are the rules that experiment taught a lead who gives a low-cost model one bounded job at a time. Each rule names the jobs that taught it; rule 9 names the result. A job's row in the [first-pass table](worker-records.md#first-pass-quality) holds the full account, and the [job ledger](worker-records.md#job-ledger) its requests and cost. No check holds this page.
 
 [How a patch gets accepted](worker.md#how-a-patch-gets-accepted) says who reads a patch and who decides. This page is about the brief.
 
@@ -27,7 +27,7 @@ So the order is: the docs state the rule, a test pins it in every app, the brief
 
 P10-2a, the SQL layer, was one job of 1,247 first-pass lines. It had eight of the Java app's 14 findings above P3 and then took six fix rows. Its first fix job was given too much: "the session ended on a failed context compaction after one edit", and "The rest of that brief went to smaller jobs, each with two to five files to read". Each of the five fix jobs after it took one round of at most seven steps.
 
-Lending and main were then built in stages (D126, D127 in the [decisions log](../decisions-log.md)). A stage was one component or one concern, not fewer lines: the first patches of two lending stages had 891 and 1,025 lines. The last four jobs had no finding above P3. Those jobs also had briefs that named what to read, and one run cannot say how much each of the two did.
+Lending and main were then built in stages (D126, D127 in the [decisions log](../decisions-log.md)). A stage was one component or one concern, not a much smaller patch: the first patches of two lending stages had 891 lines and 1,025 lines (the second in two accepted patches), against P10-2a's 1,247. The last four jobs had no finding above P3. Those jobs also had briefs that named what to read, and one run cannot say how much each of the two did.
 
 ### 4. Name the files to read, as one first step, and forbid searching
 

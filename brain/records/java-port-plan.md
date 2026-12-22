@@ -8,7 +8,7 @@ status: "superseded"
 successor: "java-extractor-plan"
 observed_on: "2026-12-09"
 sources: [{"path": "../sources/decision-d23.md", "read_on": "2026-12-09"}]
-links: ["shared-port-contracts"]
+links: ["shared-port-contracts", "java-app-experiment"]
 unknowns: []
 ---
 

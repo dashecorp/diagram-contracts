@@ -48,7 +48,7 @@ test('a record shows its summary, fields, sources and original YAML', (t) => {
     '| Observed | 2026-12-09 |',
     '| Successor | [java-extractor-plan](java-extractor-plan.md) |',
     '| Sources | [decision-d23](../sources/decision-d23.md) (read 2026-12-09) |',
-    '| Links | [shared-port-contracts](shared-port-contracts.md) |',
+    '| Links | [shared-port-contracts](shared-port-contracts.md), [java-app-experiment](java-app-experiment.md) |',
     '| Unknowns | — |',
   ].join('\n')));
   const unknowns = f.page('records/j07-worker-results.md');

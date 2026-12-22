@@ -30,7 +30,7 @@ flowchart TD
 
 [Read the project decision](records/sqlite-pins.md) · [See the package pins](../apps/dotnet/src/Library.Commons/Library.Commons.csproj) · [Open the shared review](https://github.com/dashecorp/shared-engineering-brain/blob/9530c22d00d221385a880ef64d70fc0b65f5d4fd/records/tool/nuget/microsoft.data.sqlite/10.0.15.md)
 
-The SQLite and J07 records use `shared_reference` to name a public brain and record ID. A reference of the form `<alias>:<id>` resolves to `records/<id>.md` in the repository and revision that [references.json](references.json) names for the alias. The checker reads the target map at that revision, opens each mapped record, and compares its own ID. The v0.1 starter checks local IDs in `links`.
+The SQLite, J07 and Java result records use `shared_reference` to name a public brain and record ID. A reference of the form `<alias>:<id>` resolves to `records/<id>.md` in the repository and revision that [references.json](references.json) names for the alias. The checker reads the target map at that revision, opens each mapped record, and compares its own ID. The v0.1 starter checks local IDs in `links`.
 
 From the repository root, clone the public evidence once and run the check with Python 3 and Git. The check reads pinned Git objects and works offline after cloning.
 
