@@ -8,6 +8,9 @@ import library.commons.Result;
 import library.commons.Transaction;
 import library.lending.book.BookComponent;
 import library.lending.book.LendingBook;
+import library.lending.dailysheet.DailySheetComponent;
+import library.lending.dailysheet.SheetCheckout;
+import library.lending.dailysheet.SheetHold;
 import library.lending.patron.BookForHold;
 import library.lending.patron.BookPlacedOnHold;
 import library.lending.patron.CreatePatronInput;
@@ -24,11 +27,17 @@ public final class Lending {
 
     private final BookComponent book;
     private final PatronComponent patron;
+    private final DailySheetComponent dailysheet;
     private final Transaction transaction;
 
-    Lending(BookComponent book, PatronComponent patron, Transaction transaction) {
+    Lending(
+            BookComponent book,
+            PatronComponent patron,
+            DailySheetComponent dailysheet,
+            Transaction transaction) {
         this.book = book;
         this.patron = patron;
+        this.dailysheet = dailysheet;
         this.transaction = transaction;
     }
 
@@ -42,6 +51,14 @@ public final class Lending {
 
     public List<Hold> patronHolds(PatronId patronId) {
         return patron.patronHolds(patronId);
+    }
+
+    public List<SheetHold> sheetHolds() {
+        return dailysheet.sheetHolds();
+    }
+
+    public List<SheetCheckout> sheetCheckouts() {
+        return dailysheet.sheetCheckouts();
     }
 
     public void registerOverdueCheckout(
