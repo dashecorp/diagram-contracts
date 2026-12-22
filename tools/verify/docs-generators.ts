@@ -63,14 +63,15 @@ function leadingNumber(cell: string | undefined, label: string): number {
 
 const WORKER_RECORDS = 'docs/experiments/worker-records.md'
 /** Every phase of the records: its summary row and the ledger and first-pass rows that belong to it. The README
- * quotes J07 and P9; P2 and P10 are listed so that every row belongs to exactly one phase. */
+ * quotes J07 and P9, and P10's summary row is checked against its rows as theirs are; P2 is listed so that every row
+ * belongs to exactly one phase. */
 const PHASES = [
   { phase: /^P2 /, jobs: /^J0[2-6](?!\d)/ },
   { phase: /^J07 /, jobs: /^J07-/ },
   { phase: /^P9 /, jobs: /^(?:P9\b|C# )/ },
   { phase: /^P10 /, jobs: /^P10-/ },
 ]
-const QUOTED_PHASES = PHASES.slice(1, 3)
+const QUOTED_PHASES = PHASES.slice(1)
 
 /** Each row belongs to exactly one phase: a row no pattern claims, or two claim, would be summed wrongly or not at all. */
 function oneEach(rows: Record<string, string>[], column: string, pattern: (phase: typeof PHASES[number]) => RegExp, table: string) {

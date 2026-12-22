@@ -143,7 +143,7 @@ fix commits.
 | C# layers fix | 26 | 0 | 0 | 0 (the lead set the target test first) | A brief naming each file, signature and move |
 | J07-3 | 332 | 0 above P3 (R1 was a defect in the existing use case, not in the worker's patch) | 0 | 6 (two P3 fixes: the root's HTTP types, one import) | A brief naming every file, route, status code, record and message; a restart note with the earlier round's plan and a cap on reading steps when a round spent its steps reading |
 | J07-4 | 220 | 0 above P3 (N1: a wrong file named in a comment) | 0 | 0 (the lead's half first: gates and the 3 recorder tests, written by an Opus agent and read by the lead) | Both stalls were the lead's brief: an unchecked "required" against the existing tests, and a type the target file's gate role refuses; briefs are now checked against the target file's gate role first |
-| P10-1a | 664 | 1 above P3 at the lead's read (L1); 2 P3 (L2, L3) | 0.2 | 0 (the lead wrote the 51 tests first: 865 lines; one more test for L1: 19 lines) | Names and shapes came from the faces page's Java table and the tests alone; the one miss was a doc row with no test. Now: when a convention on the faces page holds for a type, a test pins it for that type |
+| P10-1a | 664 | 1 above P3 at the lead's read (L1); 2 P3 (L2, L3) | 0.2 | 0 (the lead wrote the 51 tests first: 866 lines; one more test for L1: 18 lines) | Names and shapes came from the faces page's Java table and the tests alone; the one miss was a doc row with no test. Now: when a convention on the faces page holds for a type, a test pins it for that type |
 
 So far the worker fixes everything a precise list names, and repeats the same patterns when the
 list is absent. J06-D is the first job built under the new gates and brief.
