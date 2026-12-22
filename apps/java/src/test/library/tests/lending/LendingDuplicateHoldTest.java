@@ -1,15 +1,20 @@
 package library.tests.lending;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import library.catalogue.BookId;
 import library.commons.DomainEvent;
 import library.commons.Events;
 import library.commons.MalformedEvent;
 import library.commons.RegisteredHandler;
 import library.lending.book.BookState;
+import library.lending.dailysheet.HoldStatus;
+import library.lending.dailysheet.SheetHold;
 import library.lending.patron.Hold;
 import library.lending.patron.PatronId;
 import library.lending.patron.PatronType;
@@ -21,8 +26,7 @@ import org.junit.jupiter.api.Test;
 // docs/architecture/flows/duplicate-hold.md: two patrons place a hold on one copy before anything is delivered; the
 // book component answers the second with BookDuplicateHoldFound and the second patron's hold is canceled as a
 // compensation. Delivery is the rig's test pump (a test helper, docs/architecture/faces.md#lending), one event at a
-// time or until idle. The test of the final state with the real catalogue copy and the sheet comes with the daily
-// sheet (#411, stage 3).
+// time or until idle.
 final class LendingDuplicateHoldTest {
 
     // Doc: docs/architecture/flows/duplicate-hold.md#duplicate-hold-detected-and-compensated (S19, README.md "at the
@@ -66,6 +70,38 @@ final class LendingDuplicateHoldTest {
             rig.assertBook("book-1", BookState.ON_HOLD, first.value());
             Assertions.assertEquals(1, rig.lending.patronHolds(first).size());
             Assertions.assertTrue(rig.lending.patronHolds(second).isEmpty());
+        }
+    }
+
+    // Doc: docs/architecture/flows/duplicate-hold.md#duplicate-hold-detected-and-compensated (final state: the book is
+    // on hold by A; A has the hold, B has none; the sheet shows A active and B canceled; S18, S19, F2), with the real
+    // catalogue copy. The sheet is listed by book id, then patron id (data.md#daily-sheet-rows), so the expected rows
+    // are sorted by patron id here.
+    @Test
+    @DisplayName("S18/S19/F2: after a stale-view duplicate, A holds the book, B holds nothing, and the sheet shows A active and B canceled")
+    void s18S19F2AfterAStaleViewDuplicateAHoldsTheBookBHoldsNothingAndTheSheetShowsAActiveAndBCanceled() {
+        try (LibraryRig rig = LibraryRig.open()) {
+            BookId copy = rig.addCopy("0321125215", "Circulating", "branch-1");
+            rig.pump.drain();
+            PatronId first = rig.createPatron(PatronType.REGULAR);
+            PatronId second = rig.createPatron(PatronType.REGULAR);
+            rig.pump.drain();
+            Assertions.assertTrue(rig.placeHold(first, copy, 3L).isOk());
+            Assertions.assertTrue(rig.placeHold(second, copy, 3L).isOk());
+
+            rig.pump.drain();
+
+            Long till = LibraryRig.START + 3 * LendingRig.DAY;
+            Assertions.assertTrue(rig.lending.findBookOnHold(copy, first).isPresent());
+            Assertions.assertTrue(rig.lending.findBookOnHold(copy, second).isEmpty());
+            Assertions.assertEquals(
+                List.of(new Hold(copy, LendingRig.branch("branch-1"), till)), rig.lending.patronHolds(first));
+            Assertions.assertTrue(rig.lending.patronHolds(second).isEmpty());
+            List<SheetHold> expected = new ArrayList<>(List.of(
+                new SheetHold(copy, first, LendingRig.branch("branch-1"), till, HoldStatus.ACTIVE),
+                new SheetHold(copy, second, LendingRig.branch("branch-1"), till, HoldStatus.CANCELED)));
+            expected.sort(Comparator.comparing((SheetHold hold) -> hold.patronId().value()));
+            Assertions.assertEquals(expected, rig.lending.sheetHolds());
         }
     }
 

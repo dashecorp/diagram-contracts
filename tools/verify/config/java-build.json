@@ -149,8 +149,16 @@
       "sha256": "1fbca8356fd963035b95b71968a4dab1011f29963af91fee40dd6f6df19b2af8"
     },
     {
+      "path": "src/test/library/tests/lending/LendingDailySheetTest.java",
+      "sha256": "bec0298f169d2dbceaf5e73fb712cb0caa5313d32a645a66bce5c0a508638070"
+    },
+    {
       "path": "src/test/library/tests/lending/LendingDuplicateHoldTest.java",
-      "sha256": "1179d58b84b1b91d0f01343fa8286ccc75a83fa0812c2799f66a1bb1c14b2c94"
+      "sha256": "94ff70731226aa7004f98fe6d791b6ebde1ba58afbc6941cd4b3638cbae3a88e"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingFlowTest.java",
+      "sha256": "59545a572cb56f9fb7b682f57e76688696519b444f9ac11318fa4be07b40315b"
     },
     {
       "path": "src/test/library/tests/lending/LendingIds.java",
@@ -166,11 +174,19 @@
     },
     {
       "path": "src/test/library/tests/lending/LendingRig.java",
-      "sha256": "dec5c8d18dce5f12c643dc421be77abb79bbe68b1d46a30ee386048b30066789"
+      "sha256": "4203f38f25892fabc66c24f72aecefbfd67d759e114f2b827bcabbd4dfed28c6"
     },
     {
       "path": "src/test/library/tests/lending/LendingTestPump.java",
       "sha256": "ce015c77ec3cdf72fc9676f9d67f93d0e26005a1a96f857e433a71db5d0b69fd"
+    },
+    {
+      "path": "src/test/library/tests/lending/LendingWiringTest.java",
+      "sha256": "0d52c4e88185f67b8d538b188660ae52486b30477caee8baab0325b743836248"
+    },
+    {
+      "path": "src/test/library/tests/lending/LibraryRig.java",
+      "sha256": "61d592a90f22eee4303d68178f7bdd58c818f66425436014baf8f4d94b9bf5fc"
     },
     {
       "path": "src/test/library/tests/lending/MovableClock.java",

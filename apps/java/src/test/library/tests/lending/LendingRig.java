@@ -11,7 +11,6 @@ import library.commons.Bus;
 import library.commons.DomainEvent;
 import library.commons.Events;
 import library.commons.LibraryBranchId;
-import library.commons.Manifest;
 import library.commons.ModulePortSet;
 import library.commons.OutboxEntry;
 import library.commons.Publisher;
@@ -33,14 +32,10 @@ import org.junit.jupiter.api.Assertions;
 
 // Lead-owned test helper: lending alone, over its own in-memory database, wired as a lending-only app (docs/architecture/faces.md#lending)
 // (a bus holding only the lending module, a clock at 1000 that a test can move, ids "id-1", "id-2", ...). The
-// lending module is created BEFORE the bus is sealed, because creating it registers its handlers and seal() checks
-// them against the manifest. The module's outbox is wrapped in a recording outbox over the real one, and the pump
-// delivers what was appended. Each test closes its rig with try-with-resources, because tests may not use lifecycle
-// hooks.
-//
-// STAGED (#411, stage 2 of 3): the book and the patron components are built, so the bus is sealed with the
-// database's manifest cut down to their seven handlers (what every component publishes is kept whole). The last
-// stage seals with the database's own manifest.
+// lending module is created BEFORE the bus is sealed, because creating it registers its thirteen handlers and seal()
+// checks them against the manifest. The module's outbox is wrapped in a recording outbox over the real one, and the
+// pump delivers what was appended. Each test closes its rig with try-with-resources, because tests may not use
+// lifecycle hooks.
 final class LendingRig implements AutoCloseable {
 
     static final long START = 1000L;
@@ -80,7 +75,7 @@ final class LendingRig implements AutoCloseable {
         Bus bus = Bus.create(Map.of(
             "lending",
             new ModulePortSet(
-                stagedManifest(database.ports().manifest()),
+                database.ports().manifest(),
                 new LendingRecordingOutbox(database.ports().outbox(), log),
                 database.ports().receipts(),
                 database.ports().transaction())));
@@ -89,14 +84,6 @@ final class LendingRig implements AutoCloseable {
         Lending lending = LendingModule.create(new LendingDependencies(database, bus, clock, ids));
         bus.seal();
         return new LendingRig(database, bus, clock, ids, lending, log, new LendingTestPump(bus, log));
-    }
-
-    // The manifest of the components built so far: everything the database's manifest publishes, and the handlers
-    // of the book and the patron components only.
-    private static Manifest stagedManifest(Manifest full) {
-        return new Manifest(
-            full.publishes(),
-            Map.of("book", full.handles().get("book"), "patron", full.handles().get("patron")));
     }
 
     // Value objects from text, checked to be valid.
