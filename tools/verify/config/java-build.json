@@ -33,6 +33,34 @@
       "sha256": "105fd8f80edec207215ea6d9843e83be066fb36f0d35b74c3f9cf68c707845ac"
     },
     {
+      "path": "src/test/library/tests/catalogue/CatalogueBookTest.java",
+      "sha256": "f8146b9d5430d9dadf58f479716a19e96edb11106f73cff858e06c2f9df41ffd"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/CatalogueEventDeliveryTest.java",
+      "sha256": "5db6e9e9b4fb00bc5b904139f8c69225d10adf1c040805658a5e6329c75c7858"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/CatalogueInstanceTest.java",
+      "sha256": "d913c0e5c7a0423a6de8b9a5195408bfede10ac1b9ee908f4e1324f250ec2164"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/CatalogueRecordingOutbox.java",
+      "sha256": "87ba85805577ce7deec720b5c1b4f4bcaa790c1a1239d74ae42d7164e19d90aa"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/CatalogueRig.java",
+      "sha256": "ce5d367cf4bd6024f16acbb401e9cadf15936a7a2825718c34c8d20563db38b4"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/CountingIds.java",
+      "sha256": "1119b48754cf14cd1715c6d7621314284ebd092e579361aa389127cd6424e96d"
+    },
+    {
+      "path": "src/test/library/tests/catalogue/FailingAppendOutbox.java",
+      "sha256": "11e2e956176a484207732c68b0504537d48c27f7d4a039d11e9b1a11bb107e76"
+    },
+    {
       "path": "src/test/library/tests/commons/BusTest.java",
       "sha256": "65a64560f3ecebfe01b2058a6def763aef7778becddb96eccb370deb559ece76"
     },
