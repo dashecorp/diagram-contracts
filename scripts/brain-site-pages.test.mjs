@@ -53,6 +53,7 @@ test('a record shows its summary, fields, sources and original YAML', (t) => {
   ].join('\n')));
   const unknowns = f.page('records/j07-worker-results.md');
   assert.match(unknowns, /\| Unknowns \| What exact DeepSeek model ID .+same conditions\? \|/);
+  assert.match(f.page('records/java-worker-results.md'), /\| Unknowns \| What did the lead's own work cost .+served the P10 jobs\? \|/);
   const [, yaml] = readFileSync(join(ROOT, 'brain/records/java-port-plan.md'), 'utf8')
     .replace(/\r\n/g, '\n').split('---\n');
   assert.ok(superseded.includes(`~~~~yaml\n${yaml}~~~~\n`));
@@ -101,6 +102,8 @@ test('links to site pages stay relative and repository file links use the build 
   assert.match(f.page('records/sqlite-pins.md'), /\[project declaration\]\(\.\.\/sources\/library-commons\.md\)/);
   assert.match(f.page('records/java-port-plan.md'), /\[Successor decision\]\(java-extractor-plan\.md\)/);
   assert.ok(f.page('records/j07-worker-results.md').includes(`(${BLOB}/README.md#evidence-so-far)`));
+  assert.ok(f.page('records/java-worker-results.md').includes(`(${BLOB}/README.md#evidence-so-far)`));
+  assert.ok(f.page('sources/java-experiment-result.md').includes(`(${BLOB}/docs/experiments/worker-records.md#the-java-experiments-result)`));
   const page = f.page('sources/library-commons.md');
   assert.ok(page.includes(`[Library.Commons.csproj](${BLOB}/apps/dotnet/src/Library.Commons/Library.Commons.csproj)`));
   assert.ok(page.includes(`[With \`code\`](${BLOB}/docs/example%20%281%29.md#heading "Title")`));
