@@ -78,7 +78,7 @@
     },
     {
       "path": "src/test/library/tests/dispatcher/DispatcherTest.java",
-      "sha256": "ded826fd1c0d0e44b66ed481a8a92d6a6b362ee00f5b67a475e4aa7103c2e31d"
+      "sha256": "11007c4192ee9295c8135e6cb7184e552eb883f9338db59b3717ec7d6e0462c0"
     },
     {
       "path": "src/test/library/tests/dispatcher/ForgetOnceReceipts.java",

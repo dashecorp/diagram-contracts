@@ -341,6 +341,68 @@ final class DispatcherTest {
         Assertions.assertEquals(0, dispatcher.dispatchOnce());
     }
 
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Retries: at attempt maxAttempts deadLetter is called and the event's later handlers are not run, in that pass or a later one.
+    @Test
+    @DisplayName("a dead letter stops the event's later handlers")
+    void aDeadLetterStopsTheEventsLaterHandlers() {
+        MemoryModule m1 = new MemoryModule(publishingAndHandling("publisher", "BookPlacedOnHold", "first", "BookPlacedOnHold"));
+        MemoryModule m2 = new MemoryModule(handling("second", "BookPlacedOnHold"));
+        DispatcherClock clock = new DispatcherClock();
+        Bus bus = Bus.create(Map.of("m1", m1, "m2", m2));
+        MemoryCounter failingRuns = new MemoryCounter();
+        MemoryCounter laterRuns = new MemoryCounter();
+        bus.subscribe(
+            new HandlerRegistration("a-fails", "m1", "first", "BookPlacedOnHold"),
+            event -> {
+                failingRuns.increment();
+                throw new IllegalStateException("permanent failure");
+            });
+        bus.subscribe(
+            new HandlerRegistration("b-later", "m2", "second", "BookPlacedOnHold"),
+            event -> laterRuns.increment());
+        bus.seal();
+        Dispatcher dispatcher = Dispatcher.create(bus, clock, 1);
+        appendTo(m1.outbox(), eventOf("BookPlacedOnHold", "event-1", "aggregate-1"), "m1", "publisher");
+
+        Assertions.assertEquals(1, dispatcher.dispatchOnce());
+        Assertions.assertEquals(1L, failingRuns.value());
+        Assertions.assertEquals(0L, laterRuns.value());
+        Assertions.assertTrue(m1.outbox().isDeadLettered("event-1", "a-fails"));
+        Assertions.assertEquals(1, m1.outbox().attempts("event-1", "a-fails"));
+        Assertions.assertEquals(0, m1.outbox().attempts("event-1", "b-later"));
+        Assertions.assertFalse(m2.receipts().has("event-1", "b-later"));
+        Assertions.assertFalse(m1.outbox().isSent("event-1"));
+        Assertions.assertTrue(m1.outbox().isAggregateHeld("m1", "aggregate-1"));
+
+        clock.advance(100000);
+        Assertions.assertEquals(0, dispatcher.dispatchOnce());
+        Assertions.assertEquals(0L, laterRuns.value());
+        Assertions.assertFalse(m2.receipts().has("event-1", "b-later"));
+    }
+
+    // Doc: docs/runtime.md#rules-the-tests-pin-down: Retries: the next attempt time comes from the clock, read when the failure is recorded and not at the start of the pass.
+    @Test
+    @DisplayName("a retry is due its delay after the failure, not after the start of the pass")
+    void aRetryIsDueItsDelayAfterTheFailureNotAfterTheStartOfThePass() {
+        MemoryModule lending = new MemoryModule(publishing("patron", "BookPlacedOnHold"));
+        MemoryModule book = new MemoryModule(handling("book", "BookPlacedOnHold"));
+        DispatcherClock clock = new DispatcherClock();
+        Bus bus = Bus.create(Map.of("lending", lending, "book", book));
+        bus.subscribe(
+            new HandlerRegistration("slow", "book", "book", "BookPlacedOnHold"),
+            event -> {
+                clock.advance(40);
+                throw new IllegalStateException("failed 40 ms into the pass");
+            });
+        bus.seal();
+        Dispatcher dispatcher = dispatcherFor(bus, clock);
+        append(lending.outbox(), eventOf("BookPlacedOnHold", "event-1", "aggregate-1"));
+
+        Assertions.assertEquals(1, dispatcher.dispatchOnce());
+        Assertions.assertEquals(1, lending.outbox().attempts("event-1", "slow"));
+        Assertions.assertEquals(140L, lending.outbox().nextAttempt("event-1", "slow"));
+    }
+
     // Doc: docs/runtime.md#event-delivery: up to 5 attempts, delays 100/200/400/800 ms, then dead letter holds the aggregate, not the module; docs/runtime.md#rules-the-tests-pin-down: ordering per publishing aggregate.
     @Test
     @DisplayName("dead letters after five attempts, holding the aggregate but not the module")
@@ -379,6 +441,7 @@ final class DispatcherTest {
         Assertions.assertTrue(lending.outbox().isDeadLettered("a-1", "book-handler"));
         Assertions.assertTrue(lending.outbox().isAggregateHeld("lending", "aggregate-a"));
         Assertions.assertEquals(5, lending.outbox().attempts("a-1", "book-handler"));
+        Assertions.assertEquals(0, lending.outbox().attempts("a-2", "book-handler"));
         Assertions.assertFalse(lending.outbox().isSent("a-2"));
         Assertions.assertTrue(lending.outbox().isSent("b-1"));
 
@@ -392,6 +455,7 @@ final class DispatcherTest {
         Assertions.assertEquals(List.of("b-1", "b-2"), delivered);
         Assertions.assertTrue(lending.outbox().isSent("b-2"));
         Assertions.assertFalse(lending.outbox().isSent("a-2"));
+        Assertions.assertEquals(0, lending.outbox().attempts("a-2", "book-handler"));
     }
 
     // Doc: docs/runtime.md#rules-the-tests-pin-down: Publisher identity: a handler's published event is appended in the handler's transaction; Dispatch: it waits for the next pass.

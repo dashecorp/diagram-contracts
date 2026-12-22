@@ -624,6 +624,87 @@ test('with maxAttempts 2 the failing handler is dead-lettered and the other rece
   assert.equal(dispatcher.dispatchOnce(), 0)
 })
 
+test("a dead letter stops the event's later handlers", () => {
+  const m1 = createMemoryModule({
+    publishes: { publisher: ['BookPlacedOnHold'] },
+    handles: { first: ['BookPlacedOnHold'] },
+  })
+  const m2 = createMemoryModule({
+    publishes: {},
+    handles: { second: ['BookPlacedOnHold'] },
+  })
+  const clock = new FakeClock()
+  const bus = createBus({ modules: { m1, m2 } })
+  let failingRuns = 0
+  let laterRuns = 0
+
+  bus.subscribe(
+    { handlerId: 'a-fails', module: 'm1', component: 'first', type: 'BookPlacedOnHold' },
+    () => {
+      failingRuns += 1
+      throw new Error('permanent failure')
+    },
+  )
+  bus.subscribe(
+    { handlerId: 'b-later', module: 'm2', component: 'second', type: 'BookPlacedOnHold' },
+    () => {
+      laterRuns += 1
+    },
+  )
+  bus.seal()
+
+  const dispatcher = createDispatcher({ bus, clock, maxAttempts: 1 })
+  appendTo(
+    m1.outbox,
+    makeEvent('BookPlacedOnHold', 'event-1', 'aggregate-1'),
+    'm1',
+  )
+
+  assert.equal(dispatcher.dispatchOnce(), 1)
+  assert.equal(failingRuns, 1)
+  assert.equal(laterRuns, 0)
+  assert.ok(m1.outbox.isDeadLettered('event-1', 'a-fails'))
+  assert.equal(m1.outbox.attempts('event-1', 'a-fails'), 1)
+  assert.equal(m1.outbox.attempts('event-1', 'b-later'), 0)
+  assert.equal(m2.receipts.has('event-1', 'b-later'), false)
+  assert.equal(m1.outbox.isSent('event-1'), false)
+  assert.ok(m1.outbox.isAggregateHeld('m1', 'aggregate-1'))
+
+  clock.advance(100000)
+  assert.equal(dispatcher.dispatchOnce(), 0)
+  assert.equal(laterRuns, 0)
+  assert.equal(m2.receipts.has('event-1', 'b-later'), false)
+})
+
+test('a retry is due its delay after the failure, not after the start of the pass', () => {
+  const lending = createMemoryModule({
+    publishes: { patron: ['BookPlacedOnHold'] },
+    handles: {},
+  })
+  const book = createMemoryModule({
+    publishes: {},
+    handles: { book: ['BookPlacedOnHold'] },
+  })
+  const clock = new FakeClock()
+  const bus = createBus({ modules: { lending, book } })
+
+  bus.subscribe(
+    { handlerId: 'slow', module: 'book', component: 'book', type: 'BookPlacedOnHold' },
+    () => {
+      clock.advance(40)
+      throw new Error('failed 40 ms into the pass')
+    },
+  )
+  bus.seal()
+
+  const dispatcher = makeDispatcher({ bus, clock })
+  append(lending.outbox, makeEvent('BookPlacedOnHold', 'event-1', 'aggregate-1'))
+
+  assert.equal(dispatcher.dispatchOnce(), 1)
+  assert.equal(lending.outbox.attempts('event-1', 'slow'), 1)
+  assert.equal(lending.outbox.nextAttempt('event-1', 'slow'), 140)
+})
+
 test('dead letters after five attempts, holding the aggregate but not the module', () => {
   const manifests: Record<string, Manifest> = {
     lending: {
