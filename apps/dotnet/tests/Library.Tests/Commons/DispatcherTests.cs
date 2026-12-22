@@ -398,6 +398,88 @@ public sealed class DispatcherTests
         Assert.AreEqual(0, dispatcher.DispatchOnce());
     }
 
+    [TestMethod(DisplayName = "a dead letter stops the event's later handlers")]
+    public void ADeadLetterStopsTheEventsLaterHandlers()
+    {
+        Manifest m1Manifest = ManifestFor(
+            "publisher", "BookPlacedOnHold", "first", "BookPlacedOnHold");
+        Manifest m2Manifest = ManifestFor(handleComponent: "second", handleType: "BookPlacedOnHold");
+        MemoryModule m1 = Memory.CreateMemoryModule(m1Manifest);
+        MemoryModule m2 = Memory.CreateMemoryModule(m2Manifest);
+        FakeClock clock = new FakeClock();
+        Bus bus = Buses.CreateBus(new BusOptions(
+            new Dictionary<string, ModulePorts>(StringComparer.Ordinal)
+            {
+                ["m1"] = m1,
+                ["m2"] = m2,
+            }));
+        int failingRuns = 0;
+        int laterRuns = 0;
+
+        bus.Subscribe(
+            new HandlerRegistration("a-fails", "m1", "first", "BookPlacedOnHold"),
+            _ =>
+            {
+                failingRuns += 1;
+                throw new InvalidOperationException("permanent failure");
+            });
+        bus.Subscribe(
+            new HandlerRegistration("b-later", "m2", "second", "BookPlacedOnHold"),
+            _ => { laterRuns += 1; });
+        bus.Seal();
+
+        Dispatcher dispatcher = Dispatchers.CreateDispatcher(new DispatcherOptions(bus, clock, 1));
+        AppendTo(m1.Outbox, MakeEvent("BookPlacedOnHold", "event-1", "aggregate-1"), "m1");
+
+        Assert.AreEqual(1, dispatcher.DispatchOnce());
+        Assert.AreEqual(1, failingRuns);
+        Assert.AreEqual(0, laterRuns);
+        Assert.IsTrue(m1.Outbox.IsDeadLettered("event-1", "a-fails"));
+        Assert.AreEqual(1, m1.Outbox.Attempts("event-1", "a-fails"));
+        Assert.AreEqual(0, m1.Outbox.Attempts("event-1", "b-later"));
+        Assert.IsFalse(m2.Receipts.Has("event-1", "b-later"));
+        Assert.IsFalse(m1.Outbox.IsSent("event-1"));
+        Assert.IsTrue(m1.Outbox.IsAggregateHeld("m1", "aggregate-1"));
+
+        clock.Advance(100000);
+        Assert.AreEqual(0, dispatcher.DispatchOnce());
+        Assert.AreEqual(0, laterRuns);
+        Assert.IsFalse(m2.Receipts.Has("event-1", "b-later"));
+    }
+
+    [TestMethod(DisplayName = "a retry is due its delay after the failure, not after the start of the pass")]
+    public void ARetryIsDueItsDelayAfterTheFailureNotAfterTheStartOfThePass()
+    {
+        Manifest lendingManifest = ManifestFor("patron", "BookPlacedOnHold");
+        Manifest bookManifest = ManifestFor(handleComponent: "book", handleType: "BookPlacedOnHold");
+        MemoryModule lending = Memory.CreateMemoryModule(lendingManifest);
+        MemoryModule book = Memory.CreateMemoryModule(bookManifest);
+        FakeClock clock = new FakeClock();
+        Bus bus = Buses.CreateBus(new BusOptions(
+            new Dictionary<string, ModulePorts>(StringComparer.Ordinal)
+            {
+                ["lending"] = lending,
+                ["book"] = book,
+            }));
+
+        bus.Subscribe(
+            new HandlerRegistration("slow", "book", "book", "BookPlacedOnHold"),
+            _ =>
+            {
+                clock.Advance(40);
+                throw new InvalidOperationException("failed 40 ms into the pass");
+            });
+        bus.Seal();
+
+        Dispatcher dispatcher = MakeDispatcher(bus, clock);
+
+        Append(lending.Outbox, MakeEvent("BookPlacedOnHold", "event-1", "aggregate-1"));
+
+        Assert.AreEqual(1, dispatcher.DispatchOnce());
+        Assert.AreEqual(1, lending.Outbox.Attempts("event-1", "slow"));
+        Assert.AreEqual(140L, lending.Outbox.NextAttempt("event-1", "slow"));
+    }
+
     [TestMethod(DisplayName = "dead letters after five attempts, holding the aggregate but not the module")]
     public void DeadLettersAfterFiveAttemptsHoldingTheAggregateButNotTheModule()
     {

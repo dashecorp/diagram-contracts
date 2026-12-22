@@ -36,7 +36,8 @@ Both apps give a handler up to 5 attempts at an event: `MAXIMUM_DELIVERY_ATTEMPT
 first, second, third and fourth failures its own next attempt is due 100, 200, 400 and 800 ms later, and a failure at
 attempt 5 dead-letters the event. These numbers are the only part of this page held for the C# port; every other
 statement is asserted by a Node test. The Java app gives the same 5 attempts with the same delays (D104, its tests
-written first); no Java constant exists yet. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
+written first): its dispatcher holds the first delay and the doubling since #402, the number 5 comes with its
+composition root, and no check reads the Java constants yet. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
 
 ## Commons: bus, outbox, dispatcher
 
@@ -144,9 +145,10 @@ order, with the members of each object type; it is generated from the face and i
   another dispatcher got there first: the effects roll back and it counts as delivered, not as a failure. One a
   handler raises for any other pair is an ordinary failure. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a repeat after a crash between commit and markSent runs no handler twice --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a receipt whose has() missed once still delivers once and marks the row sent --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler raising a DuplicateReceiptError for another pair is a failure -->
 - **Retries belong to the dispatcher.** It computes the attempt number from the row's `attempts` and the handler's
-  next attempt time from the injected clock, doubling the handler's delay after each of its failures (the numbers are
-  in the paragraph under [Event delivery](#event-delivery)). At attempt `maxAttempts` it calls `deadLetter` instead
-  of `failed`. A retry reruns only the handlers with no receipt. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt -->
+  next attempt time from the injected clock, read when the failure is recorded and not at the start of the pass,
+  doubling the handler's delay after each of its failures (the numbers are in the paragraph under
+  [Event delivery](#event-delivery)). At attempt `maxAttempts` it calls `deadLetter` instead of `failed`, and the
+  event's later handlers are not run, in that pass or a later one. A retry reruns only the handlers with no receipt. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a dead letter stops the event's later handlers --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a retry is due its delay after the failure, not after the start of the pass --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a handler that throws twice succeeds on the third due attempt --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > with maxAttempts 2 the failing handler is dead-lettered and the other receipt stays --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > only the failing handler is retried while the successful handler keeps its receipt -->
 - **Ordering is per publishing aggregate.** A row that did not complete holds its aggregate (publishing module plus
   `aggregateId`) for the rest of the pass, so no event overtakes an earlier one from the same aggregate; other
   aggregates carry on. A dead letter keeps the aggregate held in later passes. <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > a row waiting for a retry holds later rows of its aggregate only --> <!-- verified-by: apps/node/test/commons/dispatcher.test.ts > dead letters after five attempts, holding the aggregate but not the module -->
