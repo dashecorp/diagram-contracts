@@ -226,6 +226,27 @@ final class LendingHttpHoldTest {
         }
     }
 
+    // Doc: docs/architecture/flows/place-on-hold.md#the-http-route: when a field appears more than once in the body,
+    // the last one counts. The first bookId below names a copy lending does not know and the first numberOfDays is no
+    // number; the last of each is valid, so the hold is placed on book-1 for 3 days.
+    @Test
+    @DisplayName("S23: placeHttpHold takes the last of a field that appears more than once")
+    void s23PlaceHttpHoldTakesTheLastOfAFieldThatAppearsMoreThanOnce() {
+        try (LendingRig rig = LendingRig.open()) {
+            rig.addBook("book-1");
+            PatronId patron = rig.createPatron(PatronType.REGULAR);
+            String body = "{\"bookId\":\"no-such-book\",\"numberOfDays\":\"3\",\"bookId\":\"book-1\","
+                + "\"libraryBranchId\":\"branch-1\",\"numberOfDays\":3}";
+
+            HoldHttpAnswer answer = rig.lending.placeHttpHold(patron.value(), body);
+
+            Assertions.assertEquals(new HoldHttpAnswer(200, ""), answer);
+            Assertions.assertEquals(
+                List.of(new Hold(LendingRig.book("book-1"), LendingRig.branch("branch-1"), LendingRig.tillAfter(3))),
+                rig.lending.patronHolds(patron));
+        }
+    }
+
     // Doc: docs/architecture/flows/place-on-hold.md#the-http-route: in a body the reason is a JSON string, so a
     // quotation mark in an unknown field's name is escaped. JSON allows two spellings of that escape, and which one
     // is used is not contract.

@@ -79,6 +79,8 @@ text) and optionally `numberOfDays`. The answers are the same in both apps; the 
 - The body is JSON text as its grammar defines it: whitespace may stand between tokens, a string may hold escapes,
   and text that the grammar refuses (a trailing comma, a number written `03`, text after the object) is not valid
   JSON. In a body the reason is a JSON string, so a quotation mark in an unknown field's name is escaped.
+- When a field appears more than once in the body, the last one counts; every field is still checked for an unknown
+  name.
 - Deep nesting never changes the status: a body with nested values holds an unknown field, or is refused as not
   valid JSON where an app's reader bounds the depth (64 levels in C#), and both answers are 400. No depth makes
   the route fail.
