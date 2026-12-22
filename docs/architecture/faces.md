@@ -41,14 +41,19 @@ The shared kernel; it imports nothing. It publishes and handles no event of its 
 
 | Face | Takes | Gives | Rules |
 |---|---|---|---|
-| Make an event | type, aggregate id, payload, event id, time, correlation id, causation id | an event with the [envelope](events.md#envelope-rules) | the event keeps its own copy of the payload; a payload value other than text, a whole number within plus or minus 2^53 - 1, or null is refused |
+| Make an event | type, aggregate id, payload, event id, time, correlation id, causation id | an event with the [envelope](events.md#envelope-rules) | the event keeps its own copy of the payload, and that payload cannot be changed afterwards (an attempt fails); a payload value other than text, a whole number within plus or minus 2^53 - 1, or null is refused |
 | Read an event field | an event, a field name, a parser | the parsed value | missing, not text, or refused by the parser: a malformed-event error naming the field ([reading event fields](../runtime.md#rules-the-tests-pin-down)) |
 | Read a nullable whole number | an event, a field name | the number or null | a missing field is malformed, not null |
 | Result | a value or a rejection | ok or error, and the value or the rejection | |
-| Trim a required text | a field name, a text | the trimmed text, or invalid input naming the field | refuses a text that is blank after trimming |
+| Trim a required text | a field name, a text | the trimmed text, or invalid input naming the field | removes the whitespace at both ends (the exact set is under this table) and nothing inside; refuses a text that is blank after trimming |
 | Library branch id | text | the id, or invalid input | trimmed, not blank |
 | Bus | the modules' ports | register a handler, seal, get a module's publisher, list handlers, module names and ports | [rules the tests pin down](../runtime.md#rules-the-tests-pin-down): wiring is checked at seal, nothing dispatches before it, a publisher can publish only what its manifest lists |
 | Dispatcher | a sealed bus, the clock, the maximum attempts | one pass: how many handler runs it started | [dispatch](../runtime.md#rules-the-tests-pin-down), retries, dead letters, ordering per publishing aggregate |
+
+**Whitespace** is exactly the 25 characters with Unicode's `White_Space` property: U+0009 to U+000D, U+0020,
+U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000. So a non-breaking space
+(U+00A0) is trimmed, and U+FEFF, U+200B, U+180E and U+001C to U+001F are not whitespace and stay. A platform's own
+trim can differ from this set, so a test in each app pins the whole set (D122).
 
 Ports a module hands the bus (all in `ModulePorts`): a **manifest** (the events each component publishes and
 handles), an **outbox store** (append, due, mark sent, failed, dead letter), a **receipt store** (has, record) and a
