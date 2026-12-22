@@ -1,6 +1,7 @@
 src/main/library.catalogue/library/catalogue/CatalogueDatabase.java
 src/main/library.catalogue/module-info.java
 src/main/library.commons/library/commons/Bus.java
+src/main/library.commons/library/commons/DiagramTables.java
 src/main/library.commons/library/commons/Dispatcher.java
 src/main/library.commons/library/commons/DomainEvent.java
 src/main/library.commons/library/commons/DuplicateReceiptError.java
