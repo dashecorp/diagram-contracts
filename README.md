@@ -49,10 +49,11 @@ a product team reuses instead of writing ([runtime](docs/runtime.md)).
 Whether rules and tests-first make a low-cost model (DeepSeek) write code we keep (D19):
 
 <!-- generated:worker-evidence -->
-Across the J07 jobs so far, 552 worker lines had no finding above P3 at their first review, for USD 1.18 of model requests; across the C# port (P9), 0.37 findings per 100 lines.
+Across the J07 jobs so far, 552 worker lines had no finding above P3 at their first review, for USD 1.18 of model requests; across the C# port (P9), 0.37 findings per 100 lines; across the Java app (P10), which the worker built without seeing another app's code, 0.19, for USD 5.70.
 <!-- /generated:worker-evidence -->
 
 The per-phase summary, its baseline and every job are in [the worker page](docs/experiments/worker.md#summary-per-phase).
+What the Java app showed, with its limits, is in [the Java experiment's result](docs/experiments/worker-records.md#the-java-experiments-result), and the rules it taught for briefing the worker are in [Briefing the worker](docs/experiments/worker-briefs.md).
 The numbers above are generated from the [job records](docs/experiments/worker-records.md#summary-per-phase): jobs,
 requests, cost, first-pass lines and the rate per 100 lines are summed from the job ledger and the first-pass table,
 and the gates (`tools/verify/all.ts`) fail when the paragraph or the phase summary disagrees with them. Only the count of findings
