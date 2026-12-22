@@ -1,5 +1,6 @@
 src/main/library.catalogue/module-info.java
 src/main/library.commons/library/commons/Bus.java
+src/main/library.commons/library/commons/Dispatcher.java
 src/main/library.commons/library/commons/DomainEvent.java
 src/main/library.commons/library/commons/DuplicateReceiptError.java
 src/main/library.commons/library/commons/Events.java

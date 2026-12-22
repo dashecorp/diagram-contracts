@@ -502,7 +502,7 @@ test('item 4: the worker evidence is summed from the ledger and first-pass rows 
   assert.deepEqual(workerPhases(repo), [
     { jobs: '2 (0)', requests: 72, cost: 1.18, lines: 552, findings: 0, per100: 0 },
     { jobs: '13 (7)', requests: 333, cost: 5.61, lines: 5367, findings: 20, per100: 0.37 },
-    { jobs: '2 (1)', requests: 31, cost: 0.5, lines: 664, findings: 1, per100: 0.15 },
+    { jobs: '3 (1)', requests: 39, cost: 0.62, lines: 832, findings: 1, per100: 0.12 },
   ])
   assert.throws(() => tableUnder('# Page\n', 'Job ledger', 'x.md'), /^Error: x\.md: no "## Job ledger" section$/)
   assert.throws(() => tableUnder('## Job ledger\n\nText.\n\n## Next\n\n| a |\n|---|\n| 1 |\n', 'Job ledger', 'x.md'),

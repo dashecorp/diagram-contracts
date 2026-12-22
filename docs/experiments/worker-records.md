@@ -30,6 +30,7 @@ The [worker guide](worker.md) explains how to read these measurements. The ledge
 | P9-3 | The catalogue module in C#, against the lead's catalogue tests (D35) | P9 |
 | P9-4 | The lending module in C# (patron, book, daily sheet), against the lead's lending tests (D35, D38) | P9 |
 | P10-1a | Java commons, first part: events, results, `LibraryBranchId`, the bus and its ports, against the lead's commons tests, written first from the docs (ADR 0009, D104). The first job in which the worker sees no code of the other apps (D121) | P10 |
+| P10-1b | Java commons, second part: the dispatcher (one pass over the due outbox rows, receipts, retries with backoff, dead letters, ordering per publishing aggregate), against the lead's 16 dispatcher tests, written first from the docs | P10 |
 
 ## Job ledger
 
@@ -90,6 +91,7 @@ Updated by hand after each job. Cost is what the gateway accounted for the job's
 | J07-4 build | #127 | 40 (three rounds: 15 + 16 + 9) | 0.718 | round 1 used all 15 steps reading and wrote nothing, but asked the right question (a required recorder parameter would break the existing scenario tests; ruled optional); round 2 wrote all seven files in 15 steps and stopped at three DOTNET findings the lead's brief caused (it named JSON types in `Main.cs`, whose rule refuses them; ruled: Commons formats the line); round 3 (9 steps) fixed them, renamed `Open` to `StartFlow` after the build-file rule read it as a database open, and ran 230 .NET tests green | Lead read: none above P3 (N1: a comment cites flow-recorder.ts, not main.ts). Fresh review: APPROVE, no P1 or P2; its P3s are about the lead's gates (R1, R2), not the worker's patch | - |
 | P10-1a build | #399 | 27 (two rounds: 15 + 12) | 0.479 | round 1 used all 15 steps and wrote 14 classes; round 2 wrote the other 9 and reached a green run; all 53 tests green | Lead read every line: L1 (P2: `Result` had no equality, a faces-page row the lead's tests did not pin), L2 (P3: an event hands out a payload copy that can still be changed; no doc rule covers it yet), L3 (P3: an empty source file it created by accident and could not delete; the lead removed it) | `javac -Xlint:all -Werror`: serial warnings on its four error classes, fixed in the same round. The fact reader refused the empty file until it held a package line |
 | P10-1a fix | #399 | 4 | 0.018 | one round (4 of 15 steps); 54 green | L1, against the lead's new test | - |
+| P10-1b build | #402 | 8 | 0.122 | one round (8 of 15 steps): it read the rules, the tests and their doubles, wrote the one class and ran the check once; all 70 tests green on the first run | Lead read every line: none above P3. D1 (P3: the retry delay doubles with no bound, so far more attempts than the apps allow would overflow it), D2 (P3: comments cite the brief's rule numbers, which this repository does not hold), D3 (P3: `create` refuses a null argument and a maximum below 1, which no doc row states and no test pins) | - |
 
 **J02 totals:** 38 worker requests, USD 0.31; 2 accepted worker patches (build, fix) plus 1 reviewer commit (5 fixtures, 1 fix). Follow-ups: #9 (type-checking for G7), #10 (G5 comparison rule).
 
@@ -110,7 +112,7 @@ The P10 row was added on 2026-12-22 and is updated by hand after each Java job.
 | P2 (J02 to J06) | 30 (16) | 1,224 (and 6 plans) | 20.16 | 0.67 | 4,902 (J06 only) | 25 | 0.51 | 44 |
 | P9 (the C# port) | 13 (7) | 333 | 5.61 | 0.43 | 5,367 | 20 | 0.37 | 6 |
 | J07 (J07-3, J07-4) | 2 (0) | 72 | 1.18 | 0.59 | 552 | 0 | 0 | 6 |
-| P10 (the Java app, so far P10-1a) | 2 (1) | 31 | 0.50 | 0.25 | 664 | 1 | 0.15 | 0 (one empty file deleted) |
+| P10 (the Java app, so far P10-1a and P10-1b) | 3 (1) | 39 | 0.62 | 0.21 | 832 | 1 | 0.12 | 0 (one empty file deleted) |
 
 **Baseline.** No like-for-like baseline exists yet. The nearest is J07-2 against J07-4: the Node flow
 recorder (J07-2) was written by an Opus agent and needed eight fresh review rounds, most of them on
@@ -144,6 +146,7 @@ fix commits.
 | J07-3 | 332 | 0 above P3 (R1 was a defect in the existing use case, not in the worker's patch) | 0 | 6 (two P3 fixes: the root's HTTP types, one import) | A brief naming every file, route, status code, record and message; a restart note with the earlier round's plan and a cap on reading steps when a round spent its steps reading |
 | J07-4 | 220 | 0 above P3 (N1: a wrong file named in a comment) | 0 | 0 (the lead's half first: gates and the 3 recorder tests, written by an Opus agent and read by the lead) | Both stalls were the lead's brief: an unchecked "required" against the existing tests, and a type the target file's gate role refuses; briefs are now checked against the target file's gate role first |
 | P10-1a | 664 | 1 above P3 at the lead's read (L1); 2 P3 (L2, L3) | 0.2 | 0 (the lead wrote the 51 tests first: 866 lines; one more test for L1: 18 lines) | Names and shapes came from the faces page's Java table and the tests alone; the one miss was a doc row with no test. Now: when a convention on the faces page holds for a type, a test pins it for that type |
+| P10-1b | 168 | 0 above P3 (D1-D3 are P3 follow-ups) | 0 | 0 (the lead wrote the 16 tests and their 10 doubles first: 1,206 lines) | The brief restated the ten delivery rules of the runtime page, which the worker does not have, in neutral words, and a test pinned each one; the worker read every double before it wrote. Now: a brief names each rule as the docs name it, so the comments that cite it mean something in the repository |
 
 So far the worker fixes everything a precise list names, and repeats the same patterns when the
 list is absent. J06-D is the first job built under the new gates and brief.
