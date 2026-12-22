@@ -144,4 +144,11 @@ src/main/library.lending/library/lending/patronprofile/web/JsonReader.java
 src/main/library.lending/library/lending/patronprofile/web/JsonString.java
 src/main/library.lending/library/lending/patronprofile/web/JsonValue.java
 src/main/library.lending/module-info.java
+src/main/library.main/library/main/Drain.java
+src/main/library.main/library/main/HttpExchangeAdapter.java
+src/main/library.main/library/main/HttpRequest.java
+src/main/library.main/library/main/HttpResponse.java
+src/main/library.main/library/main/LibraryApp.java
+src/main/library.main/library/main/LibraryDependencies.java
+src/main/library.main/library/main/LibraryMain.java
 src/main/library.main/module-info.java

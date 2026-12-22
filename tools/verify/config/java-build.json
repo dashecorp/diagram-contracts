@@ -8,7 +8,7 @@
   "pins": [
     {
       "path": "javac-sources.txt",
-      "sha256": "de49eeed12a9745a046cf30d241aba8a742abd5d5872cdc1e03438c1976fe0f8"
+      "sha256": "30f14c7af7a33709687056c6a4d36c65197f1f93fe6c6b7353be7f061ba81740"
     },
     {
       "path": "src/main/library.catalogue/module-info.java",
@@ -210,7 +210,7 @@
     },
     {
       "path": "src/test/library/tests/main/MainExchangeTest.java",
-      "sha256": "4e460f1b979f265b73d3e6ad7cc0d100bd32cd47c529c2e44b404e89eb29900f"
+      "sha256": "4726fe2dbf742c2ce3a1b99741aca3d746ede0b15de5530041efc14eefd9593e"
     },
     {
       "path": "src/test/library/tests/main/MainFlowTest.java",

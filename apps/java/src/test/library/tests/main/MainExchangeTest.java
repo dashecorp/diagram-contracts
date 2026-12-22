@@ -37,7 +37,9 @@ final class MainExchangeTest {
     }
 
     // Doc: docs/architecture/flows/place-on-hold.md#the-http-route: 422 with the reason of check 4, "patron already
-    // holds this book", as a body sent with content type application/json (S23).
+    // holds this book", as a body sent with content type application/json (S23). The second request comes before
+    // anything is delivered: after a drain the copy would be on hold in lending, and check 3 ("book is not
+    // available") would answer first.
     @Test
     @DisplayName("S23/J07-3: a rejected hold is served through an exchange as 422 with a JSON content type and the reason")
     void s23J073ARejectedHoldIsServedThroughAnExchangeAs422WithAJsonContentTypeAndTheReason() throws IOException {
@@ -46,7 +48,6 @@ final class MainExchangeTest {
             rig.app.drain();
             PatronId patron = rig.createPatron(PatronType.REGULAR);
             Assertions.assertEquals(200, rig.hold(patron.value(), MainRig.holdBody(copy.value(), "3")).status());
-            rig.app.drain();
             HttpHandler handler = rig.app.httpHandler();
             RecordedExchange exchange = new RecordedExchange(
                 "POST", "/profiles/" + patron.value() + "/holds", MainRig.holdBody(copy.value(), "3"));
