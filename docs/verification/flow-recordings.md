@@ -81,9 +81,10 @@ node --disallow-code-generation-from-strings tools/verify/flows.ts --logs <logs>
   `G5 <app> <flow>: <outcome>` line per designed flow (`matches the diagram`, `does not match the diagram` or
   `no log`), then `G5 <app> (<mode>): passed` or `G5 <app> (<mode>): failed`, the same verdict as the exit code. <!-- verified-by: tools/verify/flows.test.ts > G5: every pilot log matching its diagram passes, and a missing non-pilot log is only counted --> <!-- verified-by: tools/verify/flows.test.ts > G5: a pilot flow without a log fails --> <!-- verified-by: tools/verify/configured-flows.test.ts > the standalone G5 command compares emitted files in the requested modes without installing TypeScript -->
 - An empty or malformed log counts as `does not match the diagram`. <!-- verified-by: tools/verify/flows.test.ts > G5: an empty log, an unknown flow, a malformed log, a difference and a stray file each fail -->
-- The logs are written by app code, so they are read as untrusted: a log over 1 MiB is refused unread, a link named
-  like a log is not followed, a value holding a control character fails at its line, and a file name holding one is
-  printed escaped, so no recorded text can start a line of the CI log. <!-- verified-by: tools/verify/configured-flows.test.ts > G5: the standalone command refuses an oversized log, a link and a control character without printing it raw --> <!-- verified-by: tools/verify/flows.test.ts > G5: a log line that is not exactly one record fails at its line -->
+- The logs are written by app code, so they are read as untrusted: only a file named like a log is opened, a log
+  over 1 MiB is refused unread, a link named like a log is not followed, a log that cannot be read fails its flow, a
+  value holding a control character fails at its line, and a file name or a system message holding one is printed
+  escaped, so no recorded text can start a line of the CI log. <!-- verified-by: tools/verify/configured-flows.test.ts > G5: the standalone command refuses an oversized log, a link and a control character without printing it raw --> <!-- verified-by: tools/verify/flows.test.ts > G5: a log line that is not exactly one record fails at its line --> <!-- verified-by: tools/verify/flows.test.ts > G5: only a name of the log form is opened, an unreadable log fails its flow, and a message is printed escaped -->
 
 ## How the evidence is produced
 

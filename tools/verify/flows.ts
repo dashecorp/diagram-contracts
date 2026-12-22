@@ -12,7 +12,7 @@ import path from 'node:path'
 
 import { group } from './checked.ts'
 import { loadReviewedLibraryConfig } from './repository-build-target.ts'
-import { MAX_LOG_BYTES, configuredFlows, type FlowMode, type FlowResult, type LogEntry } from './engine/flows.ts'
+import { MAX_LOG_BYTES, configuredFlows, isFlowLogName, printable, type FlowMode, type FlowResult, type LogEntry } from './engine/flows.ts'
 
 export { FlowLogError, loadFlows, readFlowLog } from './engine/flows.ts'
 export type { DesignedFlow, FlowDifference, FlowMode, FlowOutcome, FlowRecord, FlowResult, LogEntry } from './engine/flows.ts'
@@ -73,14 +73,23 @@ export function reportLines(app: string, mode: FlowMode, result: { failed: boole
  * file over MAX_LOG_BYTES is marked, not read. Opening a descriptor is reserved to the config snapshot reader
  * (production-dependencies.test.ts), so the size is checked by lstat before the read: CI runs this only after the
  * app's tests have ended, and for Java on copies in a root-owned directory nobody else can change.
+ *
+ * App code chose every name in the directory, so only a name of the log form is opened: a system error for any other
+ * name would carry that name raw into the output. A log that cannot be read, or is gone since the directory was
+ * listed, is marked and reported for its flow, never as the system's message.
  */
-function readLogEntry(dir: string, name: string): LogEntry {
+export function readLogEntry(dir: string, name: string): LogEntry {
+  if (!isFlowLogName(name)) return { name, text: null }
   const file = path.join(dir, name)
-  // Node's Stats has size; the reviewed declarations (types/node.d.ts) name it only for fstatSync.
-  const stat = lstatSync(file) as ReturnType<typeof lstatSync> & { size: number }
-  if (!stat.isFile()) return { name, text: null }
-  if (stat.size > MAX_LOG_BYTES) return { name, text: null, tooLarge: true }
-  return { name, text: readFileSync(file, 'utf8') }
+  try {
+    // Node's Stats has size; the reviewed declarations (types/node.d.ts) name it only for fstatSync.
+    const stat = lstatSync(file) as ReturnType<typeof lstatSync> & { size: number }
+    if (!stat.isFile()) return { name, text: null }
+    if (stat.size > MAX_LOG_BYTES) return { name, text: null, tooLarge: true }
+    return { name, text: readFileSync(file, 'utf8') }
+  } catch {
+    return { name, text: null, unreadable: true }
+  }
 }
 
 function readLogEntries(dir: string): LogEntry[] | null {
@@ -117,6 +126,7 @@ try {
   if (options !== null) process.exitCode = checkRecordings(repo, flows, options)
 } catch (error) {
   if (!import.meta.main) throw error
-  console.log(`flows: ${error instanceof Error ? error.message : String(error)}`)
+  // A message of the system can quote a path: printed escaped, so no text in it starts a line of the CI log.
+  console.log(`flows: ${printable(error instanceof Error ? error.message : String(error))}`)
   process.exitCode = 1
 }

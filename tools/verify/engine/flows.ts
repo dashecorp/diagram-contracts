@@ -46,10 +46,11 @@ export type FlowOutcome = 'matches the diagram' | 'does not match the diagram' |
 export type FlowResult = { flow: string; pilot: boolean; outcome: FlowOutcome }
 
 /**
- * One entry of an app's log directory; text is null for anything but a regular file. tooLarge marks a regular file
- * over MAX_LOG_BYTES, which the reader does not read: the logs are written by app code, so their size is untrusted.
+ * One entry of an app's log directory; text is null for anything but a regular file named like a log. tooLarge marks a
+ * regular file over MAX_LOG_BYTES, which the reader does not read: the logs are written by app code, so their size is
+ * untrusted. unreadable marks a log the reader could not read (no permission, or gone since the directory was listed).
  */
-export type LogEntry = { name: string; text: string | null; tooLarge?: true }
+export type LogEntry = { name: string; text: string | null; tooLarge?: true; unreadable?: true }
 
 /** The largest flow log read, in bytes: a pilot flow's log is a few kilobytes. */
 export const MAX_LOG_BYTES = 1024 * 1024
@@ -66,6 +67,11 @@ export class FlowLogError extends Error {
 const ACTOR = 'actor'
 const RECORD_KEYS = ['flow', 'kind', 'name', 'publication', 'receiver', 'sender', 'seq']
 const LOG_FILE = new RegExp(`^(${FLOW_NAME})\\.jsonl$`)
+
+/** Whether a directory entry is named like a flow log, <flow-name>.jsonl: the only names the reader opens. */
+export function isFlowLogName(name: string): boolean {
+  return LOG_FILE.test(name)
+}
 /** A call, or one publication: an event from one sender delivered to a set of receivers (D10). */
 type Step = { kind: FlowRecord['kind']; sender: string; receivers: string[]; name: string }
 type DiagramStep = Step & { lines: number[] }
@@ -82,8 +88,8 @@ function isText(value: unknown): value is string {
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu
 
-/** A name as printed: each control character as a \uXXXX escape, everything else unchanged. */
-function printable(name: string): string {
+/** A name or message as printed: each control character as a \uXXXX escape, everything else unchanged. */
+export function printable(name: string): string {
   return name.replace(CONTROLS, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
@@ -274,7 +280,8 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
 
     for (const entry of [...(entries ?? [])].sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const match = LOG_FILE.exec(entry.name)
-      if (match === null || (entry.text === null && entry.tooLarge !== true)) {
+      const unread = entry.tooLarge === true || entry.unreadable === true
+      if (match === null || (entry.text === null && !unread)) {
         lines.push(`FLOWS ${app} ${printable(entry.name)}: not a flow log (a file named <flow-name>.jsonl)`)
         continue
       }
@@ -286,7 +293,9 @@ export function flowChecks(isWebParticipant: (name: string) => boolean) {
       }
       tested.add(flow)
       if (entry.text === null) {
-        lines.push(`FLOWS ${app} ${flow}: the log is larger than ${MAX_LOG_BYTES} bytes`)
+        lines.push(entry.tooLarge === true
+          ? `FLOWS ${app} ${flow}: the log is larger than ${MAX_LOG_BYTES} bytes`
+          : `FLOWS ${app} ${flow}: the log could not be read`)
         differing.add(flow)
         continue
       }
