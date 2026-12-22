@@ -169,11 +169,11 @@ a result is `Result<T, E>`.
 | Neutral row | Java |
 |---|---|
 | Create the module | `CatalogueModule.create(new CatalogueDependencies(database, bus, clock, ids))`; `CatalogueDatabase.openInMemory()`, `ports()`, `close()`; the clock is a `LongSupplier`, the ids a `Supplier<String>` |
-| AddBook | `Catalogue.addBook(new AddBookInput(isbn, title, author))` returning `Result<Book, ValidationError>`; `Book` has `id()`, `isbn()`, `title()`, `author()` |
-| AddBookInstance | `Catalogue.addBookInstance(new AddBookInstanceInput(isbn, bookType, libraryBranchId))` returning `Result<BookInstance, AddBookInstanceRejection>`; the rejection is `RejectedInput(error())` or `UnknownIsbn(isbn)`; `BookInstance` has `id()`, `isbn()`, `bookType()`, `libraryBranchId()` |
+| AddBook | `Catalogue.addBook(new AddBookInput(isbn, title, author))` returning `Result<Book, ValidationError>`; the input holds the three texts as given; `Book` has `id()` (a `BookId`), `isbn()` (an `Isbn`), `title()`, `author()` |
+| AddBookInstance | `Catalogue.addBookInstance(new AddBookInstanceInput(isbn, bookType, libraryBranchId))` returning `Result<BookInstance, AddBookInstanceRejection>`; the input holds the three texts as given; the rejection is `RejectedInput(error())` or `UnknownIsbn(isbn)`, which holds the ISBN as text; `BookInstance` has `id()` (a `BookId`), `isbn()` (an `Isbn`), `bookType()` (a `BookType`), `libraryBranchId()` (a `LibraryBranchId`) |
 | Values | `BookId`, `Isbn`, `BookType` (`Circulating`, `Restricted`): each `of(String)` returning `Result`, with `value()` |
-| Find a book (test seam) | `Catalogue.findBook(isbn)` returning `Optional<Book>` |
-| Instances of a book (test seam) | `Catalogue.instancesOf(isbn)` returning `List<BookInstance>` |
+| Find a book (test seam) | `Catalogue.findBook(isbn)` returning `Optional<Book>`; the ISBN is text, and a text that is no ISBN finds nothing |
+| Instances of a book (test seam) | `Catalogue.instancesOf(isbn)` returning `List<BookInstance>`; the ISBN is text, and a text that is no ISBN finds nothing |
 | The SQL capability (test seam) | `CatalogueDatabase.sql()` returning `OwnerSql` |
 
 ### library.lending (packages `library.lending`, `.patron`, `.book`, `.dailysheet`)
