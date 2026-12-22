@@ -384,7 +384,7 @@ test('G5: a flow file without a pilot flag, or two diagrams for one flow, fail',
 test('G5: the web participants are those of the web row in layers.md', () => {
   const layers = readFileSync(path.join(architectureDir, 'layers.md'), 'utf8')
   const row = layers.split('\n').find((line) => line.startsWith('| `web/` |'))
-  assert.equal(row, '| `web/` | HTTP adapter (`patronprofile` only) | `node:http` |')
+  assert.equal(row, "| `web/` | HTTP adapter (`patronprofile` only) | the platform's HTTP server |")
   assert.deepEqual([...WEB_PARTICIPANTS], ['patronprofile'])
 })
 

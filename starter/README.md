@@ -20,7 +20,7 @@ The workflow pins checkout and the scanner to the versions reviewed for this exa
 
 ## Docs checks
 
-Use Node 24 (the workflow pins 24.22.3). Node strips the types directly, so the checks need no
+Use Node 24 (the workflow pins 24.24.0). Node strips the types directly, so the checks need no
 compiler, package manager or install. Run `node tools/docs/selftest.ts` to see each broken fixture
 detected. Run `node tools/docs/<check>.ts` with one of these names to check your own docs.
 The checks themselves are the Docs Standard kit in `tools/docs-kit/` (version 0.2.0-pre), copied byte for byte from the

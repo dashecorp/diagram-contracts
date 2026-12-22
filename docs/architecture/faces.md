@@ -11,9 +11,9 @@ updated: reviewed 2026-12-21
 
 A module's **face** is the small set of operations, queries, events and ports through which anything outside the
 module uses it; [modules](modules.md) says who may import whom, and this page says what each module offers. The rows
-are **language-neutral**: the Node, C# and Java apps each map them to their own names, and the tests of every app
+are **language-neutral**: every app maps them to their own names, and the tests of every app
 check the same rows. Only the [Java names](#java-names) are listed here, because the Java tests are written before the
-Java code (D104, #353 step 3); the Node and C# names of the rows that are not test seams are in their `index.ts` and module files.
+Java code (D104, #353 step 3); the other apps' names of the rows that are not test seams are in each module's entry point and module files.
 
 Conventions, the same in every module:
 

@@ -32,7 +32,7 @@ jobs:
       - name: Set up Node 24
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           package-manager-cache: false
 
       - name: Check the install is exactly the reviewed typescript 6.0.3
@@ -127,7 +127,7 @@ jobs:
       - name: Set up Node 24
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           package-manager-cache: false
 
       - name: Gate the .NET build files before any dotnet command (C8, D30, D31)
