@@ -1,5 +1,6 @@
 package library.commons;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
@@ -80,9 +81,10 @@ public final class Events {
         }
     }
 
+    // events.md, Envelope rules, D123: an event is a fact, so its own payload copy is unmodifiable.
     private static Map<String, Object> copyCheckedPayload(Map<String, Object> payload) {
         validatePayload(payload);
-        return new LinkedHashMap<>(payload);
+        return Collections.unmodifiableMap(new LinkedHashMap<>(payload));
     }
 
     private static void validatePayloadValue(String field, Object value) {
