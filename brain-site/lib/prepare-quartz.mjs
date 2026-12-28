@@ -50,6 +50,8 @@ export function pinProblems(pins) {
     if (!/^[0-9a-f]{64}$/.test(String(pins?.quartz?.customStyle?.[key]))) problems.push(`pins.json has no Quartz customStyle ${key}`);
   }
   if (!/^[0-9a-f]{64}$/.test(String(pins?.graph?.sha256Before))) problems.push('pins.json has no graph sha256Before');
+  if (!/^[0-9a-f]{64}$/.test(String(pins?.search?.sha256Before))) problems.push('pins.json has no search sha256Before');
+  for (const name of ['graph', 'search']) if (!Array.isArray(pins?.[name]?.files) || pins[name].files.length !== 2) problems.push(`pins.json does not name the two ${name} files`);
   return problems;
 }
 

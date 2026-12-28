@@ -3,21 +3,24 @@
 // no network. Every page and site here is made up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, readdirSync, cpSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, readdirSync, cpSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { escapeInline, cleanBody, stripFrontmatter, titleOf, gatePage, checkPage, runGate, listAllowed, safeString, navLine, linkTargets, brokenLinks, indexPage, homePage, allowProblem, neutraliseLine } from '../lib/content-gate.mjs';
+import { runInNewContext } from 'node:vm';
+import { escapeInline, cleanBody, stripFrontmatter, titleOf, gatePage, checkPage, runGate, listAllowed, safeString, navLine, homeLabelOf, linkTargets, brokenLinks, indexPage, homePage, allowProblem, neutraliseLine } from '../lib/content-gate.mjs';
 import { symlinkSync } from 'node:fs';
 import { checkConfig, checkTree } from '../lib/config-gate.mjs';
 import { removeLine, siteConfig, basePathOf, siteEnv, pinProblems, installTheme } from '../lib/prepare-quartz.mjs';
 import { patchText } from '../lib/patch-graph.mjs';
+import { patchSearchText } from '../lib/patch-search.mjs';
 import { addPolicy, policyFor, inlineScripts } from '../lib/csp.mjs';
 import { checkHtml, checkCss, checkJs, external, VENDOR_EXEMPT, gate, PAGES_SPECIAL, decode } from '../lib/output-gate.mjs';
 import { HEADERS } from '../lib/headers.mjs';
 import { stripSourceMap } from '../lib/vendor.mjs';
 import { checkLock, kitFiles, lockOf, treeHash, WALL_FILES, assertKitSource, manifestOf } from '../lib/kit-lock.mjs';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 
 const kit = new URL('..', import.meta.url);
 const KIT_DIR = fileURLToPath(kit);
@@ -195,6 +198,12 @@ test('prepare: every pin a build needs is recorded; a missing tree or graph hash
   const noGraph = structuredClone(pins);
   noGraph.graph.sha256Before = null;
   assert.deepEqual(pinProblems(noGraph), ['pins.json has no graph sha256Before']);
+  const noSearch = structuredClone(pins);
+  delete noSearch.search;
+  assert.deepEqual(pinProblems(noSearch), ['pins.json has no search sha256Before', 'pins.json does not name the two search files']);
+  const noFiles = structuredClone(pins);
+  noFiles.search.files = [];
+  assert.deepEqual(pinProblems(noFiles), ['pins.json does not name the two search files']);
   for (const f of ['prepare-quartz.mjs', 'patch-graph.mjs']) assert.doesNotMatch(readFileSync(new URL(`lib/${f}`, kit), 'utf8'), /=== null/, `${f} has no path for an unrecorded pin`);
 });
 
@@ -257,6 +266,70 @@ test('patch-graph: both URLs replaced once, under the base path; a second copy o
   assert.equal(patchText(src, pins.graph.urls, ''), 'loadScript("/static/vendor/d3-7.9.0.min.js"),loadScript("/static/vendor/pixi-8.22.0-csp.min.js")', 'a site at its host\'s root');
   assert.throws(() => patchText(src + src, pins.graph.urls, '/brain'), /occurs 2 times/);
   assert.throws(() => patchText(src + 'https://cdn.jsdelivr.net/other', pins.graph.urls, '/brain'), /left after/);
+});
+
+// The plugin's splitter as it stands in the dist file, inside a template literal, with an index that keeps the function.
+const SPLITTER = 'var script = `var Ci=t=>{let e=[],n=-1,r=-1,i=t.toLowerCase(),s=0;for(let u of i){let o=u.codePointAt(0);o===32||o===10?n!==-1&&(e.push(i.slice(n,r)),n=-1):(n===-1&&(n=s),r=s+1),s+=u.length}return n!==-1&&e.push(i.slice(n)),e},le=new ln.Document({encode:Ci}),hit=(r,t)=>{let l=c=>r.some(g=>c.toLowerCase().startsWith(g.toLowerCase()));return t.filter(l)};`;';
+const splitterOf = (dist) => {
+  const script = runInNewContext(`${dist} script`);
+  return (text) => [...runInNewContext(`var ln={Document:class{constructor(o){this.encode=o.encode}}};${script} le.encode(text)`, { text })];
+};
+
+test('patch-search: each piece is indexed from the start of every word in it, in the pages and in the query', () => {
+  const before = splitterOf(SPLITTER);
+  const after = splitterOf(patchSearchText(SPLITTER));
+  assert.deepEqual(before('see *.pages.dev docs/ci.yml'), ['see', '*.pages.dev', 'docs/ci.yml'], 'as published: only from the start of a piece');
+  assert.deepEqual(after('see *.pages.dev docs/ci.yml'), ['see', 'pages.dev', 'dev', 'docs/ci.yml', 'ci.yml', 'yml']);
+  assert.deepEqual(after('(Blåbær-saft) --'), ['blåbær-saft)', 'saft)', '--'], 'letters beyond ASCII are letters; marks alone stay as they are');
+  assert.deepEqual(after(`x/${'a'.repeat(50)}`), [`x/${'a'.repeat(30)}`, 'a'.repeat(32)], 'cut at 32 characters');
+  const finds = (page, query) => after(query).every((q) => after(page).some((w) => w.startsWith(q)));
+  for (const [page, query] of [['*.pages.dev', 'pages.dev'], ['docs/ci.yml', 'ci.yml'], ['(word)', 'word'], ['v1.13.13', '13.13'], [`docs/${'long-'.repeat(12)}name.md`, `docs/${'long-'.repeat(12)}name.md`]]) assert.ok(finds(page, query), `${query} finds ${page}`);
+  assert.ok(!finds('docs/ci.yml', 'cy.yml'));
+});
+
+test('patch-search: a splitter that is missing or stands twice fails', () => {
+  assert.throws(() => patchSearchText('nothing here'), /occurs 0 times/);
+  assert.throws(() => patchSearchText(SPLITTER + SPLITTER), /occurs 2 times/);
+});
+
+test('patch-search: the words under a result are chosen around a word inside a piece', () => {
+  const hits = (dist) => [...runInNewContext(`var ln={Document:class{}};${runInNewContext(`${dist} script`)} hit(['CI'],['docs/ci.yml','ci','decision'])`)];
+  assert.deepEqual(hits(SPLITTER), ['ci']);
+  assert.deepEqual(hits(patchSearchText(SPLITTER)), ['docs/ci.yml', 'ci'], 'a word start counts, the middle of a word does not');
+});
+
+test('patch-graph, as the build runs it: graph and search are patched; a wrong hash writes nothing', () => {
+  const copy = fresh();
+  cpSync(fileURLToPath(new URL('lib', kit)), join(copy, 'lib'), { recursive: true });
+  const graph = 'load("https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js","https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.js")';
+  const own = structuredClone(pins);
+  own.graph.sha256Before = createHash('sha256').update(graph).digest('hex');
+  own.search.sha256Before = createHash('sha256').update(SPLITTER).digest('hex');
+  writeFileSync(join(copy, 'pins.json'), JSON.stringify(own));
+  // The real path: a script runs only when its own path is the one it was started with, and macOS's temp folder is a link.
+  const script = join(realpathSync(copy), 'lib', 'patch-graph.mjs');
+  const quartz = (search) => tree(Object.fromEntries([...pins.graph.files.map((f) => [f, graph]), ...pins.search.files.map((f, i) => [f, i ? search : SPLITTER])]));
+  const run = (dir) => spawnSync(process.execPath, [script, dir, '/brain'], { encoding: 'utf8' });
+  const good = quartz(SPLITTER);
+  assert.equal(run(good).status, 0);
+  for (const f of pins.graph.files) assert.match(readFileSync(join(good, f), 'utf8'), /\/brain\/static\/vendor\/d3/);
+  for (const f of pins.search.files) assert.equal(readFileSync(join(good, f), 'utf8'), patchSearchText(SPLITTER));
+  const bad = quartz(`${SPLITTER} `);
+  const failed = run(bad);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /search dist .* pinned/);
+  for (const f of pins.graph.files) assert.equal(readFileSync(join(bad, f), 'utf8'), graph, 'no file is written when any file differs');
+});
+
+test('content gate: the link home has the name site.json gives it, plain words only', () => {
+  assert.equal(homeLabelOf({}), 'Brain home');
+  assert.equal(homeLabelOf({ homeLabel: 'All pages' }), 'All pages');
+  assert.equal(navLine('a/b.md', null, 'All pages'), '[← All pages](../index.md)\n\n');
+  assert.throws(() => runGate(tree({ 'notes/a.md': '# A' }), fresh(), { files: [], folders: ['notes'] }, { site: { ...SITE, homeLabel: '<b>' } }), /homeLabel is 1 to 40/);
+  const out = fresh();
+  runGate(tree({ 'notes/a.md': '# A' }), out, { files: [], folders: ['notes'] }, { site: { ...SITE, homeLabel: 'All pages' } });
+  assert.match(readFileSync(join(out, 'notes', 'a.md'), 'utf8'), /\[← All pages\]\(\.\.\/index\.md\)/);
+  for (const homeLabel of ['', ' x', 'x ', 'a](https://e.test)', '<b>x</b>', 'a\nb', 'x'.repeat(41), 5, null]) assert.throws(() => homeLabelOf({ homeLabel }), /homeLabel is 1 to 40/, JSON.stringify(homeLabel));
 });
 
 test('csp: the policy hashes each inline script and comes first in <head>', () => {

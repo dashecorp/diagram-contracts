@@ -26,12 +26,16 @@ Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph
 
 1.4.8: desktop alignment and table tab stops, by Codex. From 1200 px up, every top-level block of a page keeps the centred 40 rem text measure, and three kinds of block break out to one shared width and left edge, the whole main column centred on the text: a table with a third cell in any row, a diagram card and a code block. A two-column table such as Fact/Value stays in the text column. A diagram card no longer takes its drawing's width bucket; the drawing keeps its own size and scrolling inside the card. Below 1200 px nothing changes. A table no longer becomes a tab stop by itself: its region gets `tabindex="-1"` and the "Scroll sideways" hint carries `tabindex="0"`, so only a table that overflows, where the hint shows, is reached with Tab; a hidden hint is skipped. Focus on the hint draws an outline inside the table. No script and no new build step; `pins.json` carries the new `custom.scss` hash. An adopting site needs no workflow change (seb-source#210).
 
+1.4.9: documentation only; no code changes, and what the gates accept and refuse is the same. The README links the stripped public copies of the Quartz 5.1.0 and Mermaid 12.3.0 security reviews that the Shared Engineering Brain keeps in `reviews/`, where it names those reviews.
+
+1.4.10: the search finds a word inside a piece of text, and a site can name its link home. The search plugin splits text only at spaces and matches from the start of each piece, so `*.pages.dev` was not found by "pages.dev", nor `docs/ci.yml` by "ci.yml". `lib/patch-search.mjs` gives the index each piece again from the start of every word in it, cut at 32 characters, and the words under a result are chosen around the match. Marks before a word are ignored: ".github" finds what "github" finds; and marks alone ("--") find only a piece that is nothing but marks. "#word" is still a search for a tag. The two dist files are pinned by hash. `lib/patch-graph.mjs` runs it, so an adopting site needs no workflow change. `site.json` may name the link home with `homeLabel` (1 to 40 letters, digits and spaces); without it the link still reads "Brain home". The page policy and the gates' rules are unchanged (seb-source#232).
+
 ## What is in it
 
 | Part | What it does |
 |---|---|
 | `kit.json` | The kit's name and version |
-| `pins.json` | The Quartz commit and tree hash, the three core edits, the graph files' hash and URLs, and the vendored d3 and pixi.js tarballs with their hashes |
+| `pins.json` | The Quartz commit and tree hash, the three core edits, the graph files' hash and URLs, the search files' hash, and the vendored d3 and pixi.js tarballs with their hashes |
 | `quartz.config.yaml` | The reviewed configuration (JSON, which is valid YAML). A site sets only its title and base URL, from its `site.json` |
 | `assets/custom.scss` | Dashecorp's CSS for the brain sites, installed at Quartz's supported custom style hook |
 | `assets/table-hints.css` | The scroll hint for wide tables (kit 1.4.7), copied to the site root and linked by `lib/diagram-views.mjs` on pages with a table |
@@ -40,7 +44,8 @@ Kit 1.3.1 improves graph link contrast in light and dark mode. The sidebar graph
 | `lib/config-gate.mjs` | Refuses a build whose config, plugins, tree or environment is not the reviewed one |
 | `lib/content-gate.mjs` | Copies only allowlisted Markdown, rewrites it so Quartz sees nothing it could misuse, makes the home page, checks the links |
 | `lib/vendor.mjs` | Fetches d3 7.9.0 and pixi.js 8.22.0 from their pinned npm tarballs into `quartz/static/vendor/` |
-| `lib/patch-graph.mjs` | Points the graph plugin at the vendored files instead of jsDelivr |
+| `lib/patch-graph.mjs` | Points the graph plugin at the vendored files instead of jsDelivr, then patches the search |
+| `lib/patch-search.mjs` | The search's word splitter (kit 1.4.10), used by `patch-graph.mjs` |
 | `lib/offline.sh` | Runs the build with no network |
 | `lib/csp.mjs` | Puts the page policy, no-referrer and noindex first in every page's `<head>` |
 | `lib/headers.mjs` | Writes `_headers`, the response headers Cloudflare Pages sends for every path |
@@ -61,7 +66,7 @@ A wall copies this folder to `brain-site/` and adds files of its own, which are 
 | File | Holds |
 |---|---|
 | `folders.json` | The folder allowlist: `{ "files": [...], "folders": [...] }`, paths relative to the folder the gate reads. Nothing else goes in |
-| `site.json` | `{ "title", "baseUrl", "home", "sourceUrl" }` supplies the site title, its host with an optional path, and the allowlisted file to use as the home page. Omit `home` to generate a list of all pages. `sourceUrl` (optional, `https://github.com/<owner>/<repo>/blob`) is where a release build links each diagram's file at its revision; leave it out for a repository that readers cannot open. `diagramSources` (optional) lists files, or folders ending in `/`, that a diagram-source marker may name although they are not in the gathered tree. Public shared brains are served at `brains.dashecorp.com/<brain>`. Company brains use the same path structure on a separate host behind access control. The router fetches the Cloudflare Pages project as its origin. Links use the router URL. Use that URL's host and path as `baseUrl`. The build sets `BASE_PATH` from the path and patches the graph to load its dependencies from `<base path>/static/vendor/` |
+| `site.json` | `{ "title", "baseUrl", "home", "homeLabel", "sourceUrl" }` supplies the site title, its host with an optional path, and the allowlisted file to use as the home page. Omit `home` to generate a list of all pages. `homeLabel` (optional, 1 to 40 letters, digits and spaces) names the link home, which else reads "Brain home". `sourceUrl` (optional, `https://github.com/<owner>/<repo>/blob`) is where a release build links each diagram's file at its revision; leave it out for a repository that readers cannot open. `diagramSources` (optional) lists files, or folders ending in `/`, that a diagram-source marker may name although they are not in the gathered tree. Public shared brains are served at `brains.dashecorp.com/<brain>`. Company brains use the same path structure on a separate host behind access control. The router fetches the Cloudflare Pages project as its origin. Links use the router URL. Use that URL's host and path as `baseUrl`. The build sets `BASE_PATH` from the path and patches the graph to load its dependencies from `<base path>/static/vendor/` |
 | `kit.lock` | The kit's name, version and tree hash, as `node kit/site/lib/kit-lock.mjs print kit/site` prints them in the kit's own repository |
 | `kit.sha256`, kept outside `brain-site/` (for example `.github/brain-site.sha256`) | The kit's files and their SHA-256, as `node kit/site/lib/kit-lock.mjs manifest kit/site` prints them: one `<SHA-256>  <path>` line per file |
 
@@ -98,7 +103,7 @@ Run gather and build in separate CI jobs. See the site workflow at `.github/work
    - It fetches Quartz at the pinned commit, checks the commit, tree hash and pinned files, then makes the three core edits, stages the fonts and writes the config (`prepare-quartz.mjs`). The root stylesheet resolves its font paths under the site's base path. Quartz copies the fonts and license texts into the published static assets.
    - The config gate runs (`config-gate.mjs`).
    - It runs `npm ci --ignore-scripts --no-audit --no-fund`.
-   - It vendors d3 and pixi.js (`vendor.mjs`) and patches the graph (`patch-graph.mjs`).
+   - It vendors d3 and pixi.js (`vendor.mjs`) and patches the graph and the search (`patch-graph.mjs`).
    - It runs the SVG gate on the render job's files and installs them (`svg-gate.mjs install`): exactly the diagrams the content gate listed, light and dark, each stamped with a comment naming its source file, line and revision, into `quartz/static/diagrams/`, with a manifest of their SHA-256.
    - The config gate runs again.
    - It builds with no network (`offline.sh`) and checks that nothing else in the Quartz tree changed.
@@ -116,7 +121,7 @@ Run gather and build in separate CI jobs. See the site workflow at `.github/work
 
 ## The review's conditions, and where each is enforced
 
-The kit follows the Quartz 5.1.0 security review, whose conditions this README lists. The review takes precedence if a condition differs.
+The kit follows the Quartz 5.1.0 security review, whose conditions this README lists. The review takes precedence if a condition differs. The full review is private; its stripped public copy is [reviews/quartz-5-1-0.md](https://github.com/dashecorp/shared-engineering-brain/blob/main/reviews/quartz-5-1-0.md) in the Shared Engineering Brain (`public/reviews/` of its source repository), with the verdict, the 14 conditions and the findings behind them. The address answers once the brain's public mirror is public.
 
 | # | Condition | Where |
 |---|---|---|
@@ -149,7 +154,7 @@ Search and the graph put the full text of every page into `static/contentIndex.j
 
 ## Diagrams
 
-The Mermaid security review chose option B: Mermaid runs only in CI, in a contained job, and readers get static SVG files in `<img>` elements. Its ten conditions, and where each is enforced:
+The Mermaid security review chose option B: Mermaid runs only in CI, in a contained job, and readers get static SVG files in `<img>` elements. Its stripped public copy is [reviews/mermaid-12-3-0.md](https://github.com/dashecorp/shared-engineering-brain/blob/main/reviews/mermaid-12-3-0.md) in the Shared Engineering Brain (the full review is private, and the address answers once the mirror is public). Its ten conditions, and where each is enforced:
 
 | # | Condition | Where |
 |---|---|---|
@@ -184,7 +189,7 @@ The Mermaid security review chose option B: Mermaid runs only in CI, in a contai
 
 ## What the content gate adds
 
-- **A link home and a date.** Every page but the home page starts with "← Brain home" and, when the gate knows it, the date of its file's last commit (from `git log` in the gather job).
+- **A link home and a date.** Every page but the home page starts with "← Brain home" (or the site's own `homeLabel`) and, when the gate knows it, the date of its file's last commit (from `git log` in the gather job).
 - **A link check.** A relative Markdown link must point at another page of the site. A link to a missing file, a file the allowlist leaves out, or a non-Markdown path fails the build. Use backticks for those instead.
 - **The home page.** The file `site.json` names as `home` becomes `index.md`: its links are rebased to the top, and it carries no link home. Without one, the gate writes a list of every page by folder.
 
