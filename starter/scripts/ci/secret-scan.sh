@@ -30,13 +30,13 @@ quiet=(env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML
   GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false)
 opts=(--root --text --no-textconv --no-ext-diff --no-color --no-show-signature --no-abbrev-commit
-  --pretty=medium --date=unix --diff-merges=first-parent)
+  --pretty=medium --date=unix --diff-merges=first-parent --src-prefix=a/ --dst-prefix=b/)
 
 # The commits gitleaks must report as scanned: those with added or changed text in a file that is still there,
 # counted from the same output of git that gitleaks reads. A file name this count cannot rely on stops the scan.
 want=$("${quiet[@]}" git log -p -U0 "${opts[@]}" "$range" | LC_ALL=C awk '
   /^commit [0-9a-f]+/ { seen = 0; next }
-  /^diff --git ("|.* "b\/)/ { odd = 1 }
+  /^diff --git .*"/ { odd = 1 }
   /^diff --git / { gone = 0; next }
   /^deleted file mode / { gone = 1; next }
   /^@@ / && !gone && !seen { seen = 1; n++ }
