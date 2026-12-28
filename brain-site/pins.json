@@ -30,6 +30,13 @@
       "https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.js": "pixi-8.22.0-csp.min.js"
     }
   },
+  "search": {
+    "files": [
+      "node_modules/@quartz-community/search/dist/index.js",
+      "node_modules/@quartz-community/search/dist/components/index.js"
+    ],
+    "sha256Before": "4e6efb981778459b8d18dd0944ed8b4433243e739931e31249b359748f36e74b"
+  },
   "vendor": [
     {
       "package": "d3",

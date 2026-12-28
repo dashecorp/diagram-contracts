@@ -18,7 +18,7 @@
 // It writes nothing outside the output and diagram folders, and checks its own output before it exits.
 // Run: node kit/site/lib/content-gate.mjs <content root> <output folder, missing or empty> <site folder>
 //        [--diagrams <folder, missing or empty>] [--revision <revision>] [--link]
-//   <site folder> holds folders.json (the allowlist: files, folders) and site.json (title, home, sourceUrl).
+//   <site folder> holds folders.json (the allowlist: files, folders) and site.json (title, home, homeLabel, sourceUrl).
 //   --revision names the build's revision on each diagram; --link links each diagram's file at that revision.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -148,10 +148,18 @@ export function frontmatter({ title, tags }) {
   return ['---', `title: ${JSON.stringify(safeString(title))}`, `tags: [${tags.map((t) => JSON.stringify(t)).join(', ')}]`, '---', ''].join('\n');
 }
 
+// The name of the link home: site.json "homeLabel", else "Brain home". Plain words only: it stands in a Markdown link.
+export const HOME_LABEL = 'Brain home';
+export function homeLabelOf(site) {
+  const label = site?.homeLabel === undefined ? HOME_LABEL : site.homeLabel;
+  if (typeof label !== 'string' || !/^[\p{L}\p{N}](?:[\p{L}\p{N} ]{0,38}[\p{L}\p{N}])?$/u.test(label)) throw new Error('site.json: homeLabel is 1 to 40 letters, digits and spaces');
+  return label;
+}
+
 // The first line of every page but the home page: a link home, and when the file last changed.
-export function navLine(file, date) {
+export function navLine(file, date, label = HOME_LABEL) {
   const home = posix.relative(posix.dirname(file), 'index.md') || 'index.md';
-  return `[← Brain home](${home})${date ? ` · Last changed ${date}` : ''}\n\n`;
+  return `[← ${label}](${home})${date ? ` · Last changed ${date}` : ''}\n\n`;
 }
 
 // The body of a page with its mermaid fences taken out (placeholders), each checked and recorded in `diagrams` (a
@@ -192,7 +200,7 @@ export function gatePage(file, text, date = null, info = null) {
   const { body: raw, found } = bodyWithDiagrams(file, text, info?.diagrams ?? null, info);
   const body = placed(cleanBody(raw), found, file, file, info);
   const tags = [tagOf(file)].filter((t) => TAG_RE.test(t));
-  return frontmatter({ title: titleOf(body, file), tags }) + navLine(file, date) + body;
+  return frontmatter({ title: titleOf(body, file), tags }) + navLine(file, date, info?.homeLabel) + body;
 }
 
 // Relative link targets outside code, as written (anchors and queries kept).
@@ -304,7 +312,7 @@ export function runGate(root, outDir, allow, { dates = {}, site = {}, diagramsDi
   if (link && !sourceLink(site.sourceUrl, revision, 'x')) throw new Error('--link needs a sourceUrl in site.json');
   const title = typeof site.title === 'string' && site.title.trim() ? site.title.trim() : 'Brain';
   const files = listAllowed(root, allow);
-  const info = { diagrams: diagramsDir ? new Map() : null, revision, sourceUrl: site.sourceUrl, link, allowed: new Set(files), diagramSources: site.diagramSources ?? [] };
+  const info = { diagrams: diagramsDir ? new Map() : null, revision, sourceUrl: site.sourceUrl, link, allowed: new Set(files), diagramSources: site.diagramSources ?? [], homeLabel: homeLabelOf(site) };
   if (site.home !== undefined && !files.includes(site.home)) throw new Error(`the home page ${site.home} is not an allowlisted file`);
   const pages = [];
   for (const file of files) {
