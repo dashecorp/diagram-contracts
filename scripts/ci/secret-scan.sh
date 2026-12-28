@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # V-5 (D52): scan one commit range for secrets with a verified gitleaks binary, and fail closed.
 # Usage: scripts/ci/secret-scan.sh <gitleaks binary> <range> <temp dir>
-# The CI step downloads gitleaks 8.30.1, checks its sha256 and works out the range; this script is the part
-# the lead's negative controls ran byte for byte (docs/security/gitleaks-review.md, controls A-E).
+# The CI step downloads gitleaks 8.30.1, checks its sha256 and works out the range; this script is the rest
+# (docs/security/gitleaks-review.md).
 # Fail closed because gitleaks exits 0 with "no leaks found" when git itself fails (upstream #1981, #2129).
 set -euo pipefail
+export GIT_NO_REPLACE_OBJECTS=1
 
 gl="$1"
 range="$2"
@@ -20,16 +21,33 @@ n=$(git rev-list --count "$range")
 echo "scan range: $range ($n commit(s))"
 if [ "$n" -lt 1 ]; then echo "::error::empty commit range"; exit 1; fi
 
+# How git shows the commits. git decides which files are binary from attributes (a `-diff` or `binary` line in
+# .gitattributes), and gitleaks skips binary files without a word (review P1-1): attributes come from the empty
+# tree, user and system git config are not read, and --text shows every file's content. A merge commit is shown
+# against its first parent. File names keep their letters, so git puts quotes only around a name with a quote, a
+# backslash or a control character.
+quiet=(env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML
+  GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=false)
+opts=(--root --text --no-textconv --no-ext-diff --no-color --no-show-signature --no-abbrev-commit
+  --pretty=medium --date=unix --diff-merges=first-parent --src-prefix=a/ --dst-prefix=b/)
+
+# The commits gitleaks must report as scanned: those with added or changed text in a file that is still there,
+# counted from the same output of git that gitleaks reads. A file name this count cannot rely on stops the scan.
+want=$("${quiet[@]}" git log -p -U0 "${opts[@]}" "$range" | LC_ALL=C awk '
+  /^commit [0-9a-f]+/ { seen = 0; next }
+  /^diff --git .*"/ { odd = 1 }
+  /^diff --git / { gone = 0; next }
+  /^deleted file mode / { gone = 1; next }
+  /^@@ / && !gone && !seen { seen = 1; n++ }
+  END { print odd ? "odd-name" : n + 0 }')
+if [ "$want" = odd-name ]; then echo "::error::a file name in the range cannot be scanned safely; use no quotes, backslashes or control characters"; exit 1; fi
+
 log="$tmp/gitleaks.log"
 report="$tmp/gitleaks-report.json"
 # Redacted: this repository's CI logs are public.
 set +e
-# git decides which files are binary from attributes (a `-diff` or `binary` line in .gitattributes), and
-# gitleaks skips binary files without a word (review P1-1): attributes come from the empty tree, user and
-# system git config are not read, and --text shows every file's content.
-env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML \
-  GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-  "$gl" git . --log-opts="--text $range" \
+"${quiet[@]}" "$gl" git . --log-opts="${opts[*]} $range" \
   --exit-code 3 --redact --ignore-gitleaks-allow \
   --no-banner --no-color --log-level info \
   --report-format json --report-path "$report" 2> "$log"
@@ -50,4 +68,9 @@ fi
 if [ "$rc" -ne 0 ]; then echo "::error::gitleaks exited $rc"; exit 1; fi
 grep -q 'no leaks found' "$log.plain" || { echo "::error::no completion line from gitleaks"; exit 1; }
 if grep -q 'partial scan' "$log.plain"; then echo "::error::partial scan"; exit 1; fi
-echo "secret scan clean: $n commit(s) in $range"
+# Every commit was read, not only the ones gitleaks chose to count.
+if ! grep -Eq "^[^ ]+ INF $want commits scanned\.\$" "$log.plain"; then
+  echo "::error::$want commit(s) have text to scan; gitleaks scanned another number"
+  exit 1
+fi
+echo "secret scan clean: $n commit(s) in $range, $want with text to scan"

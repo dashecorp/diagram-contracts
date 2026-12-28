@@ -60,7 +60,7 @@ jobs:
               fi ;;
             *) echo "::error::unsupported event: $EVENT_NAME"; exit 1 ;;
           esac
-          echo "70efb27dcda0dc16e70c2f0ab0ce30257923950ed951727fb554485cd483733c  scripts/ci/secret-scan.sh" \
+          echo "8a82c8a8439a0685639c1a172dc30812673d346bbef6734f6e090db2d23133ec  scripts/ci/secret-scan.sh" \
             | sha256sum --check --strict -
           bash scripts/ci/secret-scan.sh "$bin/gitleaks" "$range" "$work"
 
