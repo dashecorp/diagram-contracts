@@ -3,7 +3,7 @@ title: Open review follow-ups
 kind: working-paper
 status: draft
 owner: lead
-updated: updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex; gathered from the pull request bodies of #127 to #149
+updated: by hand 2026-12-28 by Claude (134-1 and 134-2 are done); before that updated by hand 2026-12-02 by the lead (Claude), at the handover to Codex; gathered from the pull request bodies of #127 to #149
 checked_on: 2026-12-02
 review_by: 2027-01-01
 ---
@@ -32,8 +32,8 @@ was about was removed). Fix one, then mark it done with the pull request that fi
 
 | # | Finding | State |
 |---|---|---|
-| 134-1 | The opening comment in `scripts/ci/secret-scan.sh` says "controls A-E"; it should say A to F2. The script is hash-pinned in `ci.yml`, so the pin changes with it | open (checked) |
-| 134-2 | Optional: `--log-opts="--text --no-textconv <range>"` | open |
+| 134-1 | The opening comment in `scripts/ci/secret-scan.sh` says "controls A-E"; it should say A to F2. The script is hash-pinned in `ci.yml`, so the pin changes with it | done (D130): the comment no longer names the controls |
+| 134-2 | Optional: `--log-opts="--text --no-textconv <range>"` | done (D130) |
 | 134-3 | `--text` can raise false positives on binary files (fails closed) | open (noted) |
 | 134-4 | Section 5 of `docs/security/gitleaks-review.md` shows the pre-fix step; point to the shipped files | open |
 | 134-5 | Run the negative controls on the pinned linux binary, not only the Homebrew build | open |
