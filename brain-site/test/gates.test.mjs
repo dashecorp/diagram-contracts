@@ -467,3 +467,37 @@ test('CSP hashes inline scripts whose end tag carries whitespace or junk (kit 1.
   assert.deepEqual(inlineScripts('<script>b()</script\t\n bar>'), ['b()']);
   assert.deepEqual(inlineScripts('<script src="/x.js"></script>'), []);
 });
+
+test('kit 1.4.11: every selector of the What\'s new look is scoped to the page or the front page, inside .center (never a preview), and every rule on a list or an entry holds ul:has(> li > em)', () => {
+  const scss = readFileSync(join(KIT_DIR, 'assets', 'custom.scss'), 'utf8');
+  const start = scss.indexOf("/* What's new.");
+  assert.ok(start > 0, 'the block starts with its comment');
+  const block = scss.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
+  // The text before each "{" is a selector list, or an at-rule such as @media; split a list at commas outside brackets.
+  const lists = block.split('{').map((part) => part.split(/[;}]/).pop().trim()).filter((part) => part && !part.startsWith('@'));
+  const cond = 'ul:has(> li > em)';
+  let selectors = 0;
+  for (const list of lists) {
+    let depth = 0;
+    let cur = '';
+    const parts = [];
+    for (const ch of list) {
+      if (ch === '(' || ch === '[') depth += 1;
+      if (ch === ')' || ch === ']') depth -= 1;
+      if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+    }
+    parts.push(cur);
+    for (const sel of parts.map((x) => x.trim())) {
+      selectors += 1;
+      assert.match(sel, /^body\[data-slug="(whats-new|index)"\] \.center article > /, `selector not scoped: ${sel}`);
+      // A rule on a list or an entry carries the condition on every ul; the heading and the paragraph beside a list carry it too.
+      assert.equal(sel.split('ul').length, sel.split(cond).length + sel.split('ul > li > em').length - 1, `a ul without the condition: ${sel}`);
+      if (/\b(h2|li|em|a)\b/.test(sel.replace(/#whats-new \+ p:has.*$/, ''))) assert.ok(sel.includes(cond) || sel.includes('ul > li > em'), `no condition: ${sel}`);
+    }
+  }
+  assert.ok(selectors > 20, `${selectors} selectors read`);
+  assert.match(block, /li:not\(:has\(> a\)\) > em:only-child \{\n  color: inherit;/, 'the sweep note keeps the card\'s colour');
+  // The look itself: the action column, and nothing in a rule's content but an empty string.
+  assert.match(block, /grid-template-columns: minmax\(0, 1fr\) 4\.75rem;/);
+  assert.deepEqual([...block.matchAll(/content:\s*([^;]+);/g)].map((m) => m[1]), ['""', '""']);
+});
