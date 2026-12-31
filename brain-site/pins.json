@@ -16,7 +16,7 @@
     "removeDir": "quartz/static/giscus",
     "customStyle": {
       "sha256Before": "431cea96eef4d7b9191f1246506e117bc37248d28e10ff3fa0e678ba80f2b5ef",
-      "sha256After": "f1b8f93f5158f1062aeec8f84ef39c4dcd00216bd7280b6c9f7eb1ff8765c55e"
+      "sha256After": "9ee528afd6f5bda50d720bd64d1d48d4d5f322eaeaae2301835f96c74532f6d4"
     }
   },
   "graph": {
@@ -67,8 +67,8 @@
     "pixi-8.22.0.LICENSE.txt": ["package/LICENSE@pixi.js"]
   },
   "render": {
-    "_note": "The diagram renderer of kit 1.4.0, from the Mermaid security review (option B). The lockfile was resolved from registry metadata with npm install --package-lock-only --ignore-scripts --before=2026-11-26T00:00:00Z: 202 packages, every one from registry.npmjs.org with a sha512 integrity that npm ci checks. Only puppeteer has an install script (it downloads a browser); npm ci --ignore-scripts never runs it, and Chrome comes from the runner image. A change to any of these is a new review.",
-    "lockfileSha256": "c87bc8eae4f03d2163242327e07bb6d5149ceb2ecef6bced84741945a53f7322",
+    "_note": "The diagram renderer of kit 1.4.0, from the Mermaid security review (option B). The lockfile was resolved from registry metadata with npm install --package-lock-only --ignore-scripts --before=2026-11-26T00:00:00Z: 202 packages, every one from registry.npmjs.org with a sha512 integrity that npm ci checks. Kit 1.4.12 moved one of them by hand, ws 8.23.0 to 8.23.4 (2026-12-18), which fixes four advisories. Only puppeteer has an install script (it downloads a browser); npm ci --ignore-scripts never runs it, and Chrome comes from the runner image. A change to any of these is a new review.",
+    "lockfileSha256": "d7b43aa0e1b38683e84869721be5c097a096fb74365a6063d4381a3468265c61",
     "packages": {
       "mermaid": {
         "version": "12.3.0",
